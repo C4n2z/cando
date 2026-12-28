@@ -70,13 +70,13 @@ test('Leitsatz 11: jedes Format mit Einheit', () => {
 
 test('Kriterium 6: fehlender Wert zeigt «Noch keine Daten», nie 0 und nie einen Balken', () => {
   const falsche = {
-    rennzeit: [{}, { vonMin: 0, bisMin: 75 }, { vonMin: 'schnell', bisMin: 75 }, { vonMin: 76, bisMin: 75 }],
-    schlaf: [{}, { minuten: 0 }, { minuten: -10 }, { minuten: Number.NaN }, { minuten: '440' }],
-    essen: [{ kcal: 1840 }, { kcal: 1840, zielKcal: 0 }, { kcal: -1, zielKcal: 2900 }, { kcal: 'viel', zielKcal: 2900 }],
+    rennzeit: [{}, { vonMin: 0, bisMin: 75 }, { vonMin: 0.2, bisMin: 0.4 }, { vonMin: 'schnell', bisMin: 75 }, { vonMin: 76, bisMin: 75 }],
+    schlaf: [{}, { minuten: 0 }, { minuten: 0.3 }, { minuten: -10 }, { minuten: Number.NaN }, { minuten: '440' }],
+    essen: [{ kcal: 1840 }, { kcal: 1840, zielKcal: 0 }, { kcal: 1840, zielKcal: 0.4 }, { kcal: -1, zielKcal: 2900 }, { kcal: 'viel', zielKcal: 2900 }],
     'letzte-woche': [{}, { stunden: -1, geplantStunden: 8 }, { stunden: 8 }, { stunden: 8, geplantStunden: -2 }],
-    lauftempo: [{}, { sekundenProKm: 0 }, { sekundenProKm: Infinity }],
+    lauftempo: [{}, { sekundenProKm: 0 }, { sekundenProKm: 0.3 }, { sekundenProKm: Infinity }],
     'laufen-stationen': [{}, { sekundenProKm: -300 }],
-    lunges: [{}, { sekunden: 0 }],
+    lunges: [{}, { sekunden: 0 }, { sekunden: 0.4 }],
   };
   for (const [kennung, liste] of Object.entries(falsche)) {
     for (const daten of [null, undefined, 'Text', ...liste]) {
@@ -106,6 +106,10 @@ test('Woche ohne Plan: echte Stunden, kein Balken, keine Aufforderung zum Traini
   assert.equal(ohnePlan.wertText, '2,0 h');
   assert.equal(ohnePlan.balken, null);
   assert.equal(ohnePlan.satz, WOCHE_OHNE_PLAN);
+  // Ein Plan, der gerundet 0,0 h ist, gilt als «nichts geplant», nie «0,0 von 0,0 h» mit vollem Balken.
+  const winzig = karte('letzte-woche', { stunden: 0.04, geplantStunden: 0.04 });
+  assert.deepEqual([winzig.wertText, winzig.balken, winzig.satz], ['0,0 h', null, WOCHE_OHNE_PLAN]);
+  assert.equal(karte('letzte-woche', { stunden: 1, geplantStunden: 0.05 }).wertText, '1,0 von 0,1 h');
   // Fehlen die Werte wirklich, ist es «Noch keine Daten» mit dem Satz aus dem Katalog.
   assert.equal(karte('letzte-woche', { geplantStunden: 0 }).wertText, null);
 });

@@ -10,7 +10,8 @@ export const WOCHE_OHNE_PLAN = 'Keine Einheiten geplant.';
 
 // Hilfen für Zahlen
 const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
-const positiv = (x) => istZahl(x) && x > 0;
+// Grösser als 0 erst nach dem Runden auf ganze Einheiten (min, s, kcal): 0.3 min ist nie «0 h 0 min».
+const positiv = (x) => istZahl(x) && Math.round(x) > 0;
 const nichtNegativ = (x) => istZahl(x) && x >= 0;
 const zweistellig = (zahl) => String(zahl).padStart(2, '0');
 
@@ -96,7 +97,8 @@ export const KARTEN = [
     lesen: ({ stunden, geplantStunden }) => {
       if (!nichtNegativ(stunden) || !nichtNegativ(geplantStunden)) return null;
       // Eine Woche ohne Plan kann echt sein (Krankheit, Pause). Keine Aufforderung zum Training.
-      if (geplantStunden === 0) return { text: `${zahlText(stunden, 1)} h`, balken: null, satz: WOCHE_OHNE_PLAN };
+      // Geprüft wird in der Genauigkeit der Anzeige: 0.04 h gilt als «nichts geplant».
+      if (zahlText(geplantStunden, 1) === '0,0') return { text: `${zahlText(stunden, 1)} h`, balken: null, satz: WOCHE_OHNE_PLAN };
       return {
         text: `${zahlText(stunden, 1)} von ${zahlText(geplantStunden, 1)} h`,
         balken: balkenAus(stunden, geplantStunden),
