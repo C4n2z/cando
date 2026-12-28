@@ -1,0 +1,17 @@
+{
+  "name": "cando",
+  "version": "0.1.0",
+  "description": "Persönlicher HYROX-Coach",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "esbuild": "0.28.2"
+  }
+}
