@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { STARTGEWICHT_SATZ } from '../src/schritt.js';
 import { startseiteAufbauen } from '../src/startseite.js';
 import { testdatenErstellen } from '../src/testdaten.js';
 import { dokumentErstellen, kennungenAus } from './hilfen/mini-dom.js';
@@ -15,6 +16,11 @@ function aufbauen(daten = testdatenErstellen(HEUTE)) {
   startseiteAufbauen(dok, daten, HEUTE);
   return dok;
 }
+
+/** Erfundene Einheiten als Plan-Dokument, wie im Datenspeicher. */
+const mitPlan = (einheiten, weiteres = {}) => ({ ...weiteres, plan: { schema: 1, einheiten } });
+/** Text ohne geschützte Leerzeichen und Wortverbinder, zum Vergleichen. */
+const lesbar = (text) => text.replaceAll(' ', ' ').replaceAll('⁠', '');
 
 /** Knopf eines Tags, zum Beispiel tagIn(dok, '2026-12-31'). */
 const tagIn = (dok, iso) => dok.getElementById('woche').children.find((t) => t.getAttribute('data-datum') === iso);
@@ -108,10 +114,9 @@ test('Ohne Plan: kein «Ruhe», Vorlesetext «kein Plan» und ein Satz, was fehl
 
 test('Kriterium 8: Werte erscheinen als Text, nie als HTML', () => {
   const boese = '<img src=x onerror=alert(1)>';
-  const dok = aufbauen({
+  const dok = aufbauen(mitPlan([{ datum: HEUTE, kurz: '<b>', titel: boese }], {
     tagesform: { wert: 50, empfehlung: 'Anpassen', begruendung: boese },
-    trainings: [{ datum: HEUTE, kurz: '<b>', titel: boese }],
-  });
+  }));
   assert.equal(dok.getElementById('empfehlung-satz').textContent, boese);
   assert.match(tagIn(dok, HEUTE).textContent, /<b>/);
   assert.equal(dok.getElementById('tageszeile').textContent, `Heute: ${boese}`);
@@ -152,7 +157,8 @@ test('Training ansehen klappt die Schritte auf und wieder zu', () => {
   assert.equal(hauptknopf(dok).getAttribute('aria-expanded'), 'true');
   assert.equal(schritteBereich(dok).hidden, false);
   assert.deepEqual(imTraining(dok, 'schritt-text').map((e) => e.textContent), ['Ruhig laufen, du kannst dabei sprechen']);
-  assert.deepEqual(imTraining(dok, 'schritt-dauer').map((e) => e.textContent), ['ca. 45 min']);
+  assert.deepEqual(imTraining(dok, 'schritt-dauer').map((e) => lesbar(e.textContent)),
+    ['45 min · ca. 5:40–6:00/km · 10,0–10,6 km/h · Puls 130–145 bpm']);
 
   hauptknopf(dok).click();
   assert.equal(hauptknopf(dok).textContent, 'Training ansehen');
@@ -222,7 +228,7 @@ test('Ohne Plan: Titel und kurzer Satz, kein Knopf', () => {
 });
 
 test('Einheit ohne Schritte: aufgeklappt steht, dass sie fehlen', () => {
-  const dok = aufbauen({ trainings: [{ datum: HEUTE, titel: 'Erfundene Einheit', dauerMin: 30 }] });
+  const dok = aufbauen(mitPlan([{ datum: HEUTE, titel: 'Erfundene Einheit', dauerMin: 30 }]));
   hauptknopf(dok).click();
   assert.equal(imTraining(dok, 'schritte-liste').length, 0);
   assert.match(schritteBereich(dok).textContent, /noch keine Schritte hinterlegt/);
@@ -230,10 +236,52 @@ test('Einheit ohne Schritte: aufgeklappt steht, dass sie fehlen', () => {
 
 test('Kriterium 8: Titel und Schritte im Training bleiben Text', () => {
   const boese = '<img src=x onerror=alert(1)>';
-  const dok = aufbauen({ trainings: [{ datum: HEUTE, titel: boese, dauerMin: 30, schritte: [{ text: boese, dauerMin: 5 }] }] });
+  const dok = aufbauen(mitPlan([{ datum: HEUTE, titel: boese, dauerMin: 30, schritte: [{ text: boese, dauerMin: 5, hinweis: boese }] }]));
   hauptknopf(dok).click();
   assert.equal(imTraining(dok, 'training-titel')[0].textContent, boese);
   assert.equal(imTraining(dok, 'schritt-text')[0].textContent, boese);
+  assert.equal(lesbar(imTraining(dok, 'schritt-dauer')[0].textContent), `5 min · ${boese}`);
+});
+
+test('Startseite liest den geprüften Plan: ungültige Werte fallen weg, der Rest erscheint (Kriterium 6)', () => {
+  const dok = aufbauen(mitPlan([
+    'kaputt',
+    { datum: HEUTE, titel: 'Erfundener Lauf', schritte: [{ text: 'Erfunden', dauerMin: 'lang', pace: { vonSek: 285, bisSek: 290 } }] },
+    { datum: '2027-01-11', titel: 'Erfunden, andere Woche' },
+  ]));
+  assert.deepEqual(imTraining(dok, 'training-titel').map((e) => e.textContent), ['Erfundener Lauf']);
+  hauptknopf(dok).click();
+  assert.deepEqual(imTraining(dok, 'schritt-dauer').map((e) => lesbar(e.textContent)), ['4:45–4:50/km · 12,4–12,6 km/h']);
+});
+
+test('Plan zu neu: Satz der Spec statt «Noch kein Plan da», keine Kurzwörter', () => {
+  const dok = aufbauen(testdatenErstellen(HEUTE, 'zu-neu'));
+  assert.equal(imTraining(dok, 'training-titel')[0].textContent, 'Neuere App nötig');
+  assert.deepEqual(imTraining(dok, 'training-satz').map((e) => e.textContent),
+    ['Dieser Plan braucht eine neuere Version der App.', 'Bitte Claude im Chat, CanDo neu zu veröffentlichen.']);
+  assert.equal(dok.getElementById('tageszeile').textContent, 'Dieser Plan braucht eine neuere Version der App.');
+  assert.match(tagIn(dok, HEUTE).textContent, /kein Plan/);
+  assert.equal(dok.getElementById('training').finden((e) => e.tagName === 'BUTTON').length, 0);
+});
+
+test('Unbekanntes Gewicht: kein 0 kg, Satz zum Startgewicht einmal pro Einheit beim ersten Schritt (Kriterium 5)', () => {
+  const dok = aufbauen();
+  tagIn(dok, '2026-12-29').click();
+  hauptknopf(dok).click();
+  assert.match(lesbar(imTraining(dok, 'schritt-dauer')[1].textContent), /Gewicht noch nicht bekannt/);
+  assert.doesNotMatch(lesbar(dok.getElementById('training').textContent), /0 kg/);
+  const saetze = imTraining(dok, 'schritt-startgewicht');
+  assert.deepEqual(saetze.map((e) => e.textContent), [STARTGEWICHT_SATZ]);
+  assert.match(imTraining(dok, 'schritt')[1].textContent, /^Rudern am Kabel.*Dieses Gewicht ist dein Startwert.$/);
+  assert.match(lesbar(dok.getElementById('training').textContent), /32 kg pro Hand · Pro/);
+
+  const unbekannt = { gewicht: { kg: null } };
+  const zwei = aufbauen(mitPlan([
+    { datum: HEUTE, titel: 'Erfunden A', schritte: [{ text: 'A1', ...unbekannt }, { text: 'A2', ...unbekannt }] },
+    { datum: HEUTE, titel: 'Erfunden B', schritte: [{ text: 'B1', runden: 2, teile: [{ text: 'B1a', ...unbekannt }] }] },
+  ]));
+  hauptknopf(zwei).click();
+  assert.equal(imTraining(zwei, 'schritt-startgewicht').length, 2, 'einmal pro Einheit, auch aus Teilen');
 });
 
 /** Die Karten als einfache Liste: Kennung, Name, Wert, Balken, Satz, Stand. */
@@ -286,7 +334,7 @@ test('Kriterium 6: fehlender Wert zeigt «Noch keine Daten», keinen Balken und 
 });
 
 test('Ohne Kartendaten: die Seite baut sich auf, jede Karte sagt, was fehlt', () => {
-  const karten = kartenIn(aufbauen({ tagesform: null, trainings: null }));
+  const karten = kartenIn(aufbauen({ tagesform: null, plan: null }));
   assert.equal(karten.length, 4);
   assert.ok(karten.every((k) => k.wert === 'Noch keine Daten' && k.balken === null));
 });

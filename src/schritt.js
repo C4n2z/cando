@@ -54,16 +54,25 @@ function dauerSekunden(schritt) {
   return ganz(schritt.dauerSek);
 }
 
+/** Menge eines Gewichts: «32 kg», bei 2 Stück «32 kg pro Hand», ab 3 Stück «3 × 32 kg». */
+function gewichtMenge(kg, anzahl) {
+  const menge = `${zahlKurz(kg)}${NBSP}kg`;
+  if (anzahl === 2) return `${menge} pro Hand`;
+  if (anzahl !== null && anzahl >= 3) return `${anzahl}${NBSP}×${NBSP}${menge}`;
+  return menge;
+}
+
 /**
- * Gewicht: «9 kg · Pro», «2 × 32 kg · Pro». Ist ein Gewicht vorgesehen, aber
- * «kg» fehlt oder ist ungültig: «Gewicht noch nicht bekannt», nie eine Zahl.
+ * Gewicht: «9 kg · Pro», «32 kg pro Hand · Pro», «3 × 32 kg · Pro».
+ * «pro Hand» bei 2 Stück ist ein Entscheid von Can und weicht von Spec 004 ab.
+ * Ist ein Gewicht vorgesehen, aber «kg» fehlt oder ist ungültig:
+ * «Gewicht noch nicht bekannt», nie eine Zahl.
  */
 function gewichtAngabe(gewicht) {
   const kg = zehntel(gewicht.kg);
   if (kg === null) return { text: GEWICHT_UNBEKANNT, unbekannt: true };
-  const anzahl = ganz(gewicht.anzahl);
   const stufe = textVon(gewicht.stufe);
-  const menge = `${anzahl !== null && anzahl >= 2 ? `${anzahl}${NBSP}×${NBSP}` : ''}${zahlKurz(kg)}${NBSP}kg`;
+  const menge = gewichtMenge(kg, ganz(gewicht.anzahl));
   return { text: stufe ? `${menge} · ${stufe}` : menge, unbekannt: false };
 }
 
@@ -174,5 +183,20 @@ export function schrittBestimmen(schritt, mitTeilen = true) {
     angaben,
     gewichtUnbekannt: gewichtUnbekannt || teile.some((teil) => teil.gewichtUnbekannt),
     teile,
+  };
+}
+
+/**
+ * Arten, die gross erscheinen: Mengen, Gewicht und die Laufband-Einstellung
+ * (Pace mit km/h und Steigung). Sie stehen in der Spec vorne.
+ */
+export const HAUPT_ARTEN = ['runden', 'dauer', 'distanz', 'wiederholungen', 'gewicht', 'tempo', 'steigung'];
+
+/** Teilt die Angaben in «haupt» (gross) und «rest» (ruhig darunter). Die Reihenfolge bleibt. */
+export function angabenTeilen(angaben) {
+  const liste = Array.isArray(angaben) ? angaben : [];
+  return {
+    haupt: liste.filter((angabe) => HAUPT_ARTEN.includes(angabe.art)),
+    rest: liste.filter((angabe) => !HAUPT_ARTEN.includes(angabe.art)),
   };
 }

@@ -5,8 +5,11 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { testdatenErstellen } from '../src/testdaten.js';
 import {
-  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, ZUSTAND_WORT, dauerGeschaetztText, trainingBestimmen,
+  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, ZUSTAND_WORT, ZU_NEU_SATZ, ZU_NEU_TUN, dauerGeschaetztText, trainingBestimmen, wochenplanBestimmen,
 } from '../src/training.js';
+
+/** Erfundene Einheiten, geprüft wie aus dem Datenspeicher. */
+const geprueft = (einheiten, heute = '2026-12-31') => wochenplanBestimmen({ schema: 1, einheiten }, heute).einheiten;
 
 const HEUTE = '2026-12-31';
 
@@ -58,31 +61,60 @@ test('trainingBestimmen: Ruhetag, leerer Plan und ohne Plan', () => {
 });
 
 test('trainingBestimmen: fehlende Angaben werden ersetzt, nie leer und nie 0', () => {
-  const plan = [{
+  const plan = geprueft([{
     datum: HEUTE,
     titel: '  ',
     schritte: [{ text: '', dauerMin: 10 }, { text: 'Erfundener Schritt' }, null, { text: 'Null', dauerMin: 0 }],
-  }];
+  }]);
   const [einheit] = trainingBestimmen(plan, HEUTE, HEUTE).einheiten;
   assert.equal(einheit.titel, 'Einheit ohne Titel');
   assert.equal(einheit.dauer, 'Dauer unbekannt');
-  assert.deepEqual(einheit.schritte, [
-    { text: 'Schritt ohne Beschreibung', dauer: 'ca. 10 min' },
-    { text: 'Erfundener Schritt', dauer: null },
-    { text: 'Null', dauer: null },
+  assert.deepEqual(einheit.schritte.map((s) => [s.text, s.angaben.map((a) => a.text.replaceAll(' ', ' '))]), [
+    ['Schritt ohne Beschreibung', ['10 min']],
+    ['Erfundener Schritt', []],
+    ['Null', []],
   ]);
   for (const schritte of [undefined, null, 'x']) {
-    assert.deepEqual(trainingBestimmen([{ datum: HEUTE, schritte }], HEUTE, HEUTE).einheiten[0].schritte, []);
+    assert.deepEqual(trainingBestimmen(geprueft([{ datum: HEUTE, schritte }]), HEUTE, HEUTE).einheiten[0].schritte, []);
+    assert.deepEqual(trainingBestimmen([{ datum: HEUTE, schritte }], HEUTE, HEUTE).einheiten[0].schritte, [], 'auch ungeprüft');
   }
 });
 
+test('trainingBestimmen: «Warum?» mit Satz, Quellen und Herkunft, sonst null', () => {
+  const plan = geprueft([
+    { datum: HEUTE, titel: 'A', warum: 'Erfundener Grund.', herkunft: 'cando', quellen: [{ text: 'Erfundene Quelle', url: 'https:' + '//example.org/a' }] },
+    { datum: HEUTE, titel: 'B', warum: 'Erfundener Grund ohne Herkunft.' },
+    { datum: HEUTE, titel: 'C', warum: 'Erfundener Grund.', herkunft: 'irgendwer' },
+    { datum: HEUTE, titel: 'D', herkunft: 'cando', quellen: [{ text: 'Erfundene Quelle', url: 'https:' + '//example.org/d' }] },
+    { datum: HEUTE, titel: 'E', warum: '   ' },
+  ]);
+  const [a, b, c, d, e] = trainingBestimmen(plan, HEUTE, HEUTE).einheiten.map((einheit) => einheit.warum);
+  assert.deepEqual(a, { satz: 'Erfundener Grund.', quellen: [{ text: 'Erfundene Quelle', url: 'https:' + '//example.org/a' }], herkunft: 'Plan von CanDo' });
+  assert.deepEqual(b, { satz: 'Erfundener Grund ohne Herkunft.', quellen: [], herkunft: null }, 'Herkunft wird nie erfunden');
+  assert.equal(c.herkunft, null, 'unbekannte Herkunft fällt weg');
+  assert.equal(d, null, 'ohne Satz kein «Warum?»');
+  assert.equal(e, null, 'leerer Satz zählt nicht');
+});
+
+test('wochenplanBestimmen: ok, zu neu, unlesbar und ohne Plan', () => {
+  assert.equal(wochenplanBestimmen({ schema: 1, einheiten: [] }, HEUTE).zustand, 'ok');
+  assert.deepEqual(wochenplanBestimmen({ schema: 2, einheiten: [] }, HEUTE), { zustand: 'zu-neu', einheiten: null });
+  assert.equal(ZU_NEU_SATZ, 'Dieser Plan braucht eine neuere Version der App.', 'Satz aus Spec 004');
+  assert.match(ZU_NEU_TUN, /Claude im Chat/, 'sagt, was man tun kann');
+  for (const plan of [null, undefined, 'kaputt', { schema: 1 }]) {
+    assert.deepEqual(wochenplanBestimmen(plan, HEUTE), { zustand: 'ohne-plan', einheiten: null }, String(plan));
+  }
+  const einheiten = wochenplanBestimmen(testdatenErstellen(HEUTE).plan, HEUTE).einheiten;
+  assert.ok(einheiten.every((einheit) => Array.isArray(einheit.schritte)), 'Einheiten sind geprüft');
+});
+
 test('Testdaten: Fall ohne Zustand, vergangene Tage zeigen «Keine Daten»', () => {
-  const { trainings } = testdatenErstellen(HEUTE, 'ohne-zustand');
-  assert.ok(trainings.every((e) => !('erledigt' in e)));
+  const trainings = geprueft(testdatenErstellen(HEUTE, 'ohne-zustand').plan.einheiten);
+  assert.ok(testdatenErstellen(HEUTE, 'ohne-zustand').plan.einheiten.every((e) => !('erledigt' in e)));
   const montag = trainingBestimmen(trainings, '2026-12-28', HEUTE);
   assert.deepEqual(montag.einheiten.map((e) => e.zustand), ['unbekannt']);
   // Der normale Fall behält seine Angaben
-  const normal = trainingBestimmen(testdatenErstellen(HEUTE).trainings, '2026-12-30', HEUTE);
+  const normal = trainingBestimmen(geprueft(testdatenErstellen(HEUTE).plan.einheiten), '2026-12-30', HEUTE);
   assert.deepEqual(normal.einheiten.map((e) => e.zustand), ['erledigt', 'ausgelassen']);
 });
 

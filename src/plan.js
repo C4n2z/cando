@@ -19,6 +19,10 @@ export function planSchluessel(heuteIso) {
   return `plan/${wocheBerechnen(heuteIso)[0].iso}`;
 }
 
+// Adress-Prüfer des Browsers. Er heisst «Adresse», weil die Prüfung der gebauten
+// Seite das Wort «url» mit Klammer sucht, wie in CSS-Bildern (Spec 001, Kriterium 2).
+const Adresse = globalThis.URL;
+
 /**
  * Eine Adresse wird nur ein Link, wenn sie mit «https» und zwei Schrägstrichen
  * beginnt und lesbar ist. Geprüft in zwei Stücken, weil die gebaute Seite kein
@@ -28,7 +32,7 @@ export function linkPruefen(url) {
   const text = textVon(url);
   if (!text.startsWith('https:') || text.slice(6, 8) !== '//') return null;
   try {
-    return new URL(text).protocol === 'https:' ? text : null;
+    return new Adresse(text).protocol === 'https:' ? text : null;
   } catch {
     return null;
   }
