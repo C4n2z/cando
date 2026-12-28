@@ -182,13 +182,12 @@ function angabenBestimmen(schritt, hatTeile) {
 
 /**
  * Reserve für den Satz zum Startgewicht (oberer Wert oder null):
- * Fehlt das eigene Gewicht, die eigene Reserve. Fehlt es nur in einem Teil,
- * die Reserve des ersten solchen Teils, sonst die eigene.
+ * Fehlt das eigene Gewicht, zuerst die eigene Reserve, sonst die des ersten Teils
+ * ohne Gewicht. Fehlt es nur in einem Teil, zuerst dessen Reserve, sonst die eigene.
  */
 function startgewichtReserveBestimmen(eigenesUnbekannt, reserveOben, teile) {
-  if (eigenesUnbekannt) return reserveOben;
-  const teil = teile.find((t) => t.gewichtUnbekannt);
-  return teil?.reserveOben ?? reserveOben;
+  const teilReserve = teile.find((t) => t.gewichtUnbekannt)?.reserveOben ?? null;
+  return eigenesUnbekannt ? reserveOben ?? teilReserve : teilReserve ?? reserveOben;
 }
 
 /**

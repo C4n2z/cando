@@ -2,6 +2,7 @@
 // nie als HTML. Gerechnet wird in datum.js, kopf.js, schritt.js und training.js.
 import { datumLang, wocheBerechnen } from './datum.js';
 import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
+import { NBSP } from './format.js';
 import { kopfBestimmen } from './kopf.js';
 import { GEWICHT_UNBEKANNT, angabenTeilen, startgewichtSatz } from './schritt.js';
 import {
@@ -87,15 +88,18 @@ function liste(dokument, tag, klasse) {
 }
 
 /**
- * Eine grosse Angabe. Die mit « · » getrennten Stücke brechen nie innen um;
- * wird es eng, rutscht das nächste Stück samt «·» in die nächste Zeile.
+ * Eine grosse Angabe. Die mit « · » getrennten Stücke brechen nie innen um.
+ * Der Punkt hängt am vorderen Stück: Wird es eng, endet die Zeile mit «·»
+ * und das nächste Stück beginnt ohne Punkt in der neuen Zeile.
  */
 function hauptAngabe(dokument, angabe) {
   const unbekannt = angabe.text === GEWICHT_UNBEKANNT;
   const zeile = element(dokument, 'p', unbekannt ? 'angabe-haupt angabe-haupt--leer' : 'angabe-haupt');
-  angabe.text.split(' · ').forEach((stueck, i) => {
+  const stuecke = angabe.text.split(' · ');
+  stuecke.forEach((stueck, i) => {
     if (i > 0) zeile.append(' ');
-    zeile.append(element(dokument, 'span', 'angabe-stueck', i > 0 ? `· ${stueck}` : stueck));
+    const letztes = i === stuecke.length - 1;
+    zeile.append(element(dokument, 'span', 'angabe-stueck', letztes ? stueck : `${stueck}${NBSP}·`));
   });
   return zeile;
 }
@@ -233,7 +237,12 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso) {
   // Dann steht bei jeder Einheit direkt, was fehlt.
   const hatInhalt = training.einheiten.some((einheit) => einheit.schritte.length > 0 || einheit.warum);
   if (!hatInhalt) {
-    for (const einheit of training.einheiten) teile.push(einheitBlock(dokument, einheit), infoSatz(dokument, OHNE_SCHRITTE_SATZ));
+    // Der Satz gehört in den Block seiner Einheit, damit Abstand und Linie zwischen Einheiten greifen
+    for (const einheit of training.einheiten) {
+      const block = einheitBlock(dokument, einheit);
+      block.append(infoSatz(dokument, OHNE_SCHRITTE_SATZ));
+      teile.push(block);
+    }
     bereich.replaceChildren(...teile);
     return;
   }

@@ -78,6 +78,11 @@ test('Reserve für den Startgewicht-Satz: oberer Wert, Teil vor Schritt, ungült
   assert.equal(reserve({ runden: 3, teile: [{ ...unbekannt, reserve: { von: 3, bis: 4 } }] }), 4);
   assert.equal(reserve({ runden: 3, reserve: { von: 3, bis: 4 }, teile: [{ ...unbekannt }] }), 4);
   assert.equal(reserve({ runden: 3, reserve: { von: 1, bis: 2 }, teile: [{ text: 'bekannt', gewicht: { kg: 9 } }, { ...unbekannt, reserve: { von: 3, bis: 4 } }] }), 4);
+  // Gewicht fehlt beim Schritt und in einem Teil: zuerst die eigene Reserve, sonst die des Teils
+  const tief = { ...unbekannt, reserve: { von: 3, bis: 4 } };
+  assert.equal(reserve({ ...unbekannt, reserve: { von: 1, bis: 2 }, runden: 3, teile: [tief] }), 2, 'der Schritt gewinnt');
+  assert.equal(reserve({ ...unbekannt, runden: 3, teile: [tief] }), 4, 'ohne eigene Reserve die des Teils');
+  assert.equal(reserve({ ...unbekannt, runden: 3, teile: [{ ...unbekannt }] }), null);
   assert.equal(schrittBestimmen({ reserve: { von: 3, bis: 4 } }).reserveOben, 4);
 });
 

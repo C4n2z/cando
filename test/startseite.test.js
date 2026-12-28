@@ -241,6 +241,10 @@ test('Einheit ohne Schritte: kein Knopf ins Leere, direkt sichtbar, was fehlt', 
   const ohne = aufbauen(testdatenErstellen(HEUTE, 'ohne-schritte'));
   tagIn(ohne, '2026-12-30').click();
   assert.equal(imTraining(ohne, 'info').length, 2);
+  // Jeder Satz steht im Block seiner Einheit, unter deren Titel
+  const bloecke = imTraining(ohne, 'einheit');
+  assert.equal(bloecke.length, 2);
+  assert.ok(bloecke.every((b) => b.children.at(-1).classList.contains('info')));
   assert.equal(imTraining(ohne, 'hauptknopf').length, 0);
 });
 
@@ -284,9 +288,11 @@ test('Schritte im Detail: Schwellenlauf mit Pace, km/h und Steigung gross (Krite
   const rest = (e) => e.finden((k) => k.classList.contains('angabe')).map((k) => lesbar(k.textContent));
   assert.deepEqual(haupt(tempo), ['3 × 3 km', '4:45–4:50/km · 12,4–12,6 km/h', '1 % Steigung']);
   assert.deepEqual(rest(tempo), ['Anstrengung 7–8 von 10', 'Pause 3 min, locker traben']);
-  // Pace und km/h sind zwei Stücke, die je nie innen umbrechen
+  // Pace und km/h sind zwei Stücke, die je nie innen umbrechen. Der Punkt hängt am vorderen Stück,
+  // damit nie eine Zeile mit «·» beginnt.
   const stuecke = tempo.finden((k) => k.classList.contains('angabe-stueck')).map((k) => lesbar(k.textContent));
-  assert.deepEqual(stuecke, ['3 × 3 km', '4:45–4:50/km', '· 12,4–12,6 km/h', '1 % Steigung']);
+  assert.deepEqual(stuecke, ['3 × 3 km', '4:45–4:50/km ·', '12,4–12,6 km/h', '1 % Steigung']);
+  assert.ok(stuecke.every((s) => !s.startsWith('·')));
   assert.equal(imTraining(dok, 'schritte-liste')[0].getAttribute('role'), 'list');
 });
 
