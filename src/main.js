@@ -7,7 +7,7 @@ document.documentElement.dataset.umgebung = umgebungErkennen(globalThis);
 
 // Nur das Screenshot-Skript setzt «candoTestfall», um fehlende Daten zu zeigen.
 // Unbekannte Werte gelten als «normal».
-const FAELLE = ['normal', 'ohne-tagesform', 'ohne-empfehlung'];
+const FAELLE = ['normal', 'ohne-tagesform', 'ohne-empfehlung', 'ohne-plan'];
 const fall = FAELLE.includes(globalThis.candoTestfall) ? globalThis.candoTestfall : 'normal';
 
 const heute = isoAusDatum(new Date());

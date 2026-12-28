@@ -16,6 +16,18 @@ function aufbauen(daten = testdatenErstellen(HEUTE)) {
   return dok;
 }
 
+/** Knopf eines Tags, zum Beispiel tagIn(dok, '2026-12-31'). */
+const tagIn = (dok, iso) => dok.getElementById('woche').children.find((t) => t.getAttribute('data-datum') === iso);
+
+/** Text und Zustand des Kopfbereichs, um Änderungen zu erkennen. */
+function kopfZustand(dok) {
+  return ['datum', 'ring', 'ring-bogen', 'ring-zahl', 'empfehlung-einleitung', 'empfehlung-titel', 'empfehlung-satz']
+    .map((id) => {
+      const e = dok.getElementById(id);
+      return [id, e.textContent, e.hidden, e.className, JSON.stringify([...e.attribute])];
+    });
+}
+
 test('Kopfbereich zeigt Datum, Ring und Empfehlung aus den Testdaten', () => {
   const dok = aufbauen();
   assert.equal(dok.getElementById('datum').textContent, 'Donnerstag, 31. Dezember');
@@ -54,10 +66,55 @@ test('Ganz ohne Daten: die Seite baut sich trotzdem auf', () => {
   assert.equal(dok.getElementById('empfehlung-titel').textContent, 'Noch keine Tagesform');
 });
 
+test('Kriterium 1 und 2: sieben Knöpfe, heute ist gewählt und für Vorlesegeräte erkennbar', () => {
+  const dok = aufbauen();
+  const tage = dok.getElementById('woche').children;
+  assert.equal(tage.length, 7);
+  for (const t of tage) {
+    assert.equal(t.tagName, 'BUTTON');
+    assert.equal(t.type, 'button');
+  }
+  assert.deepEqual(tage.map((t) => t.getAttribute('aria-pressed')), ['false', 'false', 'false', 'true', 'false', 'false', 'false']);
+  assert.equal(tagIn(dok, HEUTE).getAttribute('aria-current'), 'date');
+  assert.match(tagIn(dok, HEUTE).textContent, /Donnerstag, heute, Locker/);
+  assert.equal(tagIn(dok, '2026-12-28').getAttribute('aria-current'), null);
+  assert.equal(dok.getElementById('tageszeile').textContent, 'Heute: Lockerer Lauf');
+});
+
+test('Kriterium 2 und 3: Tag wählen ändert Woche und Zeile, nicht den Kopfbereich', () => {
+  const dok = aufbauen();
+  const vorher = kopfZustand(dok);
+
+  tagIn(dok, '2026-12-30').click();
+  assert.equal(tagIn(dok, '2026-12-30').getAttribute('aria-pressed'), 'true');
+  assert.equal(tagIn(dok, HEUTE).getAttribute('aria-pressed'), 'false');
+  assert.equal(dok.getElementById('tageszeile').textContent, 'Mittwoch: HYROX-Kurs, Mobilität');
+  assert.deepEqual(kopfZustand(dok), vorher);
+
+  tagIn(dok, '2027-01-02').click();
+  assert.match(tagIn(dok, '2027-01-02').textContent, /Ruhe/);
+  assert.equal(dok.getElementById('tageszeile').textContent, 'Samstag: Ruhetag');
+  assert.deepEqual(kopfZustand(dok), vorher);
+});
+
+test('Ohne Plan: kein «Ruhe», Vorlesetext «kein Plan» und ein Satz, was fehlt', () => {
+  const dok = aufbauen(testdatenErstellen(HEUTE, 'ohne-plan'));
+  for (const t of dok.getElementById('woche').children) {
+    assert.doesNotMatch(t.textContent, /Ruhe/);
+    assert.match(t.textContent, /kein Plan/);
+  }
+  assert.match(dok.getElementById('tageszeile').textContent, /^Noch kein Trainingsplan da./);
+});
+
 test('Kriterium 8: Werte erscheinen als Text, nie als HTML', () => {
   const boese = '<img src=x onerror=alert(1)>';
-  const dok = aufbauen({ tagesform: { wert: 50, empfehlung: 'Anpassen', begruendung: boese } });
+  const dok = aufbauen({
+    tagesform: { wert: 50, empfehlung: 'Anpassen', begruendung: boese },
+    trainings: [{ datum: HEUTE, kurz: '<b>', titel: boese }],
+  });
   assert.equal(dok.getElementById('empfehlung-satz').textContent, boese);
+  assert.match(tagIn(dok, HEUTE).textContent, /<b>/);
+  assert.equal(dok.getElementById('tageszeile').textContent, `Heute: ${boese}`);
 });
 
 test('Kriterium 8: kein Code in src/ setzt HTML ein', () => {

@@ -19,9 +19,9 @@ test('Kriterium 1: genau eine Datei dist/index.html mit Doctype, lang und Titel'
   assert.match(seite, /<title>CanDo<\/title>/);
 });
 
-test('Kriterium 1: Inhalt laut Spec 002 (Schriftzug, Kopfbereich, Hinweis auf Testdaten)', () => {
+test('Kriterium 1: Inhalt laut Spec 002 (Schriftzug, Kopfbereich, Woche, Hinweis auf Testdaten)', () => {
   assert.match(seite, /<h1 class="schriftzug">CanDo<\/h1>/);
-  for (const id of ['datum', 'ring', 'ring-zahl', 'empfehlung-titel', 'empfehlung-satz']) {
+  for (const id of ['datum', 'ring', 'ring-zahl', 'empfehlung-titel', 'empfehlung-satz', 'woche', 'tageszeile']) {
     assert.match(seite, new RegExp(`id="${id}"`), id);
   }
   assert.match(seite, /Alle Werte sind erfundene Testdaten\./);
@@ -115,6 +115,7 @@ test('Kriterium 5: die Seite läuft ohne claude und ohne Fehlermeldung', () => {
   assert.equal(dokument.documentElement.dataset.umgebung, 'lokal');
   assert.deepEqual(fehler, []);
   assert.equal(dokument.getElementById('empfehlung-titel').textContent, 'Durchziehen', 'Kopfbereich ist gefüllt');
+  assert.equal(dokument.getElementById('woche').children.length, 7, 'Woche ist aufgebaut');
 });
 
 test('Spec 002: unbekannter Testfall gilt als normal', () => {

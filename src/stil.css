@@ -15,10 +15,11 @@
   --glanzlicht: rgba(255, 255, 255, 0.32);
   --kachel-rot: rgba(127, 13, 24, 0.45);
   --kachel-rand: rgba(255, 255, 255, 0.24);
-  /* Zusatzfarbe der Startseite (design.md, Entwurf D): Seite hinter dem Blatt */
+  /* Zusatzfarbe der Startseite (design.md, Entwurf D): Tag in der Woche, Seite hinter dem Blatt */
   --tag-flaeche: #F6F7F9;
-  /* Selbst gewählt, design.md nennt keinen Wert: Spur des Rings */
+  /* Selbst gewählt, design.md nennt keinen Wert: Spur des Rings, Fokusrahmen */
   --ring-spur: rgba(255, 255, 255, 0.3);
+  --fokus: #1A202C;
 }
 
 :root {
@@ -43,8 +44,29 @@ body {
 }
 
 p,
-h1 {
+h1,
+h2 {
   margin: 0;
+}
+
+/* Nur für Vorlesegeräte, unsichtbar auf dem Bildschirm */
+.nur-vorlesen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Fokusrahmen nur bei Tastatur */
+button:focus-visible {
+  outline: 3px solid var(--fokus);
+  outline-offset: 2px;
 }
 
 /* Inhalt in einer Spalte, auf breiten Bildschirmen höchstens 560 px, mittig */
@@ -208,6 +230,67 @@ h1 {
   border-radius: var(--blatt-rundung) var(--blatt-rundung) 0 0;
 }
 
+/* Woche: sieben Tage nebeneinander, minmax(0, …) lässt die Spalten schmaler werden als ihr Inhalt */
+.woche {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.tag {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 60px;
+  padding: 6px 1px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--tag-flaeche);
+  color: var(--text);
+}
+
+.tag[aria-pressed='true'] {
+  background: var(--rot-haupt);
+  color: var(--weiss);
+}
+
+.tag-kuerzel {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.tag-wort {
+  max-width: 100%;
+  font-size: 12px;
+  /* einzelnes Wort ohne Leerzeichen: nie trennen, nie umbrechen */
+  hyphens: none;
+  overflow-wrap: normal;
+}
+
+/* Punkt für heute: Form statt nur Farbe */
+.tag-punkt {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: var(--rot-haupt);
+}
+
+.tag[aria-pressed='true'] .tag-punkt {
+  background: var(--weiss);
+}
+
+.tageszeile {
+  margin-top: 16px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
 .hinweis {
   margin-top: 28px;
   padding-top: 16px;
@@ -216,8 +299,13 @@ h1 {
   color: var(--nebentext);
 }
 
-/* Schmale Handys: Ring und Empfehlung untereinander */
+/* Schmale Handys: Woche nur mit Kürzeln, Ring und Empfehlung untereinander */
 @media (max-width: 359px) {
+  /* Das Wort bleibt für Vorlesegeräte im Satz des Knopfs */
+  .tag-wort {
+    display: none;
+  }
+
   .kopf-inhalt {
     flex-direction: column;
     align-items: flex-start;

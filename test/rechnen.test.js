@@ -5,7 +5,7 @@ import { datumLang, isoAusDatum, wocheBerechnen, wochentagName } from '../src/da
 import { EMPFEHLUNGEN, kopfBestimmen } from '../src/kopf.js';
 import { testdatenErstellen } from '../src/testdaten.js';
 import {
-  TAG_WORT_ERSATZ, ZUSTAND_WORT, dauerText, planVorhanden, tagWort, tagesbezeichnung, trainingsDesTags, zustandBestimmen,
+  TAG_WORT_ERSATZ, ZUSTAND_WORT, dauerText, planVorhanden, tagWort, tagesbezeichnung, tageszeileBestimmen, trainingsDesTags, zustandBestimmen,
 } from '../src/training.js';
 
 const heuteIn = (woche) => woche.filter((t) => t.istHeute).map((t) => t.iso);
@@ -142,6 +142,25 @@ test('tagWort: fehlt «kurz» oder ist es leer, steht «Sport», nie ein leerer 
   }
   assert.ok(TAG_WORT_ERSATZ.length <= 6, 'höchstens 6 Zeichen (Spec 002)');
   assert.equal(tagWort([{ datum: '2026-12-28', kurz: ' Kurs ' }], '2026-12-28'), 'Kurs', 'Leerzeichen weg');
+});
+
+test('tageszeileBestimmen: Tag und Titel, Ruhetag, ohne Plan nie leer', () => {
+  // Erfundene Einheiten
+  const plan = [
+    { datum: '2026-12-30', titel: 'Erfundener Kurs' },
+    { datum: '2026-12-30', titel: 'Erfundene Mobilität' },
+    { datum: '2026-12-31', titel: 'Erfundener Lauf' },
+    { datum: '2027-01-01', titel: '  ' },
+  ];
+  const heute = '2026-12-31';
+  assert.equal(tageszeileBestimmen(plan, heute, heute), 'Heute: Erfundener Lauf');
+  assert.equal(tageszeileBestimmen(plan, '2026-12-30', heute), 'Mittwoch: Erfundener Kurs, Erfundene Mobilität');
+  assert.equal(tageszeileBestimmen(plan, '2027-01-01', heute), 'Freitag: Einheit ohne Titel');
+  assert.equal(tageszeileBestimmen(plan, '2027-01-02', heute), 'Samstag: Ruhetag');
+  assert.equal(tageszeileBestimmen([], heute, heute), 'Heute: Ruhetag', 'leerer Plan ist ein Plan');
+  for (const ohne of [null, undefined]) {
+    assert.equal(tageszeileBestimmen(ohne, heute, heute), 'Noch kein Trainingsplan da. Er erscheint hier, sobald er eingerichtet ist.');
+  }
 });
 
 test('tagesbezeichnung und dauerText', () => {
