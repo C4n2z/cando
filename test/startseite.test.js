@@ -158,7 +158,7 @@ test('Training ansehen klappt die Schritte auf und wieder zu', () => {
   assert.equal(schritteBereich(dok).hidden, false);
   assert.deepEqual(imTraining(dok, 'schritt-text').map((e) => e.textContent), ['Ruhig laufen, du kannst dabei sprechen']);
   assert.deepEqual(imTraining(dok, 'angabe-haupt').map((e) => lesbar(e.textContent)),
-    ['45 min', 'ca. 5:40–6:00/km · 10,0–10,6 km/h']);
+    ['45 min', 'ca. 5:40–6:00/km ca. 10,0–10,6 km/h']);
   assert.deepEqual(imTraining(dok, 'angabe').map((e) => lesbar(e.textContent)), ['Puls 130–145 bpm']);
 
   hauptknopf(dok).click();
@@ -286,13 +286,16 @@ test('Schritte im Detail: Schwellenlauf mit Pace, km/h und Steigung gross (Krite
   const tempo = schritte[1];
   const haupt = (e) => e.finden((k) => k.classList.contains('angabe-haupt')).map((k) => lesbar(k.textContent));
   const rest = (e) => e.finden((k) => k.classList.contains('angabe')).map((k) => lesbar(k.textContent));
-  assert.deepEqual(haupt(tempo), ['3 × 3 km', '4:45–4:50/km · 12,4–12,6 km/h', '1 % Steigung']);
+  assert.deepEqual(haupt(tempo), ['3 × 3 km', '4:45–4:50/km 12,4–12,6 km/h', '1 % Steigung']);
   assert.deepEqual(rest(tempo), ['Anstrengung 7–8 von 10', 'Pause 3 min, locker traben']);
-  // Pace und km/h sind zwei Stücke, die je nie innen umbrechen. Der Punkt hängt am vorderen Stück,
-  // damit nie eine Zeile mit «·» beginnt.
+  // Pace und km/h sind zwei Stücke, die je nie innen umbrechen, auf zwei eigenen Zeilen ohne «·»
   const stuecke = tempo.finden((k) => k.classList.contains('angabe-stueck')).map((k) => lesbar(k.textContent));
-  assert.deepEqual(stuecke, ['3 × 3 km', '4:45–4:50/km ·', '12,4–12,6 km/h', '1 % Steigung']);
-  assert.ok(stuecke.every((s) => !s.startsWith('·')));
+  assert.deepEqual(stuecke, ['3 × 3 km', '4:45–4:50/km', '12,4–12,6 km/h', '1 % Steigung']);
+  assert.ok(stuecke.every((s) => !s.startsWith('·') && !s.endsWith('·')));
+  const zeilen = tempo.finden((k) => k.classList.contains('angabe-zeile'));
+  assert.deepEqual(zeilen.map((k) => lesbar(k.textContent)), ['4:45–4:50/km', '12,4–12,6 km/h']);
+  assert.ok(zeilen[1].classList.contains('angabe-zeile--klein'), 'km/h etwas kleiner');
+  assert.doesNotMatch(lesbar(tempo.textContent), /·/, 'beim Tempo steht kein «·»');
   assert.equal(imTraining(dok, 'schritte-liste')[0].getAttribute('role'), 'list');
 });
 
@@ -349,7 +352,7 @@ test('Runde mit Teilen: Teile eingerückt mit eigenen Werten', () => {
   assert.equal(teile.tagName, 'UL');
   assert.equal(teile.getAttribute('role'), 'list');
   assert.deepEqual(teile.children.map((t) => t.children.map((k) => lesbar(k.textContent))), [
-    ['Laufen', '1 km', 'ca. 5:00–5:15/km · 11,4–12,0 km/h'],
+    ['Laufen', '1 km', 'ca. 5:00–5:15/km ca. 11,4–12,0 km/h'],
     ['Wall Balls', '20 Wiederholungen', '9 kg · Pro'],
     ['Sandbag Lunges', '20 m', '30 kg · Pro'],
   ]);
@@ -455,7 +458,7 @@ test('Startseite liest den geprüften Plan: ungültige Werte fallen weg, der Res
   ]));
   assert.deepEqual(imTraining(dok, 'training-titel').map((e) => e.textContent), ['Erfundener Lauf']);
   hauptknopf(dok).click();
-  assert.deepEqual(imTraining(dok, 'angabe-haupt').map((e) => lesbar(e.textContent)), ['4:45–4:50/km · 12,4–12,6 km/h']);
+  assert.deepEqual(imTraining(dok, 'angabe-haupt').map((e) => lesbar(e.textContent)), ['4:45–4:50/km 12,4–12,6 km/h']);
 });
 
 /** Die Karten als einfache Liste: Kennung, Name, Wert, Balken, Satz, Stand. */
@@ -532,4 +535,129 @@ test('Kriterium 8: Werte der Karten erscheinen als Text, nie als HTML', () => {
   }));
   assert.equal(karten[0].satz, boese);
   assert.equal(karten[0].stand, 'Stand: unbekannt');
+});
+
+// «Kurs fällt aus?» (Spec 004, Abschnitt 5, Kriterium 7). Heute ist hier Mittwoch, der Tag mit dem Kurs.
+const MI = '2026-12-30';
+function aufbauenAm(heute, daten = testdatenErstellen(heute)) {
+  const dok = dokumentErstellen(kennungenAus(geruest));
+  startseiteAufbauen(dok, daten, heute);
+  return dok;
+}
+const ausweichKnoepfe = (dok) => imTraining(dok, 'ausweich-knopf');
+/** Sichtbarer Text eines Knopfs, ohne den Zusatz für Vorlesegeräte. */
+const sichtbar = (e) => e.kinder.filter((k) => !k.classList?.contains('nur-vorlesen')).map((k) => k.textContent).join('');
+const wocheZustand = (dok) => JSON.stringify(dok.getElementById('woche').children.map((t) => [t.textContent, [...t.attribute]]));
+
+test('Kurs fällt aus: hin und zurück, Kopf und Woche bleiben (Kriterium 7)', () => {
+  const dok = aufbauenAm(MI);
+  const kopfVorher = kopfZustand(dok);
+  const wocheVorher = wocheZustand(dok);
+  assert.deepEqual(imTraining(dok, 'training-titel').map((e) => e.textContent), ['HYROX-Kurs', 'Mobilität']);
+  const [knopf] = ausweichKnoepfe(dok);
+  assert.equal(ausweichKnoepfe(dok).length, 1, 'nur der Kurs hat ein Ausweichtraining');
+  assert.equal(knopf.tagName, 'BUTTON');
+  assert.equal(knopf.type, 'button');
+  assert.equal(sichtbar(knopf), 'Kurs fällt aus?');
+  assert.equal(knopf.textContent, 'Kurs fällt aus? HYROX-Kurs: Ersatztraining zeigen', 'Vorlesegeräte hören, was passiert');
+  assert.equal(imTraining(dok, 'hauptknopf').length, 1, 'eine Hauptaktion bleibt');
+
+  knopf.click();
+  assert.deepEqual(imTraining(dok, 'training-titel').map((e) => e.textContent), ['Stationen ohne Kurs', 'Mobilität']);
+  const [block] = imTraining(dok, 'einheit');
+  assert.deepEqual(block.children.map((k) => k.className),
+    ['training-titel', 'einheit-statt', 'einheit-zeile', 'ausweich-knopf'], '«Statt» direkt nach dem Titel, Knopf zuletzt');
+  assert.equal(imTraining(dok, 'einheit-statt')[0].textContent, 'Statt HYROX-Kurs');
+  assert.equal(imTraining(dok, 'einheit-dauer')[0].textContent, 'ca. 55 min (geschätzt)');
+  const [zurueck] = ausweichKnoepfe(dok);
+  assert.equal(sichtbar(zurueck), 'Zurück zum Kurs');
+  assert.equal(zurueck.textContent, 'Zurück zum Kurs. Stationen ohne Kurs: Kurstraining zeigen');
+  assert.equal(dok.activeElement, zurueck, 'Fokus auf dem neuen Knopf');
+  assert.equal(dok.getElementById('tageszeile').textContent, 'Heute: Stationen ohne Kurs, Mobilität');
+  assert.deepEqual(kopfZustand(dok), kopfVorher);
+  assert.equal(wocheZustand(dok), wocheVorher);
+
+  zurueck.click();
+  assert.deepEqual(imTraining(dok, 'training-titel').map((e) => e.textContent), ['HYROX-Kurs', 'Mobilität']);
+  assert.equal(imTraining(dok, 'einheit-statt').length, 0);
+  assert.equal(sichtbar(ausweichKnoepfe(dok)[0]), 'Kurs fällt aus?');
+  assert.equal(dok.activeElement, ausweichKnoepfe(dok)[0]);
+  assert.equal(dok.getElementById('tageszeile').textContent, 'Heute: HYROX-Kurs, Mobilität');
+  assert.deepEqual(kopfZustand(dok), kopfVorher);
+  assert.equal(wocheZustand(dok), wocheVorher);
+});
+
+test('Kurs fällt aus: offene Schritte bleiben offen und zeigen das Ausweichtraining', () => {
+  const dok = aufbauenAm(MI);
+  hauptknopf(dok).click();
+  ausweichKnoepfe(dok)[0].click();
+  assert.equal(schritteBereich(dok).hidden, false);
+  assert.equal(hauptknopf(dok).textContent, 'Training schliessen');
+  assert.equal(hauptknopf(dok).getAttribute('aria-expanded'), 'true');
+  assert.ok(imTraining(dok, 'teile').length === 1, 'Runde mit Teilen ist da');
+  assert.ok(imTraining(dok, 'schritt-text').some((e) => e.textContent === 'Runde mit Stationen'));
+  // Zugeklappt bleibt zugeklappt
+  hauptknopf(dok).click();
+  ausweichKnoepfe(dok)[0].click();
+  assert.equal(schritteBereich(dok).hidden, true);
+  assert.equal(hauptknopf(dok).textContent, 'Training ansehen');
+  assert.equal(hauptknopf(dok).getAttribute('aria-expanded'), 'false');
+});
+
+test('Kurs fällt aus: die Wahl bleibt beim Tageswechsel, nicht an vergangenen Tagen', () => {
+  const dok = aufbauenAm(MI);
+  ausweichKnoepfe(dok)[0].click();
+  tagIn(dok, '2026-12-31').click();
+  assert.equal(ausweichKnoepfe(dok).length, 0, 'Donnerstag hat keinen Kurs');
+  tagIn(dok, MI).click();
+  assert.equal(imTraining(dok, 'training-titel')[0].textContent, 'Stationen ohne Kurs');
+  // Am Donnerstag ist der Mittwoch vorbei: kein Knopf, der Kurs steht da
+  const spaeter = aufbauenAm(HEUTE);
+  tagIn(spaeter, MI).click();
+  assert.equal(ausweichKnoepfe(spaeter).length, 0);
+  assert.equal(imTraining(spaeter, 'training-titel')[0].textContent, 'HYROX-Kurs');
+  // An einem kommenden Tag steht der Knopf mit dem Etikett «Geplant»
+  const vorher = aufbauenAm('2026-12-29');
+  tagIn(vorher, MI).click();
+  assert.equal(ausweichKnoepfe(vorher).length, 1);
+  assert.equal(imTraining(vorher, 'etikett')[0].textContent, 'Geplant');
+});
+
+test('Kurs ohne Schritte: Satz vor dem Knopf, nach dem Wechsel erscheint «Training ansehen»', () => {
+  const kurs = { id: 'erfunden-kurs', datum: MI, art: 'kurs', titel: 'Erfundener Kurs', dauerMin: 60 };
+  const ausweich = { titel: 'Erfundener Ersatz', dauerMin: 40, schritte: [{ text: 'Erfundener Schritt', dauerMin: 40 }] };
+  const ohneKnopf = aufbauenAm(MI, mitPlan([kurs]));
+  assert.deepEqual(imTraining(ohneKnopf, 'info').map((e) => e.textContent), ['Training nach Anleitung im Kurs.']);
+  assert.equal(ausweichKnoepfe(ohneKnopf).length, 0);
+
+  const dok = aufbauenAm(MI, mitPlan([{ ...kurs, ausweich }]));
+  const [block] = imTraining(dok, 'einheit');
+  assert.deepEqual(block.children.map((k) => k.className), ['training-titel', 'einheit-zeile', 'info', 'ausweich-knopf']);
+  assert.equal(imTraining(dok, 'info')[0].textContent, 'Training nach Anleitung im Kurs.');
+  assert.equal(imTraining(dok, 'hauptknopf').length, 0);
+  assert.equal(ausweichKnoepfe(dok)[0].textContent, 'Kurs fällt aus? Ersatztraining zeigen', 'eine Einheit: ohne Titel');
+  ausweichKnoepfe(dok)[0].click();
+  assert.equal(imTraining(dok, 'hauptknopf').length, 1);
+  assert.equal(imTraining(dok, 'info').length, 0);
+  ausweichKnoepfe(dok)[0].click();
+  assert.equal(imTraining(dok, 'hauptknopf').length, 0);
+  // Testfall «ohne-schritte»: der Kurs am Mittwoch sagt «nach Anleitung», die Mobilität, was fehlt
+  const ohne = aufbauen(testdatenErstellen(HEUTE, 'ohne-schritte'));
+  tagIn(ohne, MI).click();
+  assert.deepEqual(imTraining(ohne, 'info').map((e) => e.textContent),
+    ['Training nach Anleitung im Kurs.', 'Für diese Einheit sind noch keine Schritte da. Frag Claude im Chat danach.']);
+});
+
+test('Grosse Angabe mit mehreren Stücken: kein «·» als Text, Vorlesegeräte hören die Trennung', () => {
+  const dok = aufbauen(mitPlan([{ datum: HEUTE, titel: 'Erfunden', schritte: [{ text: 'Erfunden', gewicht: { kg: 9, stufe: 'Pro' } }] }]));
+  hauptknopf(dok).click();
+  const [zeile] = imTraining(dok, 'angabe-haupt');
+  assert.ok(zeile.classList.contains('angabe-haupt--stuecke'));
+  const stuecke = zeile.children.filter((k) => k.classList.contains('angabe-stueck')).map((k) => lesbar(k.textContent));
+  assert.deepEqual(stuecke, ['9 kg', 'Pro']);
+  assert.ok(stuecke.every((s) => !s.includes('·')), 'der Punkt kommt aus stil.css');
+  assert.equal(lesbar(zeile.textContent), '9 kg · Pro');
+  const css = readFileSync(new URL('../src/stil.css', import.meta.url), 'utf8');
+  assert.match(css, /\.angabe-haupt--stuecke \{[^}]*overflow-x: clip/, 'Punkt am Zeilenanfang wird weggeschnitten');
+  assert.match(css, /\.angabe-stueck ~ \.angabe-stueck::before \{[^}]*content: '·' \/ ''/);
 });

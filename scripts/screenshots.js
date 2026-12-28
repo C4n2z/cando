@@ -15,6 +15,9 @@ const GROESSEN = [
 ];
 
 const FESTE_ZEIT = new Date(2026, 11, 31, 9, 0);
+// Für «Kurs fällt aus?»: Der Kurs liegt am Mittwoch, der Knopf steht nur heute und an kommenden Tagen.
+const MITTWOCH = new Date(2026, 11, 30, 9, 0);
+const DIENSTAG = new Date(2026, 11, 29, 9, 0);
 const tagWaehlen = (iso) => (tab) => tab.click(`.tag[data-datum="${iso}"]`);
 const aufklappen = (iso) => async (tab) => {
   await tagWaehlen(iso)(tab);
@@ -23,6 +26,7 @@ const aufklappen = (iso) => async (tab) => {
 
 // «fall» wählt erfundene Testdaten mit fehlenden Werten (siehe src/main.js).
 // «schritt» klickt oder tippt nach dem Laden, zum Beispiel auf einen Tag.
+// «uhr» stellt ein anderes Datum als FESTE_ZEIT ein.
 const ANSICHTEN = [
   { name: 'startseite' },
   { name: 'anderer-tag', schritt: tagWaehlen('2026-12-30') },
@@ -50,6 +54,34 @@ const ANSICHTEN = [
   { name: 'ohne-schritte', fall: 'ohne-schritte', schritt: tagWaehlen('2026-12-30') },
   { name: 'training-gemischt', fall: 'gemischt', schritt: aufklappen('2026-12-30') },
   { name: 'karten-ohne-daten', fall: 'ohne-kartenwerte' },
+  { name: 'kurs-heute', uhr: MITTWOCH },
+  { name: 'kurs-kommend', uhr: DIENSTAG, schritt: tagWaehlen('2026-12-30') },
+  {
+    name: 'ausweich-offen',
+    uhr: MITTWOCH,
+    schritt: async (tab) => {
+      await tab.click('.hauptknopf');
+      await tab.click('.ausweich-knopf');
+    },
+  },
+  { name: 'kurs-ohne-schritte', uhr: MITTWOCH, fall: 'kurs-ohne-schritte' },
+  // Tastatur: «Kurs fällt aus?» mit Enter, danach liegt der Fokus auf «Zurück zum Kurs»
+  {
+    name: 'ausweich-fokus',
+    uhr: MITTWOCH,
+    schritt: async (tab) => {
+      await tab.focus('.tag[data-datum="2027-01-03"]');
+      await tab.keyboard.press('Tab');
+      if (!(await tab.evaluate(() => document.activeElement.matches('.ausweich-knopf')))) {
+        throw new Error('ausweich-fokus: Fokus liegt nicht auf «Kurs fällt aus?»');
+      }
+      await tab.keyboard.press('Enter');
+      if (!(await tab.evaluate(() => document.activeElement.matches('.ausweich-knopf')
+        && document.activeElement.textContent.startsWith('Zurück zum Kurs')))) {
+        throw new Error('ausweich-fokus: Fokus liegt nach dem Wechsel nicht auf «Zurück zum Kurs»');
+      }
+    },
+  },
   // Tastatur: dreimal Tab führt zum Mittwoch, die Tage sind die ersten Knöpfe
   { name: 'startseite-fokus', schritt: async (tab) => { for (let i = 0; i < 3; i += 1) await tab.keyboard.press('Tab'); } },
   // Tastatur: vom Sonntag mit Tab weiter auf den Hauptknopf
@@ -138,7 +170,7 @@ try {
       tab.on('console', (meldung) => {
         if (meldung.type() === 'error') probleme.push(`${name}: ${meldung.text()}`);
       });
-      await tab.clock.setFixedTime(FESTE_ZEIT);
+      await tab.clock.setFixedTime(ansicht.uhr ?? FESTE_ZEIT);
       // Für fehlende Daten: Testfall nur in diese Kopie der Seite schreiben.
       const inhalt = ansicht.fall
         ? seite.replace('<script>', () => `<script>globalThis.candoTestfall = ${JSON.stringify(ansicht.fall)};</script><script>`)
