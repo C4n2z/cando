@@ -5,6 +5,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "node scripts/bauen.js",
+    "start": "node scripts/server.js",
+    "screenshots": "node scripts/screenshots.js",
     "test": "node --test"
   },
   "engines": {
