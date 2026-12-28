@@ -125,12 +125,15 @@ test('Testdaten: neuer Aufbau, erfunden, planPruefen lässt nichts weg', () => {
   assert.equal(plan.einheiten.length, daten.plan.einheiten.length);
 
   // Jedes Feld eines Schritts der Testdaten ergibt eine Angabe: nichts ist ungültig.
+  // Ausnahme: Ohne Teile ziehen die Runden die erste Menge an sich («3 × 3 km»).
   const FELDER = ['runden', 'distanzM', 'wiederholungen', 'gewicht', 'pace', 'steigungProzent', 'puls', 'anstrengung',
     'reserve', 'pause', 'hinweis'];
   const schritte = daten.plan.einheiten.flatMap((e) => [...e.schritte, ...(e.ausweich?.schritte ?? [])]);
   for (const roh of schritte.flatMap((s) => [s, ...(s.teile ?? [])])) {
-    const erwartet = FELDER.filter((f) => f in roh).length + (roh.dauerMin || roh.dauerSek ? 1 : 0);
-    assert.equal(schrittBestimmen(roh, false).angaben.length, erwartet, roh.text);
+    const hatMenge = Boolean(roh.dauerMin || roh.dauerSek || roh.distanzM || roh.wiederholungen);
+    const zusammen = roh.runden && !roh.teile && hatMenge ? 1 : 0;
+    const erwartet = FELDER.filter((f) => f in roh).length + (roh.dauerMin || roh.dauerSek ? 1 : 0) - zusammen;
+    assert.equal(schrittBestimmen(roh).angaben.length, erwartet, roh.text);
   }
   assert.deepEqual(new Set(plan.einheiten.map((e) => e.herkunft).filter(Boolean)), new Set(Object.values(HERKUNFT_TEXT)));
   assert.ok(plan.einheiten.some((e) => e.gewichtUnbekannt), 'ein Gewicht ist unbekannt');

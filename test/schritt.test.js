@@ -76,14 +76,47 @@ test('Angaben stehen in der Reihenfolge der Spec', () => {
     text: 'Erfundener Schritt',
   });
   assert.deepEqual(schritt.angaben.map((a) => a.art), [
-    'runden', 'dauer', 'distanz', 'wiederholungen', 'gewicht', 'tempo', 'steigung', 'puls', 'anstrengung', 'reserve',
+    'runden', 'distanz', 'wiederholungen', 'gewicht', 'tempo', 'steigung', 'puls', 'anstrengung', 'reserve',
     'pause', 'hinweis',
   ]);
   assert.deepEqual(schritt.angaben.map((a) => lesbar(a.text)), [
-    '3 Runden', '10 min', '400 m', '8–10 Wiederholungen', '9 kg · Pro', '4:45–4:50/km · 12,4–12,6 km/h',
+    '3 × 10 min', 'je 400 m', 'je 8–10 Wiederholungen', '9 kg · Pro', '4:45–4:50/km · 12,4–12,6 km/h',
     '1,5 % Steigung', 'Puls 150–160 bpm', 'Anstrengung 7–8 von 10', '1–2 Wiederholungen in Reserve',
     'Pause 1:30 min, locker gehen', 'Erfundener Hinweis',
   ]);
+});
+
+test('Runden: mit der ersten Menge zusammengezogen, sonst allein', () => {
+  const texte = (schritt) => schrittBestimmen({ text: 'Erfundener Schritt', ...schritt }).angaben.map((a) => lesbar(a.text));
+  // Ohne Teile: Runden und erste Menge in einer Angabe
+  assert.deepEqual(texte({ runden: 3, dauerMin: 9 }), ['3 × 9 min']);
+  assert.deepEqual(texte({ runden: 2, distanzM: 40 }), ['2 × 40 m']);
+  assert.deepEqual(texte({ runden: 3, distanzM: 3000 }), ['3 × 3 km']);
+  assert.deepEqual(texte({ runden: 4, wiederholungen: { von: 15 } }), ['4 × 15 Wiederholungen']);
+  assert.deepEqual(texte({ runden: 4, wiederholungen: { von: 8, bis: 10 } }), ['4 × 8–10 Wiederholungen']);
+  assert.equal(schrittBestimmen({ runden: 3, dauerMin: 9 }).angaben[0].art, 'runden');
+  // Weitere Mengen gelten pro Runde
+  assert.deepEqual(texte({ runden: 3, dauerMin: 9, distanzM: 2000 }), ['3 × 9 min', 'je 2 km']);
+  // Ungültige Dauer: die Distanz rückt nach
+  assert.deepEqual(texte({ runden: 3, dauerMin: 0, distanzM: 400 }), ['3 × 400 m']);
+  // Gewicht bleibt eine eigene Angabe
+  assert.deepEqual(texte({ runden: 4, distanzM: 40, gewicht: { kg: 32, anzahl: 2, stufe: 'Pro' } }),
+    ['4 × 40 m', '2 × 32 kg · Pro']);
+  // Mit Teilen: Runden allein, eine Menge des Schritts gilt pro Runde
+  assert.deepEqual(texte({ runden: 6, teile: [{ text: 'Laufen', distanzM: 1000 }] }), ['6 Runden']);
+  assert.deepEqual(texte({ runden: 6, dauerMin: 20, teile: [{ text: 'Laufen' }] }), ['6 Runden', 'je 20 min']);
+  // Kaputte Teile zählen nicht als Teile
+  assert.deepEqual(texte({ runden: 6, dauerMin: 20, teile: [null, 'kaputt'] }), ['6 × 20 min']);
+  // Ohne Dauer, Distanz und Wiederholungen
+  assert.deepEqual(texte({ runden: 3, pause: { sek: 60 } }), ['3 Runden', 'Pause 1 min']);
+  assert.deepEqual(texte({ runden: 1 }), ['1 Runde']);
+  // Eine Runde: kein «1 ×» und kein «je»
+  assert.deepEqual(texte({ runden: 1, dauerMin: 9, distanzM: 2000 }), ['9 min', '2 km']);
+  assert.deepEqual(texte({ runden: 1, dauerMin: 20, teile: [{ text: 'Laufen' }] }), ['1 Runde', '20 min']);
+  // Ungültige Runden: nur die Menge, nichts erfunden
+  for (const runden of [0, -2, '3', 0.4]) {
+    assert.deepEqual(texte({ runden, dauerMin: 9 }), ['9 min'], String(runden));
+  }
 });
 
 test('Einzahl, gleiche Grenzen und Rundung bei allen Angaben', () => {

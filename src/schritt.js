@@ -98,22 +98,45 @@ function pauseText(pause) {
   return zusatz ? `Pause: ${zusatz}` : null;
 }
 
+/** Eine weitere Menge gilt pro Runde: «je 400 m». */
+const jeRunde = (menge) => ({ art: menge.art, text: `je${NBSP}${menge.text}` });
+
+/**
+ * Runden und Mengen pro Runde (Dauer, Distanz, Wiederholungen):
+ * - Ohne Teile ziehen die Runden die erste Menge an sich: «3 × 9 min».
+ * - Mit Teilen oder ohne Menge stehen die Runden allein: «6 Runden».
+ * - Bei 1 Runde steht nur die Menge, ohne «1 ×».
+ * - Bei 2 oder mehr Runden bekommt jede weitere Menge «je».
+ */
+function rundenUndMengen(runden, mengen, hatTeile) {
+  if (runden === null) return mengen;
+  if (!hatTeile && mengen.length > 0) {
+    if (runden === 1) return mengen;
+    const [erste, ...rest] = mengen;
+    return [{ art: 'runden', text: `${runden}${NBSP}×${NBSP}${erste.text}` }, ...rest.map(jeRunde)];
+  }
+  const allein = { art: 'runden', text: `${runden}${NBSP}${runden === 1 ? 'Runde' : 'Runden'}` };
+  return [allein, ...(runden >= 2 ? mengen.map(jeRunde) : mengen)];
+}
+
 /** Alle Angaben eines Schritts, in der Reihenfolge der Spec. */
-function angabenBestimmen(schritt) {
+function angabenBestimmen(schritt, hatTeile) {
   const angaben = [];
   let gewichtUnbekannt = false;
   const neu = (art, text) => {
     if (text) angaben.push({ art, text });
   };
 
-  const runden = ganz(schritt.runden);
-  if (runden !== null) neu('runden', `${runden}${NBSP}${runden === 1 ? 'Runde' : 'Runden'}`);
+  const mengen = [];
   const dauer = dauerSekunden(schritt);
-  if (dauer !== null) neu('dauer', zeitText(dauer));
+  if (dauer !== null) mengen.push({ art: 'dauer', text: zeitText(dauer) });
   const meter = ganz(schritt.distanzM);
-  if (meter !== null) neu('distanz', distanzText(meter));
+  if (meter !== null) mengen.push({ art: 'distanz', text: distanzText(meter) });
   const wdh = bereichPruefen(schritt.wiederholungen);
-  if (wdh) neu('wiederholungen', `${bereichText(wdh)}${NBSP}${wort(wdh, 'Wiederholung', 'Wiederholungen')}`);
+  if (wdh) {
+    mengen.push({ art: 'wiederholungen', text: `${bereichText(wdh)}${NBSP}${wort(wdh, 'Wiederholung', 'Wiederholungen')}` });
+  }
+  angaben.push(...rundenUndMengen(ganz(schritt.runden), mengen, hatTeile));
   if (istObjekt(schritt.gewicht)) {
     const gewicht = gewichtAngabe(schritt.gewicht);
     gewichtUnbekannt = gewicht.unbekannt;
@@ -142,10 +165,10 @@ function angabenBestimmen(schritt) {
  */
 export function schrittBestimmen(schritt, mitTeilen = true) {
   if (!istObjekt(schritt)) return null;
-  const { angaben, gewichtUnbekannt } = angabenBestimmen(schritt);
   const teile = mitTeilen && Array.isArray(schritt.teile)
     ? schritt.teile.map((teil) => schrittBestimmen(teil, false)).filter(Boolean)
     : [];
+  const { angaben, gewichtUnbekannt } = angabenBestimmen(schritt, teile.length > 0);
   return {
     text: textVon(schritt.text) || OHNE_BESCHREIBUNG,
     angaben,

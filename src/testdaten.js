@@ -48,7 +48,7 @@ const WOCHE = [
   }],
   [{
     id: 'erfunden-ziehen',
-    kurz: 'Pull',
+    kurz: 'Ziehen',
     art: 'kraft',
     titel: 'Kraft: Ziehen',
     dauerMin: 40,
@@ -126,7 +126,7 @@ const WOCHE = [
   }],
   [{
     id: 'erfunden-intervalle',
-    kurz: 'Speed',
+    kurz: 'Hart',
     art: 'lauf',
     titel: 'Schnelle Intervalle',
     dauerMin: 55,
@@ -142,7 +142,7 @@ const WOCHE = [
   [],
   [{
     id: 'erfunden-lang',
-    kurz: 'Long',
+    kurz: 'Lang',
     art: 'lauf',
     titel: 'Langer Lauf',
     dauerMin: 90,
