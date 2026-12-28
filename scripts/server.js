@@ -20,7 +20,9 @@ export function portBestimmen(umgebung) {
 /** Server, der unter / die Seite liefert und sonst 404. */
 export function serverErstellen(seite) {
   return createServer((anfrage, antwort) => {
-    const pfadname = new URL(anfrage.url, 'http://localhost').pathname;
+    // Den Pfad nur abschneiden, nicht als URL deuten: «//x/» wäre sonst ein
+    // Host «x» mit Pfad «/», und «//» liesse new URL abstürzen.
+    const pfadname = String(anfrage.url ?? '').split('?')[0];
     if (pfadname === '/' && (anfrage.method === 'GET' || anfrage.method === 'HEAD')) {
       antwort.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',

@@ -2,6 +2,7 @@
 // Alle Tests in dieser Datei laufen nacheinander, weil sie dist/ neu bauen.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { bauen, zielDatei } from '../scripts/bauen.js';
@@ -58,6 +59,32 @@ test('Kriterium 3: / liefert 200, alles andere 404, nur auf 127.0.0.1', async ()
       await antwort.arrayBuffer();
       assert.equal(antwort.status, 404, pfad);
     }
+  } finally {
+    await new Promise((fertig) => server.close(fertig));
+  }
+});
+
+/** Schickt eine Anfrage mit genau diesem Pfad, ohne dass fetch ihn umschreibt. */
+function rohAnfragen(port, pfad) {
+  return new Promise((fertig, fehler) => {
+    const anfrage = request({ host: '127.0.0.1', port, path: pfad }, (antwort) => {
+      antwort.resume();
+      antwort.on('end', () => fertig(antwort.statusCode));
+    });
+    anfrage.on('error', fehler);
+    anfrage.end();
+  });
+}
+
+test('Kriterium 3: seltsame Pfade wie // geben 404 und bringen den Server nicht zum Absturz', async () => {
+  const server = await starten(0);
+  try {
+    const { port } = server.address();
+    for (const pfad of ['//', '//x/', '//x', '/?a', '/%2e%2e/package.json']) {
+      const erwartet = pfad === '/?a' ? 200 : 404;
+      assert.equal(await rohAnfragen(port, pfad), erwartet, pfad);
+    }
+    assert.equal(await rohAnfragen(port, '/'), 200, 'Server läuft danach weiter');
   } finally {
     await new Promise((fertig) => server.close(fertig));
   }
