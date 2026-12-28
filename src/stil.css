@@ -1,0 +1,107 @@
+/* Alle Farben von CanDo, nur hier. Werte aus docs/design.md. */
+:root {
+  --rot-hell: #D7192B;
+  --rot-haupt: #B3121F;
+  --rot-dunkel: #7F0D18;
+  --zartrot: #FDE4E6;
+  --text: #1A202C;
+  --nebentext: #4A5568;
+  --linie: #E2E8F0;
+  --warnung-text: #8A4B00;
+  --warnung-flaeche: #FFF1D6;
+  --gut-text: #1F6B3A;
+  --gut-flaeche: #E3F5E9;
+  --weiss: #FFFFFF;
+  --glanzlicht: rgba(255, 255, 255, 0.32);
+  /* Selbst gewählt, design.md nennt keinen Wert: */
+  --kachel-rot: rgba(127, 13, 24, 0.45);
+  --kachel-rand: rgba(255, 255, 255, 0.24);
+}
+
+:root {
+  --kopf-hoehe: 140px;
+  --blatt-rundung: 28px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--weiss);
+  color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-variant-numeric: tabular-nums;
+  hyphens: auto;
+  overflow-wrap: break-word;
+}
+
+/* Inhalt in einer Spalte, auf breiten Bildschirmen höchstens 560 px, mittig */
+.spalte {
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+  padding-inline: 20px;
+}
+
+/* Bereich 1: roter Kopfbereich über die ganze Breite */
+.kopf {
+  position: relative;
+  overflow: hidden;
+  min-height: var(--kopf-hoehe);
+  padding-top: 32px;
+  background: linear-gradient(
+    to bottom,
+    var(--rot-hell) 0,
+    var(--rot-haupt) 200px,
+    var(--rot-dunkel) 400px
+  );
+  color: var(--weiss);
+}
+
+/* Glanzlicht oben rechts, nie hinter Text */
+.kopf::after {
+  content: '';
+  position: absolute;
+  top: -120px;
+  right: -120px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--glanzlicht) 0, transparent 70%);
+  pointer-events: none;
+}
+
+.kopf .spalte {
+  position: relative;
+  z-index: 1;
+}
+
+.schriftzug {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* Bereich 2: weisses Blatt, über den Kopfbereich geschoben */
+.blatt {
+  position: relative;
+  margin-top: calc(-1 * var(--blatt-rundung));
+  min-height: calc(100vh - var(--kopf-hoehe) + var(--blatt-rundung));
+  min-height: calc(100dvh - var(--kopf-hoehe) + var(--blatt-rundung));
+  padding-top: 28px;
+  padding-bottom: 28px;
+  background: var(--weiss);
+  border-radius: var(--blatt-rundung) var(--blatt-rundung) 0 0;
+}
+
+.satz {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}

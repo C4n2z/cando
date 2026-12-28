@@ -4,7 +4,7 @@ Persönlicher HYROX-Coach: Training, Erholung und Essen an einem Ort.
 
 ## Status
 
-In Entwicklung. Das Fundament steht, die erste Seite folgt mit Spec 001.
+In Entwicklung. Die erste, noch leere Seite steht (Spec 001).
 
 ## Aufbau
 
@@ -20,6 +20,27 @@ Voraussetzung: Node.js ab Version 20.
 npm ci        # Pakete installieren
 npm test      # Tests ausführen
 ```
+
+### Seite bauen: `npm run build`
+
+Baut aus den Dateien in `src/` genau eine Datei: `dist/index.html`.
+CSS und JavaScript stehen darin, die Seite lädt nichts nach. Diese Datei wird
+später als privates Claude-Artefakt veröffentlicht.
+
+### Lokal ansehen: `npm start`
+
+Baut zuerst und zeigt die Seite dann auf http://localhost:3001 an.
+Der Server ist nur auf dem eigenen Rechner erreichbar (127.0.0.1).
+Einen anderen Port wählst du mit der Umgebungsvariable `PORT`, zum Beispiel
+in der PowerShell `$env:PORT=4000; npm start`. Beenden mit Ctrl+C.
+
+### Bilder machen: `npm run screenshots`
+
+Baut zuerst und fotografiert die Seite in vier Grössen (Handy schmal, Handy,
+Tablet, Laptop). Die Bilder landen in `screenshots/`, zum Beispiel
+`screenshots/startseite__handy.png`. Dafür braucht es den installierten
+Microsoft Edge. Das Netz ist dabei gesperrt: Versucht die Seite etwas
+nachzuladen, oder gibt es einen Fehler im Browser, scheitert der Befehl.
 
 ## Regeln
 
