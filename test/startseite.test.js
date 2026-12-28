@@ -45,7 +45,7 @@ test('Wert ohne gültige Empfehlung: Zahl im Ring, aber «Keine Empfehlung»', (
   assert.equal(dok.getElementById('ring-zahl').textContent, '61');
   assert.equal(dok.getElementById('empfehlung-einleitung').hidden, true);
   assert.equal(dok.getElementById('empfehlung-titel').textContent, 'Keine Empfehlung');
-  assert.match(dok.getElementById('empfehlung-satz').textContent, /fehlt eine Begründung/);
+  assert.equal(dok.getElementById('empfehlung-satz').textContent, 'Dafür fehlen heute Angaben. Trainiere nach Gefühl.');
 });
 
 test('Ganz ohne Daten: die Seite baut sich trotzdem auf', () => {

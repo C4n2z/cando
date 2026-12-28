@@ -30,7 +30,7 @@ export function kopfBestimmen(tagesform) {
       ...ring,
       einleitung: '',
       titel: 'Keine Empfehlung',
-      satz: 'Für heute fehlt eine Begründung. Entscheide nach Gefühl.',
+      satz: 'Dafür fehlen heute Angaben. Trainiere nach Gefühl.',
     };
   }
   return { ...ring, einleitung: 'Heute kannst du', titel: empfehlung, satz: begruendung };

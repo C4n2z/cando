@@ -95,6 +95,7 @@ test('kopfBestimmen: fehlt Empfehlung oder Begründung, wird nichts erfunden', (
     assert.equal(kopf.ringText, '60');
     assert.equal(kopf.einleitung, '');
     assert.equal(kopf.titel, 'Keine Empfehlung');
+    assert.equal(kopf.satz, 'Dafür fehlen heute Angaben. Trainiere nach Gefühl.');
   }
 });
 
