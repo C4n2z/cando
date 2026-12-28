@@ -44,18 +44,20 @@ const WOCHE = [
 
 /**
  * @param {string} heuteIso zum Beispiel «2026-12-31»
- * @param {'normal' | 'ohne-tagesform' | 'ohne-plan'} [fall] für Tests und Screenshots
+ * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan'} [fall] für Tests und Screenshots
  */
 export function testdatenErstellen(heuteIso, fall = 'normal') {
   const trainings = wocheBerechnen(heuteIso).flatMap((tag, i) =>
     WOCHE[i].map((e) => ({ datum: tag.iso, ...e })),
   );
+  const TAGESFORM = {
+    'ohne-tagesform': { wert: null },
+    'ohne-empfehlung': { wert: 61 },
+  };
   return {
     erfunden: true,
-    tagesform:
-      fall === 'ohne-tagesform'
-        ? { wert: null }
-        : { wert: 78, empfehlung: 'Durchziehen', begruendung: 'Du bist gut erholt und die Beine sind frisch.' },
+    tagesform: TAGESFORM[fall]
+      ?? { wert: 78, empfehlung: 'Durchziehen', begruendung: 'Du bist gut erholt und die Beine sind frisch.' },
     trainings: fall === 'ohne-plan' ? null : trainings,
   };
 }

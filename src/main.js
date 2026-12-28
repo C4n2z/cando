@@ -1,5 +1,14 @@
+import { isoAusDatum } from './datum.js';
+import { startseiteAufbauen } from './startseite.js';
+import { testdatenErstellen } from './testdaten.js';
 import { umgebungErkennen } from './umgebung.js';
 
-// Spec 001 braucht noch nichts von Claude. Die Umgebung wird nur vermerkt,
-// damit spätere Specs darauf aufbauen können.
 document.documentElement.dataset.umgebung = umgebungErkennen(globalThis);
+
+// Nur das Screenshot-Skript setzt «candoTestfall», um fehlende Daten zu zeigen.
+// Unbekannte Werte gelten als «normal».
+const FAELLE = ['normal', 'ohne-tagesform', 'ohne-empfehlung'];
+const fall = FAELLE.includes(globalThis.candoTestfall) ? globalThis.candoTestfall : 'normal';
+
+const heute = isoAusDatum(new Date());
+startseiteAufbauen(document, testdatenErstellen(heute, fall), heute);

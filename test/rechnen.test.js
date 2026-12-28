@@ -5,7 +5,7 @@ import { datumLang, isoAusDatum, wocheBerechnen, wochentagName } from '../src/da
 import { EMPFEHLUNGEN, kopfBestimmen } from '../src/kopf.js';
 import { testdatenErstellen } from '../src/testdaten.js';
 import {
-  ZUSTAND_WORT, dauerText, planVorhanden, tagWort, tagesbezeichnung, trainingsDesTags, zustandBestimmen,
+  TAG_WORT_ERSATZ, ZUSTAND_WORT, dauerText, planVorhanden, tagWort, tagesbezeichnung, trainingsDesTags, zustandBestimmen,
 } from '../src/training.js';
 
 const heuteIn = (woche) => woche.filter((t) => t.istHeute).map((t) => t.iso);
@@ -133,6 +133,16 @@ test('tagWort: Wort der ersten Einheit, «Ruhe» ohne Einheit, null ohne Plan', 
   assert.equal(trainingsDesTags([null, ...plan], '2026-12-28').length, 2);
 });
 
+test('tagWort: fehlt «kurz» oder ist es leer, steht «Sport», nie ein leerer Text', () => {
+  // Erfundene Einheiten ohne brauchbares Kurzwort
+  for (const kurz of [undefined, null, '', '   ']) {
+    const plan = [{ datum: '2026-12-28', titel: 'Erfundene Einheit', kurz }];
+    assert.equal(tagWort(plan, '2026-12-28'), 'Sport', `kurz = ${JSON.stringify(kurz)}`);
+  }
+  assert.ok(TAG_WORT_ERSATZ.length <= 6, 'höchstens 6 Zeichen (Spec 002)');
+  assert.equal(tagWort([{ datum: '2026-12-28', kurz: ' Kurs ' }], '2026-12-28'), 'Kurs', 'Leerzeichen weg');
+});
+
 test('tagesbezeichnung und dauerText', () => {
   assert.equal(tagesbezeichnung('2026-12-31', '2026-12-31'), 'Heute');
   assert.equal(tagesbezeichnung('2026-12-29', '2026-12-31'), 'Dienstag');
@@ -166,4 +176,10 @@ test('Testdaten: Summe der Schritte passt zur Dauer (höchstens 10 % daneben)', 
 test('Testdaten: Fälle ohne Tagesform und ohne Plan', () => {
   assert.equal(kopfBestimmen(testdatenErstellen('2026-12-31', 'ohne-tagesform').tagesform).wert, null);
   assert.equal(testdatenErstellen('2026-12-31', 'ohne-plan').trainings, null);
+});
+
+test('Testdaten: Fall mit Wert, aber ohne Empfehlung', () => {
+  const kopf = kopfBestimmen(testdatenErstellen('2026-12-31', 'ohne-empfehlung').tagesform);
+  assert.equal(kopf.wert, 61);
+  assert.equal(kopf.titel, 'Keine Empfehlung');
 });

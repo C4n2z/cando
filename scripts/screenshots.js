@@ -1,5 +1,7 @@
 // Fotografiert die gebaute Seite in vier Grössen mit dem installierten Edge.
 // Das Netz ist gesperrt: Jede Anfrage wird abgebrochen und lässt den Befehl scheitern.
+// Die Uhr steht fest auf Donnerstag, 31. Dezember 2026, damit vergangene und
+// kommende Tage vorkommen. Alle Werte sind erfundene Testdaten.
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +14,34 @@ const GROESSEN = [
   { name: 'laptop', width: 1440, height: 900 },
 ];
 
+const FESTE_ZEIT = new Date(2026, 11, 31, 9, 0);
+
+// «fall» wählt erfundene Testdaten mit fehlenden Werten (siehe src/main.js).
+const ANSICHTEN = [
+  { name: 'startseite' },
+  { name: 'kopf-ohne-daten', fall: 'ohne-tagesform' },
+  { name: 'kopf-ohne-empfehlung', fall: 'ohne-empfehlung' },
+];
+
+/** Prüfungen im Browser: Breite und abgeschnittener Text. */
+function seitePruefen() {
+  const probleme = [];
+  const breite = document.documentElement.clientWidth;
+  if (document.documentElement.scrollWidth > breite) probleme.push('Seite ist breiter als das Fenster');
+
+  for (const e of document.querySelectorAll('.kopf *, .blatt *')) {
+    if (e.closest('.nur-vorlesen, svg') || e.getClientRects().length === 0) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width <= 1) continue; // nur für Vorlesegeräte
+    const name = `${e.tagName.toLowerCase()}.${e.className}`;
+    if (r.left < -0.5 || r.right > breite + 0.5) probleme.push(`${name} ragt über den Rand`);
+    if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') {
+      probleme.push(`${name} ist abgeschnitten («${e.textContent}»)`);
+    }
+  }
+  return probleme;
+}
+
 const ordner = fileURLToPath(new URL('../screenshots/', import.meta.url));
 
 const seite = await bauen();
@@ -21,30 +51,34 @@ const browser = await chromium.launch({ channel: 'msedge' });
 const probleme = [];
 try {
   for (const groesse of GROESSEN) {
-    const kontext = await browser.newContext({
-      viewport: { width: groesse.width, height: groesse.height },
-      offline: true,
-    });
-    await kontext.route('**/*', (route) => {
-      probleme.push(`${groesse.name}: Anfrage gesperrt: ${route.request().url()}`);
-      return route.abort();
-    });
-    const tab = await kontext.newPage();
-    tab.on('pageerror', (fehler) => probleme.push(`${groesse.name}: ${fehler.message}`));
-    tab.on('console', (meldung) => {
-      if (meldung.type() === 'error') probleme.push(`${groesse.name}: ${meldung.text()}`);
-    });
-    await tab.setContent(seite, { waitUntil: 'load' });
+    for (const ansicht of ANSICHTEN) {
+      const name = `${ansicht.name}__${groesse.name}`;
+      const kontext = await browser.newContext({
+        viewport: { width: groesse.width, height: groesse.height },
+        offline: true,
+      });
+      await kontext.route('**/*', (route) => {
+        probleme.push(`${name}: Anfrage gesperrt: ${route.request().url()}`);
+        return route.abort();
+      });
+      const tab = await kontext.newPage();
+      tab.on('pageerror', (fehler) => probleme.push(`${name}: ${fehler.message}`));
+      tab.on('console', (meldung) => {
+        if (meldung.type() === 'error') probleme.push(`${name}: ${meldung.text()}`);
+      });
+      await tab.clock.setFixedTime(FESTE_ZEIT);
+      // Für fehlende Daten: Testfall nur in diese Kopie der Seite schreiben.
+      const inhalt = ansicht.fall
+        ? seite.replace('<script>', () => `<script>globalThis.candoTestfall = ${JSON.stringify(ansicht.fall)};</script><script>`)
+        : seite;
+      await tab.setContent(inhalt, { waitUntil: 'load' });
 
-    const breiter = await tab.evaluate(
-      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    );
-    if (breiter) probleme.push(`${groesse.name}: Seite ist breiter als das Fenster`);
+      for (const problem of await tab.evaluate(seitePruefen)) probleme.push(`${name}: ${problem}`);
 
-    const datei = `${ordner}startseite__${groesse.name}.png`;
-    await tab.screenshot({ path: datei });
-    console.log(`Bild: screenshots/startseite__${groesse.name}.png`);
-    await kontext.close();
+      await tab.screenshot({ path: `${ordner}${name}.png`, fullPage: true });
+      console.log(`Bild: screenshots/${name}.png`);
+      await kontext.close();
+    }
   }
 } finally {
   await browser.close();

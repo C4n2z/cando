@@ -4,16 +4,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CanDo</title>
+<meta name="claude:search" content="CanDo ist ein persönlicher HYROX-Coach als einzelne Seite. Sie zeigt die heutige Tagesform mit einer Empfehlung für das Training.">
 <style>/*STIL*/</style>
 </head>
 <body>
 <header class="kopf">
   <div class="spalte">
-    <h1 class="schriftzug">CanDo</h1>
+    <div class="kopf-zeile">
+      <h1 class="schriftzug">CanDo</h1>
+      <p class="datum" id="datum"></p>
+    </div>
+    <div class="kopf-inhalt">
+      <div class="ring" id="ring" role="img">
+        <svg class="ring-bild" viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="ring-spur" cx="60" cy="60" r="52" pathLength="100"></circle>
+          <circle class="ring-bogen" id="ring-bogen" cx="60" cy="60" r="52" pathLength="100"></circle>
+        </svg>
+        <div class="ring-text" aria-hidden="true">
+          <span class="ring-zahl" id="ring-zahl"></span>
+          <span class="ring-name">Tagesform</span>
+        </div>
+      </div>
+      <div class="empfehlung">
+        <p class="empfehlung-einleitung" id="empfehlung-einleitung"></p>
+        <p class="empfehlung-titel" id="empfehlung-titel"></p>
+        <p class="empfehlung-satz" id="empfehlung-satz"></p>
+      </div>
+    </div>
   </div>
 </header>
 <main class="blatt spalte">
-  <p class="satz">Hier entsteht dein HYROX-Coach.</p>
+  <p class="hinweis">Alle Werte sind erfundene Testdaten.</p>
 </main>
 <script>/*SKRIPT*/</script>
 </body>
