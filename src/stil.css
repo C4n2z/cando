@@ -251,6 +251,11 @@ button:focus-visible {
   color: var(--text);
 }
 
+/* Der Rahmen (3 px) bleibt in der Lücke (4 px) und berührt den Nachbartag nicht */
+.tag:focus-visible {
+  outline-offset: 0;
+}
+
 .tag[aria-pressed='true'] {
   background: var(--rot-haupt);
   color: var(--weiss);
