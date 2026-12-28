@@ -489,6 +489,43 @@ a:focus-visible {
   max-width: 100%;
 }
 
+/*
+ * Mehrere Stücke wie «9 kg» und «Pro» nebeneinander. Der Punkt sitzt im Abstand
+ * vor jedem weiteren Stück. Bricht ein Stück in eine neue Zeile, liegt sein Punkt
+ * links ausserhalb und wird weggeschnitten: Nie hängt ein «·» am Zeilenende.
+ */
+.angabe-haupt--stuecke {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.9em;
+  overflow-x: clip;
+}
+
+.angabe-haupt--stuecke .angabe-stueck {
+  position: relative;
+}
+
+.angabe-haupt--stuecke .angabe-stueck ~ .angabe-stueck::before {
+  content: '·' / '';
+  position: absolute;
+  right: 100%;
+  width: 0.9em;
+  text-align: center;
+}
+
+/* Pace und km/h: immer zwei eigene Zeilen, km/h etwas kleiner */
+.angabe-zeile {
+  display: block;
+}
+
+.angabe-zeile--klein {
+  font-size: clamp(19px, 5.6vw, 22px);
+}
+
+.schritt--teil .angabe-zeile--klein {
+  font-size: clamp(17px, 5vw, 19px);
+}
+
 /* Fehlender Wert: gross, aber in Nebentextfarbe */
 .angabe-haupt--leer {
   color: var(--nebentext);
@@ -542,6 +579,27 @@ a:focus-visible {
   font-weight: 700;
   line-height: 17px;
   text-align: center;
+}
+
+/* Über dem Ausweichtraining: ruhig, welcher Kurs ersetzt wird */
+.einheit-statt {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--nebentext);
+}
+
+/* «Kurs fällt aus?»: zurückhaltend wie «Warum?», ohne Fläche und ohne Pfeil, 44 px hoch */
+.ausweich-knopf {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: none;
+  color: var(--rot-haupt);
+  font-size: 15px;
+  font-weight: 600;
 }
 
 /* «Warum?»: zurückhaltend, ohne Fläche, aber 44 px hoch */

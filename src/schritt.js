@@ -94,6 +94,18 @@ function gewichtAngabe(gewicht) {
  * Geschätzt: «ca.» davor; ein einzelner Wert zusätzlich mit «(geschätzt)».
  */
 export function tempoText(pace) {
+  const zeilen = tempoZeilen(pace);
+  if (zeilen === null) return null;
+  // Im Text steht «ca.» nur einmal vorne, es gilt für beide Teile
+  return `${zeilen[0]} · ${zeilen[1].replace(`ca.${NBSP}`, '')}`;
+}
+
+/**
+ * Pace und km/h als zwei Zeilen für die Anzeige, ohne «·»:
+ * [«4:45–4:50/km», «12,4–12,6 km/h»]. Geschätzt hat jede Zeile «ca.», weil
+ * km/h aus der geschätzten Pace gerechnet ist. null bei ungültiger Pace.
+ */
+export function tempoZeilen(pace) {
   if (!istObjekt(pace) || !istZahl(pace.vonSek) || Math.round(pace.vonSek) <= 0) return null;
   let bisSek = pace.vonSek;
   if (pace.bisSek !== undefined && pace.bisSek !== null) {
@@ -106,8 +118,8 @@ export function tempoText(pace) {
   const langsam = kmh(bisSek);
   const schnell = kmh(pace.vonSek);
   const kmhTeil = `${einzeln || langsam === schnell ? schnell : `${langsam}${BIS}${schnell}`}${NBSP}km/h`;
-  if (pace.geschaetzt !== true) return `${paceTeil} · ${kmhTeil}`;
-  return `ca.${NBSP}${paceTeil} · ${kmhTeil}${einzeln ? ' (geschätzt)' : ''}`;
+  if (pace.geschaetzt !== true) return [paceTeil, kmhTeil];
+  return [`ca.${NBSP}${paceTeil}`, `ca.${NBSP}${kmhTeil}${einzeln ? ' (geschätzt)' : ''}`];
 }
 
 function pauseText(pause) {
@@ -163,7 +175,8 @@ function angabenBestimmen(schritt, hatTeile) {
     gewichtUnbekannt = gewicht.unbekannt;
     neu('gewicht', gewicht.text);
   }
-  neu('tempo', tempoText(schritt.pace));
+  const tempo = tempoZeilen(schritt.pace);
+  if (tempo) angaben.push({ art: 'tempo', text: tempoText(schritt.pace), zeilen: tempo });
   const steigung = zehntel(schritt.steigungProzent);
   if (steigung !== null) neu('steigung', `${zahlKurz(steigung)}${NBSP}%${NBSP}Steigung`);
   const puls = bereichPruefen(schritt.puls);

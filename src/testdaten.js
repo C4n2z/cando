@@ -191,10 +191,15 @@ function langeStufe(schritt) {
   };
 }
 
-/** Ändert eine Einheit für die Fälle «runde-mit-teilen», «lange-stufe», «ohne-schritte» und «gemischt». */
+/** Ändert eine Einheit für die Fälle «runde-mit-teilen», «lange-stufe», «ohne-schritte», «gemischt» und «kurs-ohne-schritte». */
 function fallAnwenden(einheit, fall) {
+  if (fall === 'kurs-ohne-schritte' && einheit.ausweich) {
+    const { schritte, warum, quellen, herkunft, ...rest } = einheit;
+    return rest;
+  }
   if ((fall === 'runde-mit-teilen' || fall === 'lange-stufe') && einheit.ausweich) {
-    const { ausweich, ...kurs } = einheit;
+    // Nichts vom Kurs übernehmen, was das Ausweichtraining nicht selbst hat (Regel 7)
+    const { ausweich, warum, quellen, herkunft, ...kurs } = einheit;
     const statt = { ...kurs, ...ausweich };
     return fall === 'lange-stufe' ? { ...statt, schritte: statt.schritte.map(langeStufe) } : statt;
   }
@@ -208,15 +213,16 @@ function fallAnwenden(einheit, fall) {
 /**
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'
- *   | 'runde-mit-teilen' | 'lange-stufe' | 'ohne-schritte' | 'gemischt' | 'zu-neu'} [fall]
+ *   | 'runde-mit-teilen' | 'lange-stufe' | 'ohne-schritte' | 'gemischt' | 'kurs-ohne-schritte' | 'zu-neu'} [fall]
  *   für Tests und Screenshots.
  *   «ohne-zustand»: bei keiner Einheit steht, ob sie erledigt wurde.
  *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
- *   «runde-mit-teilen»: am Mittwoch steht das Ausweichtraining an Stelle des Kurses,
- *   bis «Kurs fällt aus?» gebaut ist (Spec 004, Teil 3).
+ *   «runde-mit-teilen»: am Mittwoch steht das Ausweichtraining fest an Stelle des Kurses,
+ *   auch wenn der Tag vorbei ist (ohne «Kurs fällt aus?»), zum Prüfen der Teile.
  *   «lange-stufe»: wie «runde-mit-teilen», dazu eine lange Stufe und ein unbekanntes Gewicht in einem Teil.
  *   «ohne-schritte»: keine Einheit hat Schritte oder «Warum?».
  *   «gemischt»: am Mittwoch hat der Kurs Schritte, die Mobilität keine und kein «Warum?».
+ *   «kurs-ohne-schritte»: am Mittwoch nur der Kurs, ohne Schritte und «Warum?», mit Ausweichtraining.
  *   «zu-neu»: der Plan hat ein höheres schema, als die App kennt.
  */
 export function testdatenErstellen(heuteIso, fall = 'normal') {
@@ -227,7 +233,8 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
       ...e,
       ...(fall === 'ohne-zustand' || erledigt === undefined ? {} : { erledigt }),
     })),
-  ).map((einheit) => fallAnwenden(einheit, fall));
+  ).map((einheit) => fallAnwenden(einheit, fall))
+    .filter((einheit) => fall !== 'kurs-ohne-schritte' || einheit.id !== 'erfunden-mobilitaet');
   const montag = woche[0].iso;
   const plan = { schema: fall === 'zu-neu' ? 2 : 1, montag, stand: tageVerschieben(montag, -1), einheiten };
   const TAGESFORM = {

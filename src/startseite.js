@@ -2,11 +2,10 @@
 // nie als HTML. Gerechnet wird in datum.js, kopf.js, schritt.js und training.js.
 import { datumLang, wocheBerechnen } from './datum.js';
 import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
-import { NBSP } from './format.js';
 import { kopfBestimmen } from './kopf.js';
 import { GEWICHT_UNBEKANNT, angabenTeilen, startgewichtSatz } from './schritt.js';
 import {
-  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, OHNE_SCHRITTE_SATZ, ZU_NEU_SATZ, ZU_NEU_TITEL, ZU_NEU_TUN,
+  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, ZU_NEU_SATZ, ZU_NEU_TITEL, ZU_NEU_TUN,
   tagWort, tageszeileBestimmen, trainingBestimmen, wochenplanBestimmen,
 } from './training.js';
 
@@ -67,18 +66,45 @@ function etikett(dokument, einheit) {
   return element(dokument, 'span', `etikett etikett--${einheit.zustand}`, einheit.zustandWort);
 }
 
-/** Eine Einheit: Titel, darunter Dauer und (ausser heute) Zustand. */
-function einheitBlock(dokument, einheit) {
+/** Ruhiger Hinweis mit «i», zum Beispiel zum Startgewicht. Kein Knopf, nichts zum Antippen. */
+const infoSatz = (dokument, text) => element(dokument, 'p', 'info', text);
+
+/**
+ * Zurückhaltender Knopf «Kurs fällt aus?» oder «Zurück zum Kurs».
+ * Vorlesegeräte hören dazu, was passiert, bei mehreren Einheiten auch den Titel.
+ */
+function ausweichKnopf(dokument, einheit, mitTitel) {
+  const knopf = element(dokument, 'button', 'ausweich-knopf');
+  knopf.type = 'button';
+  knopf.setAttribute('data-schluessel', einheit.schluessel);
+  const was = einheit.stattTitel ? 'Kurstraining zeigen' : 'Ersatztraining zeigen';
+  const satzende = einheit.ausweichKnopf.endsWith('?') ? '' : '.';
+  knopf.append(einheit.ausweichKnopf);
+  knopf.append(element(dokument, 'span', 'nur-vorlesen', `${satzende} ${mitTitel ? `${mitTitel}: ` : ''}${was}`));
+  return knopf;
+}
+
+/**
+ * Eine Einheit: Titel, beim Ausweichtraining «Statt …», darunter Dauer und
+ * (ausser heute) Zustand. «satz» steht darunter, wenn er da ist. Der Knopf
+ * «Kurs fällt aus?» steht immer als Letztes im Block.
+ */
+function einheitBlock(dokument, einheit, { satz = '', mitTitel = '', umschalten = null } = {}) {
   const block = element(dokument, 'div', 'einheit');
+  block.append(element(dokument, 'h3', 'training-titel', einheit.titel));
+  if (einheit.stattTitel) block.append(element(dokument, 'p', 'einheit-statt', `Statt ${einheit.stattTitel}`));
   const zeile = element(dokument, 'div', 'einheit-zeile');
   zeile.append(element(dokument, 'span', 'einheit-dauer', einheit.dauer));
   if (einheit.zustandWort) zeile.append(etikett(dokument, einheit));
-  block.append(element(dokument, 'h3', 'training-titel', einheit.titel), zeile);
+  block.append(zeile);
+  if (satz) block.append(infoSatz(dokument, satz));
+  if (einheit.ausweichKnopf && umschalten) {
+    const knopf = ausweichKnopf(dokument, einheit, mitTitel);
+    knopf.addEventListener('click', () => umschalten(einheit.schluessel));
+    block.append(knopf);
+  }
   return block;
 }
-
-/** Ruhiger Hinweis mit «i», zum Beispiel zum Startgewicht. Kein Knopf, nichts zum Antippen. */
-const infoSatz = (dokument, text) => element(dokument, 'p', 'info', text);
 
 /** Liste ohne sichtbare Nummern. role="list", damit Vorlesegeräte sie trotzdem als Liste erkennen. */
 function liste(dokument, tag, klasse) {
@@ -88,18 +114,29 @@ function liste(dokument, tag, klasse) {
 }
 
 /**
- * Eine grosse Angabe. Die mit « · » getrennten Stücke brechen nie innen um.
- * Der Punkt hängt am vorderen Stück: Wird es eng, endet die Zeile mit «·»
- * und das nächste Stück beginnt ohne Punkt in der neuen Zeile.
+ * Eine grosse Angabe. Stücke brechen nie innen um, und nie hängt ein «·» am
+ * Zeilenende oder steht am Zeilenanfang:
+ * - Pace und km/h stehen immer auf zwei eigenen Zeilen, ohne «·».
+ * - Andere Stücke (zum Beispiel «9 kg» und «Pro») stehen nebeneinander. Den
+ *   Punkt dazwischen zeichnet stil.css. Bricht ein Stück in eine neue Zeile,
+ *   fällt sein Punkt weg. Vorlesegeräte hören « · » als unsichtbaren Text.
  */
 function hauptAngabe(dokument, angabe) {
   const unbekannt = angabe.text === GEWICHT_UNBEKANNT;
-  const zeile = element(dokument, 'p', unbekannt ? 'angabe-haupt angabe-haupt--leer' : 'angabe-haupt');
+  const klasse = unbekannt ? 'angabe-haupt angabe-haupt--leer' : 'angabe-haupt';
+  if (Array.isArray(angabe.zeilen)) {
+    const zeile = element(dokument, 'p', `${klasse} angabe-haupt--zeilen`);
+    angabe.zeilen.forEach((text, i) => {
+      if (i > 0) zeile.append(' ');
+      zeile.append(element(dokument, 'span', i === 0 ? 'angabe-stueck angabe-zeile' : 'angabe-stueck angabe-zeile angabe-zeile--klein', text));
+    });
+    return zeile;
+  }
   const stuecke = angabe.text.split(' · ');
+  const zeile = element(dokument, 'p', stuecke.length > 1 ? `${klasse} angabe-haupt--stuecke` : klasse);
   stuecke.forEach((stueck, i) => {
-    if (i > 0) zeile.append(' ');
-    const letztes = i === stuecke.length - 1;
-    zeile.append(element(dokument, 'span', 'angabe-stueck', letztes ? stueck : `${stueck}${NBSP}·`));
+    if (i > 0) zeile.append(element(dokument, 'span', 'nur-vorlesen', ' · '));
+    zeile.append(element(dokument, 'span', 'angabe-stueck', stueck));
   });
   return zeile;
 }
@@ -193,7 +230,7 @@ function schritteBlock(dokument, einheiten) {
     const teil = element(dokument, 'div', 'schritte-einheit');
     if (mehrere) teil.append(element(dokument, 'h4', 'schritte-titel', einheit.titel));
     teil.append(einheit.schritte.length === 0
-      ? infoSatz(dokument, OHNE_SCHRITTE_SATZ)
+      ? infoSatz(dokument, einheit.ohneSchritteSatz)
       : schritteListe(dokument, einheit.schritte));
     if (einheit.warum) teil.append(warumBlock(dokument, einheit.warum, `warum-${i + 1}`, mehrere ? einheit.titel : ''));
     bereich.append(teil);
@@ -204,24 +241,38 @@ function schritteBlock(dokument, einheiten) {
 /**
  * Trainingsbereich für einen Tag. Wird bei jedem Tageswechsel neu gebaut,
  * darum sind die Schritte danach wieder zugeklappt.
+ * «wahl»: { gewaehlt, offen, umschalten }. gewaehlt sind die Einheiten mit
+ * «Kurs fällt aus?», offen heisst: die Schritte stehen aufgeklappt da (nach
+ * «Kurs fällt aus?»). umschalten wird mit dem Schlüssel der Einheit gerufen.
+ * Gibt die Knöpfe «Kurs fällt aus?» pro Schlüssel zurück, damit der Fokus
+ * nach dem Neubau wieder auf den Knopf kommt.
  */
-function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso) {
+function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
+  const knoepfe = new Map();
+  const merken = (block) => {
+    for (const knopf of block.children) {
+      if (knopf.classList.contains('ausweich-knopf')) knoepfe.set(knopf.getAttribute('data-schluessel'), knopf);
+    }
+    return block;
+  };
   if (wochenplan.zustand === 'zu-neu') {
     bereich.replaceChildren(
       element(dokument, 'h3', 'training-titel', ZU_NEU_TITEL),
       element(dokument, 'p', 'training-satz', ZU_NEU_SATZ),
       element(dokument, 'p', 'training-satz', ZU_NEU_TUN),
     );
-    return;
+    return knoepfe;
   }
-  const training = trainingBestimmen(wochenplan.einheiten, tagIso, heuteIso);
+  const training = trainingBestimmen(wochenplan.einheiten, tagIso, heuteIso, wahl.gewaehlt);
   if (training.art === 'ohne-plan') {
     bereich.replaceChildren(
       element(dokument, 'h3', 'training-titel', OHNE_PLAN_TITEL),
       element(dokument, 'p', 'training-satz', OHNE_PLAN_KURZ),
     );
-    return;
+    return knoepfe;
   }
+  const mehrere = training.einheiten.length > 1;
+  const blockOptionen = (einheit, satz = '') => ({ satz, mitTitel: mehrere ? einheit.titel : '', umschalten: wahl.umschalten });
 
   const teile = [element(dokument, 'p', 'training-tag', training.tag)];
   if (training.art === 'ruhetag') {
@@ -230,7 +281,7 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso) {
       element(dokument, 'p', 'training-satz', 'Kein Training geplant.'),
     );
     bereich.replaceChildren(...teile);
-    return;
+    return knoepfe;
   }
 
   // Hat keine Einheit Schritte oder «Warum?», gibt es keinen Knopf, der ins Leere führt.
@@ -239,28 +290,27 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso) {
   if (!hatInhalt) {
     // Der Satz gehört in den Block seiner Einheit, damit Abstand und Linie zwischen Einheiten greifen
     for (const einheit of training.einheiten) {
-      const block = einheitBlock(dokument, einheit);
-      block.append(infoSatz(dokument, OHNE_SCHRITTE_SATZ));
-      teile.push(block);
+      teile.push(merken(einheitBlock(dokument, einheit, blockOptionen(einheit, einheit.ohneSchritteSatz))));
     }
     bereich.replaceChildren(...teile);
-    return;
+    return knoepfe;
   }
 
-  teile.push(...training.einheiten.map((einheit) => einheitBlock(dokument, einheit)));
-  const knopf = element(dokument, 'button', 'hauptknopf', 'Training ansehen');
+  teile.push(...training.einheiten.map((einheit) => merken(einheitBlock(dokument, einheit, blockOptionen(einheit)))));
+  const knopf = element(dokument, 'button', 'hauptknopf');
   knopf.type = 'button';
-  knopf.setAttribute('aria-expanded', 'false');
   knopf.setAttribute('aria-controls', 'schritte');
   const schritte = schritteBlock(dokument, training.einheiten);
-  knopf.addEventListener('click', () => {
-    const aufklappen = schritte.hidden;
-    schritte.hidden = !aufklappen;
-    knopf.setAttribute('aria-expanded', String(aufklappen));
-    knopf.textContent = aufklappen ? 'Training schliessen' : 'Training ansehen';
-  });
+  const aufklappen = (offen) => {
+    schritte.hidden = !offen;
+    knopf.setAttribute('aria-expanded', String(offen));
+    knopf.textContent = offen ? 'Training schliessen' : 'Training ansehen';
+  };
+  aufklappen(wahl.offen);
+  knopf.addEventListener('click', () => aufklappen(schritte.hidden));
   teile.push(knopf, schritte);
   bereich.replaceChildren(...teile);
+  return knoepfe;
 }
 
 /**
@@ -323,11 +373,31 @@ export function startseiteAufbauen(dokument, daten, heuteIso) {
   });
   dokument.getElementById('woche').replaceChildren(...knoepfe.map((k) => k.knopf));
 
+  // «Kurs fällt aus?» gilt nur, bis die Seite geschlossen wird. Gespeichert wird nichts.
+  const gewaehlt = new Set();
+  let gewaehlterTag = heuteIso;
+
+  // Training und Ansage neu bauen. «offen»: Schritte bleiben aufgeklappt.
+  function zeigen(offen) {
+    zeile.textContent = wochenplan.zustand === 'zu-neu'
+      ? ZU_NEU_SATZ
+      : tageszeileBestimmen(trainings, gewaehlterTag, heuteIso, gewaehlt);
+    return trainingZeigen(dokument, bereich, wochenplan, gewaehlterTag, heuteIso, { gewaehlt, offen, umschalten });
+  }
+
+  // Kurs ↔ Ausweichtraining. Kopfbereich und Tagesknöpfe bleiben, wie sie sind (Kriterium 7).
+  function umschalten(schluessel) {
+    if (gewaehlt.has(schluessel)) gewaehlt.delete(schluessel);
+    else gewaehlt.add(schluessel);
+    const offen = dokument.getElementById('schritte')?.hidden === false;
+    zeigen(offen).get(schluessel)?.focus();
+  }
+
   // Nur Woche und Training ändern sich, der Kopfbereich bleibt auf heute.
   function waehlen(iso) {
     for (const { iso: tagIso, knopf } of knoepfe) knopf.setAttribute('aria-pressed', String(tagIso === iso));
-    zeile.textContent = wochenplan.zustand === 'zu-neu' ? ZU_NEU_SATZ : tageszeileBestimmen(trainings, iso, heuteIso);
-    trainingZeigen(dokument, bereich, wochenplan, iso, heuteIso);
+    gewaehlterTag = iso;
+    zeigen(false);
   }
   waehlen(heuteIso);
 }

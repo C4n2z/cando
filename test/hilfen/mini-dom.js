@@ -12,6 +12,9 @@ class TextKnoten {
   }
 }
 
+/** Element mit dem Fokus, wie document.activeElement. */
+let fokussiert = null;
+
 class Element {
   constructor(tagName) {
     this.tagName = tagName.toUpperCase();
@@ -103,6 +106,10 @@ class Element {
     for (const f of this.zuhoerer.get('click') ?? []) f({ type: 'click', target: this, preventDefault() {} });
   }
 
+  focus() {
+    fokussiert = this;
+  }
+
   /** Alle Nachfahren, die die Bedingung erfüllen (für Tests). */
   finden(bedingung) {
     const treffer = [];
@@ -119,6 +126,7 @@ class Element {
  * @param {string[]} kennungen
  */
 export function dokumentErstellen(kennungen) {
+  fokussiert = null;
   const body = new Element('body');
   for (const kennung of kennungen) {
     const e = new Element('div');
@@ -130,6 +138,9 @@ export function dokumentErstellen(kennungen) {
     documentElement: { dataset: {} },
     createElement: (tag) => new Element(tag),
     getElementById: (kennung) => body.finden((e) => e.id === kennung)[0] ?? null,
+    get activeElement() {
+      return fokussiert;
+    },
   };
 }
 

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { BIS, NBSP } from '../src/format.js';
 import {
   GEWICHT_UNBEKANNT, HAUPT_ARTEN, OHNE_BESCHREIBUNG, STARTGEWICHT_SATZ, angabenTeilen, schrittBestimmen,
-  startgewichtSatz, tempoText,
+  startgewichtSatz, tempoText, tempoZeilen,
 } from '../src/schritt.js';
 
 // Zum Lesen der Erwartungen: Leerzeichen und Strich wie in der Anzeige
@@ -255,4 +255,20 @@ test('angabenTeilen: Mengen, Gewicht und Laufband gross, der Rest ruhig, Reihenf
   assert.deepEqual(haupt.map((a) => lesbar(a.text)), ['3 × 9 min', 'je 2 km', '9 kg', '4:45–4:50/km · 12,4–12,6 km/h', '1 % Steigung']);
   assert.deepEqual(HAUPT_ARTEN, ['runden', 'dauer', 'distanz', 'wiederholungen', 'gewicht', 'tempo', 'steigung']);
   for (const leer of [undefined, null, 'x']) assert.deepEqual(angabenTeilen(leer), { haupt: [], rest: [] });
+});
+
+test('tempoZeilen: Pace und km/h als zwei Zeilen ohne «·», geschätzt mit «ca.» auf beiden', () => {
+  const zeilen = (pace) => tempoZeilen(pace)?.map(lesbar) ?? null;
+  assert.deepEqual(zeilen({ vonSek: 285, bisSek: 290 }), ['4:45–4:50/km', '12,4–12,6 km/h']);
+  assert.deepEqual(zeilen({ vonSek: 300, bisSek: 315, geschaetzt: true }), ['ca. 5:00–5:15/km', 'ca. 11,4–12,0 km/h']);
+  assert.deepEqual(zeilen({ vonSek: 285, geschaetzt: true }), ['ca. 4:45/km', 'ca. 12,6 km/h (geschätzt)']);
+  assert.deepEqual(zeilen({ vonSek: 285, bisSek: 290, geschaetzt: false }), ['4:45–4:50/km', '12,4–12,6 km/h'], 'ohne Schätzung kein «ca.»');
+  for (const ungueltig of [null, {}, { vonSek: 0 }, { vonSek: 290, bisSek: 285 }, { vonSek: 'schnell' }]) {
+    assert.equal(tempoZeilen(ungueltig), null);
+  }
+  // Die Angabe trägt beides: den Text für Kriterium 4 und die Zeilen für die Anzeige
+  const [tempo] = schrittBestimmen({ text: 'Erfunden', pace: { vonSek: 285, bisSek: 290 } }).angaben;
+  assert.equal(lesbar(tempo.text), '4:45–4:50/km · 12,4–12,6 km/h');
+  assert.deepEqual(tempo.zeilen.map(lesbar), ['4:45–4:50/km', '12,4–12,6 km/h']);
+  assert.ok(tempo.zeilen.every((z) => !z.includes('·')));
 });

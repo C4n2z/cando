@@ -185,6 +185,11 @@ test('Testdaten: Fälle für Runde mit Teilen, ohne Schritte und zu neuen Plan',
   assert.ok(ohne.every((e) => !('schritte' in e) && !('warum' in e) && !('quellen' in e) && !('ausweich' in e)));
   assert.ok(ohne.every((e) => e.titel), 'Titel bleiben');
 
+  const nurKurs = testdatenErstellen(HEUTE, 'kurs-ohne-schritte').plan.einheiten.filter((e) => e.datum === kurs.datum);
+  assert.equal(nurKurs.length, 1, 'am Kurstag nur der Kurs');
+  assert.ok(!('schritte' in nurKurs[0]) && !('warum' in nurKurs[0]) && !('herkunft' in nurKurs[0]));
+  assert.deepEqual(nurKurs[0].ausweich, kurs.ausweich, 'Ausweichtraining bleibt');
+
   assert.equal(testdatenErstellen(HEUTE, 'zu-neu').plan.schema, 2);
   assert.equal(planPruefen(testdatenErstellen(HEUTE, 'zu-neu').plan, HEUTE).zustand, 'zu-neu');
 });

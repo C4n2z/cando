@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { testdatenErstellen } from '../src/testdaten.js';
 import {
-  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, ZUSTAND_WORT, ZU_NEU_SATZ, ZU_NEU_TUN, dauerGeschaetztText, trainingBestimmen, wochenplanBestimmen,
+  AUSWEICH_KNOPF, KURS_OHNE_SCHRITTE_SATZ, OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, OHNE_SCHRITTE_SATZ, ZURUECK_KNOPF, ZUSTAND_WORT,
+  ZU_NEU_SATZ, ZU_NEU_TUN, dauerGeschaetztText, einheitSchluessel, tageszeileBestimmen, trainingBestimmen, wochenplanBestimmen,
 } from '../src/training.js';
 
 /** Erfundene Einheiten, geprüft wie aus dem Datenspeicher. */
@@ -130,4 +131,113 @@ test('Kriterium 4: jeder Zustand hat in stil.css eine eigene Farbe und ein eigen
   const symbole = zustaende.map((z) => regel(`.etikett--${z}::before`));
   assert.equal(new Set(farben).size, 4, 'Farben unterscheiden sich');
   assert.equal(new Set(symbole).size, 4, 'Symbole unterscheiden sich');
+});
+
+// «Kurs fällt aus?» (Spec 004, Abschnitt 5). Alle Einheiten sind erfunden.
+const MI = '2026-12-30';
+/** Erfundener Kurs mit Ausweichtraining an einem Tag. */
+const kursMit = (datum, ausweich, weiteres = {}) => ({
+  id: 'erfunden-kurs', datum, art: 'kurs', titel: 'Erfundener Kurs', dauerMin: 60, herkunft: 'cando',
+  warum: 'Erfundener Grund für den Kurs.', quellen: [{ text: 'Erfundene Kursquelle' }],
+  schritte: [{ text: 'Erfundener Kursschritt', dauerMin: 60 }], ausweich, ...weiteres,
+});
+const AUSWEICH = {
+  titel: 'Erfundenes Ausweichtraining', dauerMin: 45, herkunft: 'athletedata', warum: 'Erfundener Grund für den Ersatz.',
+  schritte: [{ text: 'Erfundener Ersatzschritt', dauerMin: 45 }],
+};
+
+test('Kurs fällt aus: Knopf nur mit Ausweichtraining und nur heute oder an kommenden Tagen', () => {
+  const plan = geprueft([
+    kursMit('2026-12-30', AUSWEICH),
+    kursMit('2026-12-31', AUSWEICH, { id: 'heute' }),
+    kursMit('2027-01-01', AUSWEICH, { id: 'morgen' }),
+    kursMit('2027-01-01', undefined, { id: 'ohne' }),
+  ]);
+  const knopf = (tag) => trainingBestimmen(plan, tag, HEUTE).einheiten.map((e) => e.ausweichKnopf);
+  assert.deepEqual(knopf('2026-12-30'), [null], 'vergangener Tag: kein Knopf');
+  assert.deepEqual(knopf('2026-12-31'), [AUSWEICH_KNOPF]);
+  assert.deepEqual(knopf('2027-01-01'), [AUSWEICH_KNOPF, null], 'ohne Ausweichtraining kein Knopf');
+  assert.equal(AUSWEICH_KNOPF, 'Kurs fällt aus?');
+  assert.equal(ZURUECK_KNOPF, 'Zurück zum Kurs');
+});
+
+test('Kurs fällt aus: Wahl zeigt das Ausweichtraining, Zustand bleibt, «Statt» nennt den Kurs', () => {
+  const plan = geprueft([kursMit(HEUTE, AUSWEICH)]);
+  const [kurs] = trainingBestimmen(plan, HEUTE, HEUTE).einheiten;
+  assert.equal(kurs.titel, 'Erfundener Kurs');
+  assert.equal(kurs.stattTitel, null);
+  const [statt] = trainingBestimmen(plan, HEUTE, HEUTE, new Set([kurs.schluessel])).einheiten;
+  assert.equal(statt.titel, 'Erfundenes Ausweichtraining');
+  assert.equal(statt.dauer, 'ca. 45 min (geschätzt)');
+  assert.deepEqual(statt.schritte.map((s) => s.text), ['Erfundener Ersatzschritt']);
+  assert.equal(statt.warum.satz, 'Erfundener Grund für den Ersatz.');
+  assert.equal(statt.warum.herkunft, 'Vorschlag von athletedata, von CanDo geprüft');
+  assert.equal(statt.stattTitel, 'Erfundener Kurs');
+  assert.equal(statt.ausweichKnopf, ZURUECK_KNOPF);
+  assert.equal(statt.zustand, 'heute');
+  assert.equal(statt.zustandWort, null);
+  // Kommender Tag: Zustand «Geplant» bleibt beim Ausweichtraining
+  const kommend = geprueft([kursMit('2027-01-01', AUSWEICH)]);
+  const [geplant] = trainingBestimmen(kommend, '2027-01-01', HEUTE, new Set(['id:erfunden-kurs'])).einheiten;
+  assert.equal(geplant.titel, 'Erfundenes Ausweichtraining');
+  assert.equal(geplant.zustandWort, 'Geplant');
+});
+
+test('Kurs fällt aus: an einem vergangenen Tag gilt eine Wahl nicht', () => {
+  const plan = geprueft([kursMit(MI, AUSWEICH)]);
+  const [einheit] = trainingBestimmen(plan, MI, HEUTE, new Set(['id:erfunden-kurs'])).einheiten;
+  assert.equal(einheit.titel, 'Erfundener Kurs');
+  assert.equal(einheit.stattTitel, null);
+  assert.equal(einheit.ausweichKnopf, null);
+});
+
+test('Kurs fällt aus: nichts wird vom Kurs geliehen (Regel 7)', () => {
+  const statt = (ausweich) => {
+    const plan = geprueft([kursMit(HEUTE, ausweich)]);
+    return trainingBestimmen(plan, HEUTE, HEUTE, new Set(['id:erfunden-kurs'])).einheiten[0];
+  };
+  const { warum, herkunft, ...ohneWarum } = AUSWEICH;
+  assert.equal(statt(ohneWarum).warum, null, 'kein «Warum?», keine Herkunft und keine Quelle vom Kurs');
+  const { dauerMin, ...ohneDauer } = AUSWEICH;
+  assert.equal(statt(ohneDauer).dauer, 'Dauer unbekannt', 'nicht die 60 min vom Kurs');
+  const { titel, ...ohneTitel } = AUSWEICH;
+  assert.equal(statt(ohneTitel).titel, 'Einheit ohne Titel');
+  const { schritte, ...ohneSchritte } = AUSWEICH;
+  const leer = statt(ohneSchritte);
+  assert.deepEqual(leer.schritte, []);
+  assert.equal(leer.ohneSchritteSatz, OHNE_SCHRITTE_SATZ, 'nicht der Satz zum Kurs');
+  // Auch ungeprüft: ein leeres Ausweichtraining übernimmt nichts
+  const [ungeprueft] = trainingBestimmen([kursMit(HEUTE, {})], HEUTE, HEUTE, new Set(['id:erfunden-kurs'])).einheiten;
+  assert.deepEqual([ungeprueft.titel, ungeprueft.dauer, ungeprueft.schritte, ungeprueft.warum],
+    ['Einheit ohne Titel', 'Dauer unbekannt', [], null]);
+});
+
+test('Kurs fällt aus: Schlüssel über die id, auch wenn sich die Reihenfolge ändert', () => {
+  assert.equal(einheitSchluessel({ id: ' a ' }, HEUTE, 0), 'id:a');
+  assert.equal(einheitSchluessel({ id: '' }, HEUTE, 1), `${HEUTE}#1`);
+  assert.equal(einheitSchluessel({}, HEUTE, 2), `${HEUTE}#2`);
+  const a = kursMit(HEUTE, AUSWEICH, { id: 'a' });
+  const b = kursMit(HEUTE, { ...AUSWEICH, titel: 'Erfundener Ersatz B' }, { id: 'b', titel: 'Erfundener Kurs B' });
+  const wahl = new Set(['id:a']);
+  const titel = (plan) => trainingBestimmen(geprueft(plan), HEUTE, HEUTE, wahl).einheiten.map((e) => e.titel);
+  assert.deepEqual(titel([a, b]), ['Erfundenes Ausweichtraining', 'Erfundener Kurs B']);
+  assert.deepEqual(titel([b, a]), ['Erfundener Kurs B', 'Erfundenes Ausweichtraining'], 'Wahl folgt der Einheit');
+});
+
+test('Kurs ohne Schritte: «Training nach Anleitung im Kurs.», andere Einheiten den bisherigen Satz', () => {
+  const plan = geprueft([
+    { datum: HEUTE, art: 'kurs', titel: 'Erfundener Kurs' },
+    { datum: HEUTE, art: 'kraft', titel: 'Erfundene Kraft' },
+    { datum: HEUTE, titel: 'Erfunden ohne Art' },
+  ]);
+  assert.deepEqual(trainingBestimmen(plan, HEUTE, HEUTE).einheiten.map((e) => e.ohneSchritteSatz),
+    [KURS_OHNE_SCHRITTE_SATZ, OHNE_SCHRITTE_SATZ, OHNE_SCHRITTE_SATZ]);
+  assert.equal(KURS_OHNE_SCHRITTE_SATZ, 'Training nach Anleitung im Kurs.');
+});
+
+test('Tageszeile nennt das gezeigte Training', () => {
+  const plan = geprueft([kursMit(HEUTE, AUSWEICH), { datum: HEUTE, titel: 'Erfundene Mobilität' }]);
+  assert.equal(tageszeileBestimmen(plan, HEUTE, HEUTE), 'Heute: Erfundener Kurs, Erfundene Mobilität');
+  assert.equal(tageszeileBestimmen(plan, HEUTE, HEUTE, new Set(['id:erfunden-kurs'])),
+    'Heute: Erfundenes Ausweichtraining, Erfundene Mobilität');
 });
