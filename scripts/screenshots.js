@@ -61,7 +61,8 @@ function seitePruefen() {
   }
   for (const knopf of document.querySelectorAll('.hauptknopf')) {
     if (knopf.getBoundingClientRect().height < 52) probleme.push('Hauptknopf ist niedriger als 52 px');
-  }  for (const e of document.querySelectorAll('.kopf *, .blatt *')) {
+  }
+  for (const e of document.querySelectorAll('.kopf *, .blatt *')) {
     if (e.closest('.nur-vorlesen, svg') || e.getClientRects().length === 0) continue;
     const r = e.getBoundingClientRect();
     if (r.width <= 1) continue; // nur für Vorlesegeräte
