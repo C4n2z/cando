@@ -178,13 +178,13 @@ function kartenErstellen(heuteIso, fall) {
   return karten;
 }
 
-/** Ändert eine Einheit für die Fälle «runde-mit-teilen» und «ohne-schritte». */
+/** Ändert eine Einheit für die Fälle «runde-mit-teilen», «ohne-schritte» und «gemischt». */
 function fallAnwenden(einheit, fall) {
   if (fall === 'runde-mit-teilen' && einheit.ausweich) {
     const { ausweich, ...kurs } = einheit;
     return { ...kurs, ...ausweich };
   }
-  if (fall === 'ohne-schritte') {
+  if (fall === 'ohne-schritte' || (fall === 'gemischt' && einheit.id === 'erfunden-mobilitaet')) {
     const { schritte, warum, quellen, ausweich, ...rest } = einheit;
     return rest;
   }
@@ -194,13 +194,14 @@ function fallAnwenden(einheit, fall) {
 /**
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'
- *   | 'runde-mit-teilen' | 'ohne-schritte' | 'zu-neu'} [fall]
+ *   | 'runde-mit-teilen' | 'ohne-schritte' | 'gemischt' | 'zu-neu'} [fall]
  *   für Tests und Screenshots.
  *   «ohne-zustand»: bei keiner Einheit steht, ob sie erledigt wurde.
  *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
  *   «runde-mit-teilen»: am Mittwoch steht das Ausweichtraining an Stelle des Kurses,
  *   bis «Kurs fällt aus?» gebaut ist (Spec 004, Teil 3).
  *   «ohne-schritte»: keine Einheit hat Schritte oder «Warum?».
+ *   «gemischt»: am Mittwoch hat der Kurs Schritte, die Mobilität keine und kein «Warum?».
  *   «zu-neu»: der Plan hat ein höheres schema, als die App kennt.
  */
 export function testdatenErstellen(heuteIso, fall = 'normal') {

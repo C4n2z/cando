@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BIS, NBSP } from '../src/format.js';
 import {
-  GEWICHT_UNBEKANNT, HAUPT_ARTEN, OHNE_BESCHREIBUNG, STARTGEWICHT_SATZ, angabenTeilen, schrittBestimmen, tempoText,
+  GEWICHT_UNBEKANNT, HAUPT_ARTEN, OHNE_BESCHREIBUNG, STARTGEWICHT_SATZ, angabenTeilen, schrittBestimmen,
+  startgewichtSatz, tempoText,
 } from '../src/schritt.js';
 
 // Zum Lesen der Erwartungen: Leerzeichen und Strich wie in der Anzeige
@@ -48,6 +49,36 @@ test('Kriterium 5: unbekanntes Gewicht zeigt den Satz, nie 0 kg', () => {
   }
   assert.match(STARTGEWICHT_SATZ, /^Beginne leicht und steigere, bis noch 2 saubere Wiederholungen möglich wären\. Dieses Gewicht ist dein Startwert\.$/);
   assert.equal(schrittBestimmen({ text: 'Ohne Gewicht' }).gewichtUnbekannt, false);
+});
+
+test('startgewichtSatz: oberer Wert der Reserve, Einzahl bei 1, sonst 2', () => {
+  const mit = (menge) => `Beginne leicht und steigere, bis noch ${menge}. Dieses Gewicht ist dein Startwert.`;
+  assert.equal(startgewichtSatz(4), mit('4 saubere Wiederholungen möglich wären'));
+  assert.equal(startgewichtSatz(3), mit('3 saubere Wiederholungen möglich wären'));
+  assert.equal(startgewichtSatz(1), mit('1 saubere Wiederholung möglich wäre'));
+  assert.equal(startgewichtSatz(2), STARTGEWICHT_SATZ);
+  // Nie «noch 0», «noch 2,5» oder «noch NaN»
+  for (const x of [null, undefined, 0, -1, 2.5, Number.NaN, Infinity, '4', {}]) {
+    assert.equal(startgewichtSatz(x), STARTGEWICHT_SATZ, String(x));
+  }
+});
+
+test('Reserve für den Startgewicht-Satz: oberer Wert, Teil vor Schritt, ungültig ergibt null', () => {
+  const unbekannt = { gewicht: { kg: null } };
+  const reserve = (schritt) => schrittBestimmen(schritt).startgewichtReserve;
+  assert.equal(reserve({ ...unbekannt, reserve: { von: 1, bis: 2 } }), 2);
+  assert.equal(reserve({ ...unbekannt, reserve: { von: 3, bis: 4 } }), 4);
+  assert.equal(reserve({ ...unbekannt, reserve: { von: 1 } }), 1);
+  assert.equal(reserve({ ...unbekannt, reserve: { von: 3 } }), 3);
+  assert.equal(reserve(unbekannt), null);
+  for (const ungueltig of [{ von: 3, bis: 1 }, { von: 0 }, { von: 'viel' }, 'viel']) {
+    assert.equal(reserve({ ...unbekannt, reserve: ungueltig }), null, JSON.stringify(ungueltig));
+  }
+  // Gewicht fehlt nur in einem Teil: zuerst dessen Reserve, sonst die des Schritts
+  assert.equal(reserve({ runden: 3, teile: [{ ...unbekannt, reserve: { von: 3, bis: 4 } }] }), 4);
+  assert.equal(reserve({ runden: 3, reserve: { von: 3, bis: 4 }, teile: [{ ...unbekannt }] }), 4);
+  assert.equal(reserve({ runden: 3, reserve: { von: 1, bis: 2 }, teile: [{ text: 'bekannt', gewicht: { kg: 9 } }, { ...unbekannt, reserve: { von: 3, bis: 4 } }] }), 4);
+  assert.equal(schrittBestimmen({ reserve: { von: 3, bis: 4 } }).reserveOben, 4);
 });
 
 test('Gewicht: Anzahl, Stufe, Kommazahl', () => {

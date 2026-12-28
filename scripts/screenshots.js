@@ -38,6 +38,16 @@ const ANSICHTEN = [
   { name: 'plan-zu-neu', fall: 'zu-neu' },
   { name: 'training-offen-schwelle', schritt: aufklappen('2026-12-28') },
   { name: 'training-offen-kraft', schritt: aufklappen('2026-12-29') },
+  { name: 'training-runde-mit-teilen', fall: 'runde-mit-teilen', schritt: aufklappen('2026-12-30') },
+  {
+    name: 'training-warum-offen',
+    schritt: async (tab) => {
+      await aufklappen('2026-12-28')(tab);
+      await tab.click('.warum-knopf');
+    },
+  },
+  { name: 'ohne-schritte', fall: 'ohne-schritte', schritt: tagWaehlen('2026-12-30') },
+  { name: 'training-gemischt', fall: 'gemischt', schritt: aufklappen('2026-12-30') },
   { name: 'karten-ohne-daten', fall: 'ohne-kartenwerte' },
   // Tastatur: dreimal Tab führt zum Mittwoch, die Tage sind die ersten Knöpfe
   { name: 'startseite-fokus', schritt: async (tab) => { for (let i = 0; i < 3; i += 1) await tab.keyboard.press('Tab'); } },
@@ -49,6 +59,30 @@ const ANSICHTEN = [
       await tab.keyboard.press('Tab');
       if (!(await tab.evaluate(() => document.activeElement.matches('.hauptknopf')))) {
         throw new Error('training-fokus: Fokus liegt nicht auf dem Hauptknopf');
+      }
+    },
+  },
+  // Tastatur: «Warum?» und der Quellen-Link zeigen den Fokusrahmen
+  {
+    name: 'warum-fokus',
+    schritt: async (tab) => {
+      await aufklappen('2026-12-28')(tab);
+      await tab.focus('.hauptknopf');
+      await tab.keyboard.press('Tab');
+      if (!(await tab.evaluate(() => document.activeElement.matches('.warum-knopf')))) {
+        throw new Error('warum-fokus: Fokus liegt nicht auf «Warum?»');
+      }
+    },
+  },
+  {
+    name: 'quelle-fokus',
+    schritt: async (tab) => {
+      await aufklappen('2026-12-28')(tab);
+      await tab.click('.warum-knopf');
+      await tab.focus('.warum-knopf');
+      await tab.keyboard.press('Tab');
+      if (!(await tab.evaluate(() => document.activeElement.matches('.quelle-link')))) {
+        throw new Error('quelle-fokus: Fokus liegt nicht auf dem Quellen-Link');
       }
     },
   },

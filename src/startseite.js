@@ -1,11 +1,11 @@
 // Anzeige der Startseite. Alle Werte kommen mit textContent auf die Seite,
-// nie als HTML. Gerechnet wird in datum.js, kopf.js und training.js.
+// nie als HTML. Gerechnet wird in datum.js, kopf.js, schritt.js und training.js.
 import { datumLang, wocheBerechnen } from './datum.js';
 import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
 import { kopfBestimmen } from './kopf.js';
-import { STARTGEWICHT_SATZ } from './schritt.js';
+import { GEWICHT_UNBEKANNT, angabenTeilen, startgewichtSatz } from './schritt.js';
 import {
-  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, ZU_NEU_SATZ, ZU_NEU_TITEL, ZU_NEU_TUN,
+  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, OHNE_SCHRITTE_SATZ, ZU_NEU_SATZ, ZU_NEU_TITEL, ZU_NEU_TUN,
   tagWort, tageszeileBestimmen, trainingBestimmen, wochenplanBestimmen,
 } from './training.js';
 
@@ -76,35 +76,124 @@ function einheitBlock(dokument, einheit) {
   return block;
 }
 
+/** Ruhiger Hinweis mit «i», zum Beispiel zum Startgewicht. Kein Knopf, nichts zum Antippen. */
+const infoSatz = (dokument, text) => element(dokument, 'p', 'info', text);
+
+/** Liste ohne sichtbare Nummern. role="list", damit Vorlesegeräte sie trotzdem als Liste erkennen. */
+function liste(dokument, tag, klasse) {
+  const neu = element(dokument, tag, klasse);
+  neu.setAttribute('role', 'list');
+  return neu;
+}
+
+/**
+ * Eine grosse Angabe. Die mit « · » getrennten Stücke brechen nie innen um;
+ * wird es eng, rutscht das nächste Stück samt «·» in die nächste Zeile.
+ */
+function hauptAngabe(dokument, angabe) {
+  const unbekannt = angabe.text === GEWICHT_UNBEKANNT;
+  const zeile = element(dokument, 'p', unbekannt ? 'angabe-haupt angabe-haupt--leer' : 'angabe-haupt');
+  angabe.text.split(' · ').forEach((stueck, i) => {
+    if (i > 0) zeile.append(' ');
+    zeile.append(element(dokument, 'span', 'angabe-stueck', i > 0 ? `· ${stueck}` : stueck));
+  });
+  return zeile;
+}
+
+/**
+ * Ein Schritt: Name, darunter gross das Wichtigste, ruhig der Rest, eingerückt die Teile.
+ * «startgewicht»: hier steht einmal pro Einheit der Satz zum Startgewicht.
+ */
+function schrittElement(dokument, schritt, istTeil, startgewicht) {
+  const punkt = element(dokument, 'li', istTeil ? 'schritt schritt--teil' : 'schritt');
+  punkt.append(element(dokument, 'p', 'schritt-text', schritt.text));
+  const { haupt, rest } = angabenTeilen(schritt.angaben);
+  for (const angabe of haupt) punkt.append(hauptAngabe(dokument, angabe));
+  for (const angabe of rest) punkt.append(element(dokument, 'p', 'angabe', angabe.text));
+  if (schritt.teile.length > 0) {
+    const teile = liste(dokument, 'ul', 'teile');
+    for (const teil of schritt.teile) teile.append(schrittElement(dokument, teil, true, false));
+    punkt.append(teile);
+  }
+  if (startgewicht) punkt.append(infoSatz(dokument, startgewichtSatz(schritt.startgewichtReserve)));
+  return punkt;
+}
+
+/** Schritte einer Einheit. Der Satz zum Startgewicht steht beim ersten Schritt mit unbekanntem Gewicht. */
+function schritteListe(dokument, schritte) {
+  const ol = liste(dokument, 'ol', 'schritte-liste');
+  let startgewichtOffen = true;
+  for (const schritt of schritte) {
+    const startgewicht = startgewichtOffen && schritt.gewichtUnbekannt;
+    if (startgewicht) startgewichtOffen = false;
+    ol.append(schrittElement(dokument, schritt, false, startgewicht));
+  }
+  return ol;
+}
+
+/** Eine Quelle: mit sicherer Adresse ein Link, sonst nur Text. */
+function quelleElement(dokument, quelle) {
+  const punkt = element(dokument, 'li', 'quelle');
+  if (!quelle.url) {
+    punkt.append(element(dokument, 'span', 'quelle-text', quelle.text));
+    return punkt;
+  }
+  const link = element(dokument, 'a', 'quelle-link', quelle.text);
+  link.setAttribute('href', quelle.url);
+  link.setAttribute('target', '_blank');
+  link.setAttribute('rel', 'noopener noreferrer');
+  punkt.append(link);
+  return punkt;
+}
+
+/**
+ * «Warum?» zum Aufklappen: Satz, Quellen und Herkunft. Zurückhaltend, keine Hauptaktion.
+ * «titel» hören Vorlesegeräte mit, wenn mehrere Einheiten am Tag sind.
+ */
+function warumBlock(dokument, warum, kennung, titel) {
+  const block = element(dokument, 'div', 'warum');
+  const knopf = element(dokument, 'button', 'warum-knopf');
+  knopf.type = 'button';
+  knopf.append('Warum?');
+  if (titel) knopf.append(element(dokument, 'span', 'nur-vorlesen', ` ${titel}`));
+  knopf.setAttribute('aria-expanded', 'false');
+  knopf.setAttribute('aria-controls', kennung);
+
+  const inhalt = element(dokument, 'div', 'warum-inhalt');
+  inhalt.id = kennung;
+  inhalt.hidden = true;
+  inhalt.append(element(dokument, 'p', 'warum-satz', warum.satz));
+  if (warum.quellen.length > 0) {
+    const quellen = liste(dokument, 'ul', 'quellen');
+    for (const quelle of warum.quellen) quellen.append(quelleElement(dokument, quelle));
+    inhalt.append(quellen);
+  }
+  if (warum.herkunft) inhalt.append(element(dokument, 'p', 'warum-herkunft', warum.herkunft));
+
+  knopf.addEventListener('click', () => {
+    const aufklappen = inhalt.hidden;
+    inhalt.hidden = !aufklappen;
+    knopf.setAttribute('aria-expanded', String(aufklappen));
+  });
+  block.append(knopf, inhalt);
+  return block;
+}
+
 /** Aufklappbare Schritte. Bei mehreren Einheiten steht der Titel über ihren Schritten. */
 function schritteBlock(dokument, einheiten) {
   const bereich = element(dokument, 'div', 'schritte');
   bereich.id = 'schritte';
   bereich.hidden = true;
-  for (const einheit of einheiten) {
-    if (einheiten.length > 1) bereich.append(element(dokument, 'h4', 'schritte-titel', einheit.titel));
-    if (einheit.schritte.length === 0) {
-      bereich.append(element(dokument, 'p', 'training-satz', 'Für diese Einheit sind noch keine Schritte hinterlegt.'));
-      continue;
-    }
-    const liste = element(dokument, 'ol', 'schritte-liste');
-    // Übergang bis Teil 2b: die Angaben in einer Zeile nach dem Text.
-    // Der Satz zum Startgewicht steht einmal pro Einheit, beim ersten Schritt mit unbekanntem Gewicht.
-    let startgewichtOffen = true;
-    for (const schritt of einheit.schritte) {
-      const punkt = element(dokument, 'li', 'schritt');
-      punkt.append(element(dokument, 'span', 'schritt-text', schritt.text));
-      if (schritt.angaben.length > 0) {
-        punkt.append(element(dokument, 'span', 'schritt-dauer', schritt.angaben.map((angabe) => angabe.text).join(' · ')));
-      }
-      if (startgewichtOffen && schritt.gewichtUnbekannt) {
-        startgewichtOffen = false;
-        punkt.append(element(dokument, 'p', 'schritt-startgewicht', STARTGEWICHT_SATZ));
-      }
-      liste.append(punkt);
-    }
-    bereich.append(liste);
-  }
+  const mehrere = einheiten.length > 1;
+  einheiten.forEach((einheit, i) => {
+    const teil = element(dokument, 'div', 'schritte-einheit');
+    if (mehrere) teil.append(element(dokument, 'h4', 'schritte-titel', einheit.titel));
+    teil.append(einheit.schritte.length === 0
+      ? infoSatz(dokument, OHNE_SCHRITTE_SATZ)
+      : schritteListe(dokument, einheit.schritte));
+    if (einheit.warum) teil.append(warumBlock(dokument, einheit.warum, `warum-${i + 1}`, mehrere ? einheit.titel : ''));
+    bereich.append(teil);
+  });
   return bereich;
 }
 
@@ -136,6 +225,15 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso) {
       element(dokument, 'h3', 'training-titel', 'Ruhetag'),
       element(dokument, 'p', 'training-satz', 'Kein Training geplant.'),
     );
+    bereich.replaceChildren(...teile);
+    return;
+  }
+
+  // Hat keine Einheit Schritte oder «Warum?», gibt es keinen Knopf, der ins Leere führt.
+  // Dann steht bei jeder Einheit direkt, was fehlt.
+  const hatInhalt = training.einheiten.some((einheit) => einheit.schritte.length > 0 || einheit.warum);
+  if (!hatInhalt) {
+    for (const einheit of training.einheiten) teile.push(einheitBlock(dokument, einheit), infoSatz(dokument, OHNE_SCHRITTE_SATZ));
     bereich.replaceChildren(...teile);
     return;
   }
