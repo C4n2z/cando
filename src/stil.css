@@ -478,10 +478,15 @@ a:focus-visible {
   line-height: 1.2;
 }
 
-/* Ein Stück wie «4:45–4:50/km» bricht nie innen um */
+/*
+ * Ein Stück wie «4:45–4:50/km» bricht nie innen um. Ist ein Stück breiter als
+ * die Spalte (zum Beispiel eine lange Stufe aus dem Plan), bricht es innen um,
+ * statt die Seite waagrecht scrollen zu lassen.
+ */
 .angabe-stueck {
   display: inline-block;
   width: max-content;
+  max-width: 100%;
 }
 
 /* Fehlender Wert: gross, aber in Nebentextfarbe */

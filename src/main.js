@@ -9,7 +9,7 @@ document.documentElement.dataset.umgebung = umgebungErkennen(globalThis);
 // Unbekannte Werte gelten als «normal».
 const FAELLE = [
   'normal', 'ohne-tagesform', 'ohne-empfehlung', 'ohne-plan', 'ohne-zustand', 'ohne-kartenwerte',
-  'runde-mit-teilen', 'ohne-schritte', 'gemischt', 'zu-neu',
+  'runde-mit-teilen', 'lange-stufe', 'ohne-schritte', 'gemischt', 'zu-neu',
 ];
 const fall = FAELLE.includes(globalThis.candoTestfall) ? globalThis.candoTestfall : 'normal';
 

@@ -39,6 +39,7 @@ const ANSICHTEN = [
   { name: 'training-offen-schwelle', schritt: aufklappen('2026-12-28') },
   { name: 'training-offen-kraft', schritt: aufklappen('2026-12-29') },
   { name: 'training-runde-mit-teilen', fall: 'runde-mit-teilen', schritt: aufklappen('2026-12-30') },
+  { name: 'training-lange-stufe', fall: 'lange-stufe', schritt: aufklappen('2026-12-30') },
   {
     name: 'training-warum-offen',
     schritt: async (tab) => {

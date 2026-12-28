@@ -178,11 +178,25 @@ function kartenErstellen(heuteIso, fall) {
   return karten;
 }
 
-/** Ändert eine Einheit für die Fälle «runde-mit-teilen», «ohne-schritte» und «gemischt». */
+/** Erfundene lange Stufe und unbekanntes Gewicht in einem Teil, für die Breite bei 320 px. */
+function langeStufe(schritt) {
+  if (!Array.isArray(schritt.teile)) return schritt;
+  return {
+    ...schritt,
+    teile: schritt.teile.map((teil) => {
+      if (teil.text === 'Wall Balls') return { ...teil, gewicht: { ...teil.gewicht, stufe: 'Erfunden: Pro, alternativ Open mit leichterem Ball' } };
+      if (teil.text === 'Sandbag Lunges') return { ...teil, gewicht: { kg: null } };
+      return teil;
+    }),
+  };
+}
+
+/** Ändert eine Einheit für die Fälle «runde-mit-teilen», «lange-stufe», «ohne-schritte» und «gemischt». */
 function fallAnwenden(einheit, fall) {
-  if (fall === 'runde-mit-teilen' && einheit.ausweich) {
+  if ((fall === 'runde-mit-teilen' || fall === 'lange-stufe') && einheit.ausweich) {
     const { ausweich, ...kurs } = einheit;
-    return { ...kurs, ...ausweich };
+    const statt = { ...kurs, ...ausweich };
+    return fall === 'lange-stufe' ? { ...statt, schritte: statt.schritte.map(langeStufe) } : statt;
   }
   if (fall === 'ohne-schritte' || (fall === 'gemischt' && einheit.id === 'erfunden-mobilitaet')) {
     const { schritte, warum, quellen, ausweich, ...rest } = einheit;
@@ -194,12 +208,13 @@ function fallAnwenden(einheit, fall) {
 /**
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'
- *   | 'runde-mit-teilen' | 'ohne-schritte' | 'gemischt' | 'zu-neu'} [fall]
+ *   | 'runde-mit-teilen' | 'lange-stufe' | 'ohne-schritte' | 'gemischt' | 'zu-neu'} [fall]
  *   für Tests und Screenshots.
  *   «ohne-zustand»: bei keiner Einheit steht, ob sie erledigt wurde.
  *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
  *   «runde-mit-teilen»: am Mittwoch steht das Ausweichtraining an Stelle des Kurses,
  *   bis «Kurs fällt aus?» gebaut ist (Spec 004, Teil 3).
+ *   «lange-stufe»: wie «runde-mit-teilen», dazu eine lange Stufe und ein unbekanntes Gewicht in einem Teil.
  *   «ohne-schritte»: keine Einheit hat Schritte oder «Warum?».
  *   «gemischt»: am Mittwoch hat der Kurs Schritte, die Mobilität keine und kein «Warum?».
  *   «zu-neu»: der Plan hat ein höheres schema, als die App kennt.

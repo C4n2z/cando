@@ -356,6 +356,16 @@ test('Runde mit Teilen: Teile eingerückt mit eigenen Werten', () => {
   assert.ok(teile.children.every((t) => t.classList.contains('schritt--teil')));
 });
 
+test('Testfall «lange-stufe»: lange Stufe als eigenes Stück, unbekanntes Gewicht im Teil, Satz einmal', () => {
+  const dok = aufbauen(testdatenErstellen(HEUTE, 'lange-stufe'));
+  tagIn(dok, '2026-12-30').click();
+  hauptknopf(dok).click();
+  const stuecke = imTraining(dok, 'angabe-stueck').map((e) => lesbar(e.textContent));
+  assert.ok(stuecke.includes('Erfunden: Pro, alternativ Open mit leichterem Ball'));
+  assert.deepEqual(imTraining(dok, 'angabe-haupt--leer').map((e) => e.textContent), ['Gewicht noch nicht bekannt']);
+  assert.deepEqual(imTraining(dok, 'info').map((e) => e.textContent), [STARTGEWICHT_SATZ]);
+});
+
 test('«Warum?»: zu, auf, Satz, sichere Links, Herkunft; Tageswechsel klappt es zu', () => {
   const dok = aufbauen();
   tagIn(dok, '2026-12-28').click();
