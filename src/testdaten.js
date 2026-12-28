@@ -4,7 +4,7 @@
 // Die Woche wird um das übergebene Datum gelegt, damit die Seite an jedem
 // Tag etwas zeigt. Abstand Kurs (Mi) zu VO₂max (Fr): zwei Kalendertage.
 // Ohne Uhrzeit ist nicht geprüft, ob es wirklich 48 Stunden sind.
-import { wocheBerechnen } from './datum.js';
+import { tageVerschieben, wocheBerechnen } from './datum.js';
 
 const einheit = (kurz, titel, dauerMin, schritte, erledigt) => ({ kurz, titel, dauerMin, schritte, erledigt });
 const schritt = (text, dauerMin) => ({ text, dauerMin });
@@ -43,9 +43,33 @@ const WOCHE = [
 ];
 
 /**
+ * Erfundene Werte für «Meine Karten», pro Kennung. Das Datum liegt relativ zu heute.
+ * «anteil» (0–100) kommt hier aus den Daten, gerechnet wird er erst in Spec 003.
+ */
+function kartenErstellen(heuteIso, fall) {
+  const vorTagen = (tage) => tageVerschieben(heuteIso, -tage);
+  const karten = {
+    rennzeit: { vonMin: 72, bisMin: 75, anteil: 85, satz: 'Ziel 1:10 h', datum: heuteIso },
+    schlaf: { minuten: 440, anteil: 92, satz: '40 min mehr als dein Schnitt', datum: heuteIso },
+    essen: { kcal: 1840, zielKcal: 2900, satz: 'Noch 60 g Protein offen', datum: heuteIso },
+    'letzte-woche': { stunden: 8.3, geplantStunden: 8.5, satz: 'Eine Einheit ausgelassen' },
+    lauftempo: { sekundenProKm: 312, anteil: 90, satz: 'Ziel 5:00 min/km', datum: vorTagen(46) },
+    'laufen-stationen': { sekundenProKm: 338, anteil: 75, satz: '26 s/km langsamer als im Rennen', datum: vorTagen(1) },
+    lunges: { sekunden: 290, anteil: 80, satz: 'Ziel unter 4:30 min', datum: vorTagen(1) },
+  };
+  if (fall === 'ohne-kartenwerte') {
+    delete karten.schlaf;
+    karten.essen = { kcal: 'viel', zielKcal: 0, datum: heuteIso };
+  }
+  return karten;
+}
+
+/**
  * @param {string} heuteIso zum Beispiel «2026-12-31»
- * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand'} [fall] für Tests und Screenshots
+ * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'} [fall]
+ *   für Tests und Screenshots.
  *   «ohne-zustand»: bei keiner Einheit steht, ob sie erledigt wurde.
+ *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
  */
 export function testdatenErstellen(heuteIso, fall = 'normal') {
   const trainings = wocheBerechnen(heuteIso).flatMap((tag, i) =>
@@ -64,5 +88,6 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
     tagesform: TAGESFORM[fall]
       ?? { wert: 78, empfehlung: 'Durchziehen', begruendung: 'Du bist gut erholt und die Beine sind frisch.' },
     trainings: fall === 'ohne-plan' ? null : trainings,
+    karten: kartenErstellen(heuteIso, fall),
   };
 }

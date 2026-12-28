@@ -46,6 +46,28 @@ export function wochentagName(iso) {
   return NAMEN[wochentag(zerlegen(iso))];
 }
 
+/** true, wenn «iso» ein gültiges Datum «JJJJ-MM-TT» ist. Wirft nie. */
+export function istDatum(iso) {
+  try {
+    zerlegen(iso);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Datum um ganze Tage verschoben, zum Beispiel ('2027-01-01', -1) → '2026-12-31'. */
+export function tageVerschieben(iso, tage) {
+  return isoAusMs(zerlegen(iso) + tage * TAG_MS);
+}
+
+/** Zum Beispiel «14. Dezember», mit Jahr «14. Dezember 2025». */
+export function datumMitMonat(iso, mitJahr = false) {
+  const datum = new Date(zerlegen(iso));
+  const text = `${datum.getUTCDate()}. ${MONATE[datum.getUTCMonth()]}`;
+  return mitJahr ? `${text} ${datum.getUTCFullYear()}` : text;
+}
+
 /** Zum Beispiel «Donnerstag, 31. Dezember». */
 export function datumLang(iso) {
   const ms = zerlegen(iso);
