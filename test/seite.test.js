@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { bauen, zielDatei } from '../scripts/bauen.js';
 import { starten } from '../scripts/server.js';
+import { dokumentErstellen, kennungenAus } from './hilfen/mini-dom.js';
 
 const lesen = (pfad) => readFileSync(new URL(`../${pfad}`, import.meta.url), 'utf8');
 const seite = await bauen();
@@ -18,9 +19,19 @@ test('Kriterium 1: genau eine Datei dist/index.html mit Doctype, lang und Titel'
   assert.match(seite, /<title>CanDo<\/title>/);
 });
 
-test('Kriterium 1: Inhalt laut Spec (Schriftzug und Satz)', () => {
+test('Kriterium 1: Inhalt laut Spec 002 (Schriftzug, Kopfbereich, Hinweis auf Testdaten)', () => {
   assert.match(seite, /<h1 class="schriftzug">CanDo<\/h1>/);
-  assert.match(seite, /Hier entsteht dein HYROX-Coach\./);
+  for (const id of ['datum', 'ring', 'ring-zahl', 'empfehlung-titel', 'empfehlung-satz']) {
+    assert.match(seite, new RegExp(`id="${id}"`), id);
+  }
+  assert.match(seite, /Alle Werte sind erfundene Testdaten\./);
+});
+
+test('Spec 002: Suchbeschreibung direkt nach dem Titel, zwei Sätze, ohne Namen', () => {
+  const meta = seite.match(/<\/title>\s*<meta name="claude:search" content="([^"]+)">/);
+  assert.ok(meta, 'meta claude:search fehlt oder steht nicht direkt nach dem Titel');
+  assert.equal(meta[1].split(/(?<=\.)\s+/).length, 2);
+  assert.doesNotMatch(meta[1], /\bCan\b|Ikiz/);
 });
 
 test('Kriterium 2: die Seite lädt nichts nach', () => {
@@ -92,7 +103,7 @@ test('Kriterium 3: seltsame Pfade wie // geben 404 und bringen den Server nicht 
 
 function skriptAusfuehren(fenster) {
   const skript = seite.match(/<script>([\s\S]*)<\/script>/)[1];
-  const dokument = { documentElement: { dataset: {} } };
+  const dokument = dokumentErstellen(kennungenAus(seite));
   const fehler = [];
   const konsole = { error: (...teile) => fehler.push(teile.join(' ')), log() {}, warn() {} };
   vm.runInNewContext(skript, { document: dokument, console: konsole, ...fenster });
@@ -103,6 +114,12 @@ test('Kriterium 5: die Seite läuft ohne claude und ohne Fehlermeldung', () => {
   const { dokument, fehler } = skriptAusfuehren({});
   assert.equal(dokument.documentElement.dataset.umgebung, 'lokal');
   assert.deepEqual(fehler, []);
+  assert.equal(dokument.getElementById('empfehlung-titel').textContent, 'Durchziehen', 'Kopfbereich ist gefüllt');
+});
+
+test('Spec 002: unbekannter Testfall gilt als normal', () => {
+  const { dokument } = skriptAusfuehren({ candoTestfall: '<b>x</b>' });
+  assert.equal(dokument.getElementById('empfehlung-titel').textContent, 'Durchziehen');
 });
 
 test('Kriterium 5: mit claude wird das Artefakt erkannt', () => {
@@ -128,5 +145,7 @@ test('Kriterium 6: alle Farben aus docs/design.md stehen als Variablen an einer 
   const ausserhalb = css.replace(bloecke[0][0], '');
   assert.doesNotMatch(ausserhalb, farbwert, 'Farbwert ausserhalb des :root-Blocks');
   assert.doesNotMatch(lesen('src/index.html'), farbwert, 'Farbwert im HTML');
-  assert.doesNotMatch(lesen('src/main.js') + lesen('src/umgebung.js'), farbwert, 'Farbwert im JavaScript');
+  for (const datei of readdirSync(new URL('../src/', import.meta.url)).filter((d) => d.endsWith('.js'))) {
+    assert.doesNotMatch(lesen(`src/${datei}`), farbwert, `Farbwert im JavaScript: ${datei}`);
+  }
 });

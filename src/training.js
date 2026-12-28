@@ -19,12 +19,16 @@ export function trainingsDesTags(trainings, iso) {
   return trainings.filter((einheit) => einheit && einheit.datum === iso);
 }
 
+/** Steht in der Woche, wenn eine Einheit kein Kurzwort hat. Höchstens 6 Zeichen. */
+export const TAG_WORT_ERSATZ = 'Sport';
+
 /** Kurzes Wort für die Woche. «Ruhe» ohne Einheit, null ohne Plan. */
 export function tagWort(trainings, iso) {
   if (!planVorhanden(trainings)) return null;
   const einheiten = trainingsDesTags(trainings, iso);
   if (einheiten.length === 0) return 'Ruhe';
-  return String(einheiten[0].kurz ?? '');
+  const kurz = String(einheiten[0].kurz ?? '').trim();
+  return kurz === '' ? TAG_WORT_ERSATZ : kurz;
 }
 
 /**
