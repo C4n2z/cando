@@ -11,6 +11,17 @@ import {
 export const GEWICHT_UNBEKANNT = 'Gewicht noch nicht bekannt';
 export const STARTGEWICHT_SATZ = 'Beginne leicht und steigere, bis noch 2 saubere Wiederholungen möglich wären. '
   + 'Dieses Gewicht ist dein Startwert.';
+
+/**
+ * Satz zum Startgewicht mit dem oberen Wert der Reserve, zum Beispiel 3–4 → «noch 4».
+ * Entscheid von Can, weicht von Spec 004 ab (dort fest 2). Alles, was keine
+ * ganze Zahl ab 1 ist, ergibt den Satz mit 2. Nie «noch 0» oder «noch 2,5».
+ */
+export function startgewichtSatz(reserveOben) {
+  if (typeof reserveOben !== 'number' || !Number.isInteger(reserveOben) || reserveOben < 1) return STARTGEWICHT_SATZ;
+  const menge = reserveOben === 1 ? '1 saubere Wiederholung möglich wäre' : `${reserveOben} saubere Wiederholungen möglich wären`;
+  return `Beginne leicht und steigere, bis noch ${menge}. Dieses Gewicht ist dein Startwert.`;
+}
 export const OHNE_BESCHREIBUNG = 'Schritt ohne Beschreibung';
 
 // Hilfen zum Prüfen, auch für den ganzen Plan
@@ -132,6 +143,7 @@ function rundenUndMengen(runden, mengen, hatTeile) {
 function angabenBestimmen(schritt, hatTeile) {
   const angaben = [];
   let gewichtUnbekannt = false;
+  let reserveOben = null;
   const neu = (art, text) => {
     if (text) angaben.push({ art, text });
   };
@@ -160,28 +172,44 @@ function angabenBestimmen(schritt, hatTeile) {
   if (anstrengung) neu('anstrengung', `Anstrengung${NBSP}${bereichText(anstrengung)}${NBSP}von${NBSP}10`);
   const reserve = bereichPruefen(schritt.reserve);
   if (reserve) {
+    reserveOben = reserve[reserve.length - 1];
     neu('reserve', `${bereichText(reserve)}${NBSP}${wort(reserve, 'Wiederholung', 'Wiederholungen')} in Reserve`);
   }
   neu('pause', pauseText(schritt.pause));
   neu('hinweis', textVon(schritt.hinweis));
-  return { angaben, gewichtUnbekannt };
+  return { angaben, gewichtUnbekannt, reserveOben };
+}
+
+/**
+ * Reserve für den Satz zum Startgewicht (oberer Wert oder null):
+ * Fehlt das eigene Gewicht, zuerst die eigene Reserve, sonst die des ersten Teils
+ * ohne Gewicht. Fehlt es nur in einem Teil, zuerst dessen Reserve, sonst die eigene.
+ */
+function startgewichtReserveBestimmen(eigenesUnbekannt, reserveOben, teile) {
+  const teilReserve = teile.find((t) => t.gewichtUnbekannt)?.reserveOben ?? null;
+  return eigenesUnbekannt ? reserveOben ?? teilReserve : teilReserve ?? reserveOben;
 }
 
 /**
  * Ein Schritt, geprüft und formatiert. null, wenn er kein Objekt ist.
  * «teile» gibt es nur eine Ebene tief: Teile in Teilen werden ignoriert.
- * @returns {{ text: string, angaben: { art: string, text: string }[], gewichtUnbekannt: boolean, teile: object[] } | null}
+ * «reserveOben»: oberer Wert der eigenen Reserve. «startgewichtReserve»: Reserve
+ * für den Satz zum Startgewicht, siehe startgewichtReserveBestimmen.
+ * @returns {{ text: string, angaben: { art: string, text: string }[], gewichtUnbekannt: boolean,
+ *   reserveOben: number | null, startgewichtReserve: number | null, teile: object[] } | null}
  */
 export function schrittBestimmen(schritt, mitTeilen = true) {
   if (!istObjekt(schritt)) return null;
   const teile = mitTeilen && Array.isArray(schritt.teile)
     ? schritt.teile.map((teil) => schrittBestimmen(teil, false)).filter(Boolean)
     : [];
-  const { angaben, gewichtUnbekannt } = angabenBestimmen(schritt, teile.length > 0);
+  const { angaben, gewichtUnbekannt, reserveOben } = angabenBestimmen(schritt, teile.length > 0);
   return {
     text: textVon(schritt.text) || OHNE_BESCHREIBUNG,
     angaben,
     gewichtUnbekannt: gewichtUnbekannt || teile.some((teil) => teil.gewichtUnbekannt),
+    reserveOben,
+    startgewichtReserve: startgewichtReserveBestimmen(gewichtUnbekannt, reserveOben, teile),
     teile,
   };
 }

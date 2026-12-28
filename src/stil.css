@@ -67,8 +67,9 @@ button {
   cursor: pointer;
 }
 
-/* Fokusrahmen nur bei Tastatur */
-button:focus-visible {
+/* Fokusrahmen nur bei Tastatur, für Knöpfe und Links gleich */
+button:focus-visible,
+a:focus-visible {
   outline: 3px solid var(--fokus);
   outline-offset: 2px;
 }
@@ -430,36 +431,181 @@ button:focus-visible {
   margin-top: 8px;
 }
 
+/* Mehrere Einheiten: jede beginnt mit Linie und Titel */
+.schritte-einheit + .schritte-einheit {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--linie);
+}
+
 .schritte-titel {
-  margin-top: 16px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+/* Keine Nummern: Sie würden neben «3 × 9 min» verwirren */
+.schritte-liste,
+.teile,
+.quellen {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.schritt {
+  padding: 14px 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.schritt + .schritt {
+  border-top: 1px solid var(--linie);
+}
+
+.schritt-text {
+  font-weight: 600;
+}
+
+/*
+ * Das Wichtigste gross, aus Armlänge lesbar. 21–26 px liegt bewusst zwischen
+ * Zeilen (15 px) und der wichtigsten Aussage der Seite (30–46 px): grösser würde
+ * «4 × 8–10 Wiederholungen» bei 320 px Breite sprengen.
+ */
+.angabe-haupt {
+  margin-top: 2px;
+  font-size: clamp(21px, 6.4vw, 26px);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/*
+ * Ein Stück wie «4:45–4:50/km» bricht nie innen um. Ist ein Stück breiter als
+ * die Spalte (zum Beispiel eine lange Stufe aus dem Plan), bricht es innen um,
+ * statt die Seite waagrecht scrollen zu lassen.
+ */
+.angabe-stueck {
+  display: inline-block;
+  width: max-content;
+  max-width: 100%;
+}
+
+/* Fehlender Wert: gross, aber in Nebentextfarbe */
+.angabe-haupt--leer {
+  color: var(--nebentext);
+}
+
+.angabe {
+  margin-top: 2px;
+  color: var(--nebentext);
+}
+
+/* Teile einer Runde: eingerückt mit feiner Linie, Werte etwas kleiner */
+.teile {
+  margin-top: 10px;
+  padding-left: 14px;
+  border-left: 2px solid var(--linie);
+}
+
+.schritt--teil {
+  padding: 8px 0;
+}
+
+.schritt--teil + .schritt--teil {
+  border-top: 0;
+}
+
+.schritt--teil .angabe-haupt {
+  font-size: clamp(19px, 5.6vw, 22px);
+}
+
+/* Ruhiger Hinweis: Strich und «i», keine Fläche, damit er nicht wie ein Knopf wirkt */
+.info {
+  position: relative;
+  margin-top: 12px;
+  padding: 2px 0 2px 44px;
+  border-left: 3px solid var(--linie);
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--nebentext);
+}
+
+.info::before {
+  content: 'i' / '';
+  position: absolute;
+  top: 2px;
+  left: 12px;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+
+/* «Warum?»: zurückhaltend, ohne Fläche, aber 44 px hoch */
+.warum {
+  margin-top: 8px;
+}
+
+.warum-knopf {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: none;
+  color: var(--rot-haupt);
   font-size: 15px;
   font-weight: 600;
 }
 
-.schritte-liste {
-  padding-left: 22px;
+/* Pfeil aus zwei Rahmen: zeigt nach rechts, offen nach unten */
+.warum-knopf::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
 }
 
-/* Dauer direkt nach dem Text. Wird es eng, rutscht sie als Ganzes in die nächste Zeile. Nie gekürzt. */
-.schritt {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--linie);
+.warum-knopf[aria-expanded='true']::before {
+  transform: rotate(45deg);
+}
+
+.warum-inhalt {
+  padding: 4px 0 4px 17px;
   font-size: 15px;
+  line-height: 1.4;
 }
 
-.schritt-text {
-  margin-right: 12px;
+.quellen {
+  margin-top: 6px;
 }
 
-/* Übergang bis Teil 2b: Angaben dürfen am « · » umbrechen, Zahl und Einheit bleiben zusammen */
-.schritt-dauer {
-  display: inline-block;
+/* Jede Quelle eine eigene Zeile, mindestens 44 px hoch */
+.quelle-link,
+.quelle-text {
+  display: block;
+  min-height: 44px;
+  padding-block: 11px;
+}
+
+.quelle-link {
+  color: var(--rot-haupt);
+  text-decoration: underline;
+}
+
+.quelle-text {
   color: var(--nebentext);
 }
 
-/* Satz zum Startgewicht: ruhig unter dem Schritt, keine Warnung */
-.schritt-startgewicht {
-  margin-top: 6px;
+.warum-herkunft {
+  margin-top: 4px;
+  font-size: 13px;
   color: var(--nebentext);
 }
 

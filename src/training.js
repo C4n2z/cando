@@ -93,7 +93,10 @@ const textOder = (wert, ersatz) => {
 export const ZU_NEU_TITEL = 'Neuere App nötig';
 export const ZU_NEU_SATZ = 'Dieser Plan braucht eine neuere Version der App.';
 /** Was man dann tun kann (Leitsatz 16): Die App veröffentlicht Claude im Chat. */
-export const ZU_NEU_TUN = 'Bitte Claude im Chat, CanDo neu zu veröffentlichen.';
+export const ZU_NEU_TUN = 'Bitte Claude im Chat, CanDo zu aktualisieren.';
+
+/** Satz bei einer Einheit ohne Schritte: was fehlt und wen man fragt. */
+export const OHNE_SCHRITTE_SATZ = 'Für diese Einheit sind noch keine Schritte da. Frag Claude im Chat danach.';
 
 /**
  * Plan-Dokument der Woche, geprüft. Reine Funktion.
