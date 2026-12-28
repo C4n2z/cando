@@ -4,7 +4,8 @@ import { datumLang, wocheBerechnen } from './datum.js';
 import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
 import { kopfBestimmen } from './kopf.js';
 import {
-  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, tagWort, tageszeileBestimmen, trainingBestimmen,
+  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, ZU_NEU_SATZ, ZU_NEU_TITEL,
+  tagWort, tageszeileBestimmen, trainingBestimmen, wochenplanBestimmen,
 } from './training.js';
 
 /** Neues Element mit Klasse und Text. */
@@ -86,10 +87,13 @@ function schritteBlock(dokument, einheiten) {
       continue;
     }
     const liste = element(dokument, 'ol', 'schritte-liste');
+    // Übergang bis Teil 2b: die Angaben in einer Zeile nach dem Text
     for (const schritt of einheit.schritte) {
       const punkt = element(dokument, 'li', 'schritt');
       punkt.append(element(dokument, 'span', 'schritt-text', schritt.text));
-      if (schritt.dauer) punkt.append(element(dokument, 'span', 'schritt-dauer', schritt.dauer));
+      if (schritt.angaben.length > 0) {
+        punkt.append(element(dokument, 'span', 'schritt-dauer', schritt.angaben.map((angabe) => angabe.text).join(' · ')));
+      }
       liste.append(punkt);
     }
     bereich.append(liste);
@@ -101,8 +105,15 @@ function schritteBlock(dokument, einheiten) {
  * Trainingsbereich für einen Tag. Wird bei jedem Tageswechsel neu gebaut,
  * darum sind die Schritte danach wieder zugeklappt.
  */
-function trainingZeigen(dokument, bereich, trainings, tagIso, heuteIso) {
-  const training = trainingBestimmen(trainings, tagIso, heuteIso);
+function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso) {
+  if (wochenplan.zustand === 'zu-neu') {
+    bereich.replaceChildren(
+      element(dokument, 'h3', 'training-titel', ZU_NEU_TITEL),
+      element(dokument, 'p', 'training-satz', ZU_NEU_SATZ),
+    );
+    return;
+  }
+  const training = trainingBestimmen(wochenplan.einheiten, tagIso, heuteIso);
   if (training.art === 'ohne-plan') {
     bereich.replaceChildren(
       element(dokument, 'h3', 'training-titel', OHNE_PLAN_TITEL),
@@ -178,14 +189,16 @@ function kartenFuellen(dokument, kartendaten, heuteIso) {
  * Baut die Startseite auf. Das heutige Datum wird übergeben, damit Tests und
  * Screenshots ein festes Datum nutzen können.
  * @param {Document} dokument
- * @param {{ tagesform: object, trainings: object[] | null, karten: object }} daten
+ * @param {{ tagesform: object, plan: object | null, karten: object }} daten
+ *   «plan» ist das Plan-Dokument der Woche, wie im Datenspeicher (Spec 004).
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  */
 export function startseiteAufbauen(dokument, daten, heuteIso) {
   kopfFuellen(dokument, daten?.tagesform, heuteIso);
   kartenFuellen(dokument, daten?.karten, heuteIso);
 
-  const trainings = daten?.trainings;
+  const wochenplan = wochenplanBestimmen(daten?.plan, heuteIso);
+  const trainings = wochenplan.einheiten;
   const zeile = dokument.getElementById('tageszeile');
   const bereich = dokument.getElementById('training');
   const knoepfe = wocheBerechnen(heuteIso).map((tag) => {
@@ -198,8 +211,8 @@ export function startseiteAufbauen(dokument, daten, heuteIso) {
   // Nur Woche und Training ändern sich, der Kopfbereich bleibt auf heute.
   function waehlen(iso) {
     for (const { iso: tagIso, knopf } of knoepfe) knopf.setAttribute('aria-pressed', String(tagIso === iso));
-    zeile.textContent = tageszeileBestimmen(trainings, iso, heuteIso);
-    trainingZeigen(dokument, bereich, trainings, iso, heuteIso);
+    zeile.textContent = wochenplan.zustand === 'zu-neu' ? ZU_NEU_SATZ : tageszeileBestimmen(trainings, iso, heuteIso);
+    trainingZeigen(dokument, bereich, wochenplan, iso, heuteIso);
   }
   waehlen(heuteIso);
 }

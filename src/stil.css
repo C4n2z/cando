@@ -451,10 +451,10 @@ button:focus-visible {
   margin-right: 12px;
 }
 
+/* Übergang bis Teil 2b: Angaben dürfen am « · » umbrechen, Zahl und Einheit bleiben zusammen */
 .schritt-dauer {
   display: inline-block;
   color: var(--nebentext);
-  width: max-content; /* bricht nicht innen um */
 }
 
 /* Bereich 4: Meine Karten. Zeilen mit dünnem Balken, keine Kacheln mit Rahmen (Entwurf D) */

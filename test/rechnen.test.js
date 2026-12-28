@@ -175,13 +175,13 @@ test('Testdaten: als erfunden markiert, Woche um das übergebene Datum', () => {
   const daten = testdatenErstellen('2026-12-31');
   assert.equal(daten.erfunden, true);
   const tage = new Set(wocheBerechnen('2026-12-31').map((t) => t.iso));
-  assert.ok(daten.trainings.every((e) => tage.has(e.datum)));
-  assert.equal(tagWort(daten.trainings, '2027-01-02'), 'Ruhe', 'Samstag ist Ruhetag');
-  assert.equal(trainingsDesTags(daten.trainings, '2026-12-30').length, 2, 'Mittwoch hat zwei Einheiten');
+  assert.ok(daten.plan.einheiten.every((e) => tage.has(e.datum)));
+  assert.equal(tagWort(daten.plan.einheiten, '2027-01-02'), 'Ruhe', 'Samstag ist Ruhetag');
+  assert.equal(trainingsDesTags(daten.plan.einheiten, '2026-12-30').length, 2, 'Mittwoch hat zwei Einheiten');
 });
 
 test('Testdaten: Tageswörter höchstens 6 Zeichen', () => {
-  const { trainings } = testdatenErstellen('2026-12-31');
+  const trainings = testdatenErstellen('2026-12-31').plan.einheiten;
   for (const einheit of trainings) assert.ok([...einheit.kurz].length <= 6, einheit.kurz);
 });
 
@@ -205,7 +205,7 @@ function schrittSekunden(schritt) {
 }
 
 test('Testdaten: Summe der Schritte passt zur Dauer (höchstens 10 % daneben)', () => {
-  const { trainings } = testdatenErstellen('2026-12-31');
+  const trainings = testdatenErstellen('2026-12-31').plan.einheiten;
   const alle = trainings.flatMap((einheit) => (einheit.ausweich ? [einheit, einheit.ausweich] : [einheit]));
   assert.ok(alle.some((einheit) => einheit.titel === 'Stationen ohne Kurs'), 'Ausweichtraining wird mitgeprüft');
   for (const einheit of alle) {
@@ -216,7 +216,7 @@ test('Testdaten: Summe der Schritte passt zur Dauer (höchstens 10 % daneben)', 
 
 test('Testdaten: Fälle ohne Tagesform und ohne Plan', () => {
   assert.equal(kopfBestimmen(testdatenErstellen('2026-12-31', 'ohne-tagesform').tagesform).wert, null);
-  assert.equal(testdatenErstellen('2026-12-31', 'ohne-plan').trainings, null);
+  assert.equal(testdatenErstellen('2026-12-31', 'ohne-plan').plan, null);
 });
 
 test('Testdaten: Fall mit Wert, aber ohne Empfehlung', () => {

@@ -178,12 +178,30 @@ function kartenErstellen(heuteIso, fall) {
   return karten;
 }
 
+/** Ändert eine Einheit für die Fälle «runde-mit-teilen» und «ohne-schritte». */
+function fallAnwenden(einheit, fall) {
+  if (fall === 'runde-mit-teilen' && einheit.ausweich) {
+    const { ausweich, ...kurs } = einheit;
+    return { ...kurs, ...ausweich };
+  }
+  if (fall === 'ohne-schritte') {
+    const { schritte, warum, quellen, ausweich, ...rest } = einheit;
+    return rest;
+  }
+  return einheit;
+}
+
 /**
  * @param {string} heuteIso zum Beispiel «2026-12-31»
- * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'} [fall]
+ * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'
+ *   | 'runde-mit-teilen' | 'ohne-schritte' | 'zu-neu'} [fall]
  *   für Tests und Screenshots.
  *   «ohne-zustand»: bei keiner Einheit steht, ob sie erledigt wurde.
  *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
+ *   «runde-mit-teilen»: am Mittwoch steht das Ausweichtraining an Stelle des Kurses,
+ *   bis «Kurs fällt aus?» gebaut ist (Spec 004, Teil 3).
+ *   «ohne-schritte»: keine Einheit hat Schritte oder «Warum?».
+ *   «zu-neu»: der Plan hat ein höheres schema, als die App kennt.
  */
 export function testdatenErstellen(heuteIso, fall = 'normal') {
   const woche = wocheBerechnen(heuteIso);
@@ -193,9 +211,9 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
       ...e,
       ...(fall === 'ohne-zustand' || erledigt === undefined ? {} : { erledigt }),
     })),
-  );
+  ).map((einheit) => fallAnwenden(einheit, fall));
   const montag = woche[0].iso;
-  const plan = { schema: 1, montag, stand: tageVerschieben(montag, -1), einheiten };
+  const plan = { schema: fall === 'zu-neu' ? 2 : 1, montag, stand: tageVerschieben(montag, -1), einheiten };
   const TAGESFORM = {
     'ohne-tagesform': { wert: null },
     'ohne-empfehlung': { wert: 61 },
@@ -205,8 +223,6 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
     tagesform: TAGESFORM[fall]
       ?? { wert: 78, empfehlung: 'Durchziehen', begruendung: 'Du bist gut erholt und die Beine sind frisch.' },
     plan: fall === 'ohne-plan' ? null : plan,
-    // Bis die Startseite den geprüften Plan nutzt (Spec 004, Teil 2), liest sie diese Liste.
-    trainings: fall === 'ohne-plan' ? null : einheiten,
     karten: kartenErstellen(heuteIso, fall),
   };
 }

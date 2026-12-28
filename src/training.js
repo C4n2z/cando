@@ -1,5 +1,7 @@
 // Regeln für die Trainings einer Woche. Reine Funktionen, ohne Oberfläche.
+// Die Einheiten kommen geprüft aus planPruefen (plan.js).
 import { wochentagName } from './datum.js';
+import { planPruefen } from './plan.js';
 
 /** Wort pro Zustand. «heute» hat kein Etikett, dafür gilt die Empfehlung oben. */
 export const ZUSTAND_WORT = {
@@ -87,20 +89,34 @@ const textOder = (wert, ersatz) => {
   return text === '' ? ersatz : text;
 };
 
-/** Schritte einer Einheit. Fehlt die Dauer eines Schritts, bleibt sie leer, nie 0. */
-function schritteBestimmen(schritte) {
-  if (!Array.isArray(schritte)) return [];
-  return schritte.filter(Boolean).map((schritt) => {
-    const dauer = dauerText(schritt.dauerMin);
-    return {
-      text: textOder(schritt.text, 'Schritt ohne Beschreibung'),
-      dauer: dauer === 'Dauer unbekannt' ? null : dauer,
-    };
-  });
+/** Titel und Satz, wenn der Plan neuer ist als die App (Satz aus Spec 004). */
+export const ZU_NEU_TITEL = 'Neuere App nötig';
+export const ZU_NEU_SATZ = 'Dieser Plan braucht eine neuere Version der App.';
+
+/**
+ * Plan-Dokument der Woche, geprüft. Reine Funktion.
+ * - { zustand: 'ok', einheiten }: der Plan ist lesbar.
+ * - { zustand: 'zu-neu', einheiten: null }: schema ist höher, als die App kennt.
+ * - { zustand: 'ohne-plan', einheiten: null }: kein Plan oder unlesbar.
+ *   Eigene Sätze fürs Laden und für «unlesbar» kommen mit dem Datenspeicher.
+ */
+export function wochenplanBestimmen(plan, heuteIso) {
+  if (plan === null || plan === undefined) return { zustand: 'ohne-plan', einheiten: null };
+  const geprueft = planPruefen(plan, heuteIso);
+  if (geprueft.zustand === 'ok') return { zustand: 'ok', einheiten: geprueft.einheiten };
+  if (geprueft.zustand === 'zu-neu') return { zustand: 'zu-neu', einheiten: null };
+  return { zustand: 'ohne-plan', einheiten: null };
+}
+
+/** «Warum?» einer Einheit, nur wenn es einen Satz gibt. Herkunft fehlt lieber, als dass sie erfunden wird. */
+function warumBestimmen(einheit) {
+  if (!einheit.warum) return null;
+  return { satz: einheit.warum, quellen: einheit.quellen ?? [], herkunft: einheit.herkunft ?? null };
 }
 
 /**
  * Alles, was der Trainingsbereich für einen Tag zeigt. Reine Funktion.
+ * «trainings» sind die geprüften Einheiten aus wochenplanBestimmen.
  * art: «ohne-plan», «ruhetag» oder «training».
  * Bei «heute» gibt es kein Zustandswort (zustandWort ist null).
  */
@@ -114,7 +130,8 @@ export function trainingBestimmen(trainings, tagIso, heuteIso) {
       dauer: dauerGeschaetztText(einheit.dauerMin),
       zustand,
       zustandWort: ZUSTAND_WORT[zustand] ?? null,
-      schritte: schritteBestimmen(einheit.schritte),
+      schritte: Array.isArray(einheit.schritte) ? einheit.schritte : [],
+      warum: warumBestimmen(einheit),
     };
   });
   return { art: einheiten.length === 0 ? 'ruhetag' : 'training', tag, einheiten };

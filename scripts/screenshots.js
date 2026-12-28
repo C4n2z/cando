@@ -35,6 +35,9 @@ const ANSICHTEN = [
   { name: 'kopf-ohne-daten', fall: 'ohne-tagesform' },
   { name: 'kopf-ohne-empfehlung', fall: 'ohne-empfehlung' },
   { name: 'ohne-plan', fall: 'ohne-plan' },
+  { name: 'plan-zu-neu', fall: 'zu-neu' },
+  { name: 'training-offen-schwelle', schritt: aufklappen('2026-12-28') },
+  { name: 'training-offen-kraft', schritt: aufklappen('2026-12-29') },
   { name: 'karten-ohne-daten', fall: 'ohne-kartenwerte' },
   // Tastatur: dreimal Tab führt zum Mittwoch, die Tage sind die ersten Knöpfe
   { name: 'startseite-fokus', schritt: async (tab) => { for (let i = 0; i < 3; i += 1) await tab.keyboard.press('Tab'); } },

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BIS, NBSP } from '../src/format.js';
 import {
-  GEWICHT_UNBEKANNT, OHNE_BESCHREIBUNG, STARTGEWICHT_SATZ, schrittBestimmen, tempoText,
+  GEWICHT_UNBEKANNT, HAUPT_ARTEN, OHNE_BESCHREIBUNG, STARTGEWICHT_SATZ, angabenTeilen, schrittBestimmen, tempoText,
 } from '../src/schritt.js';
 
 // Zum Lesen der Erwartungen: Leerzeichen und Strich wie in der Anzeige
@@ -52,7 +52,11 @@ test('Kriterium 5: unbekanntes Gewicht zeigt den Satz, nie 0 kg', () => {
 
 test('Gewicht: Anzahl, Stufe, Kommazahl', () => {
   assert.equal(angabe({ gewicht: { kg: 9, stufe: 'Pro' } }), '9 kg · Pro');
-  assert.equal(angabe({ gewicht: { kg: 32, anzahl: 2, stufe: 'Pro' } }), '2 × 32 kg · Pro');
+  // Anzahl 2 heisst «pro Hand» (Entscheid von Can, weicht von Spec 004 ab), ab 3 bleibt «×»
+  assert.equal(angabe({ gewicht: { kg: 32, anzahl: 2, stufe: 'Pro' } }), '32 kg pro Hand · Pro');
+  assert.equal(angabe({ gewicht: { kg: 16, anzahl: 2 } }), '16 kg pro Hand');
+  assert.equal(angabe({ gewicht: { kg: 32, anzahl: 2.2 } }), '32 kg pro Hand', 'nach dem Runden 2');
+  assert.equal(angabe({ gewicht: { kg: 32, anzahl: 3, stufe: 'Pro' } }), '3 × 32 kg · Pro');
   assert.equal(angabe({ gewicht: { kg: 22.5 } }), '22,5 kg');
   assert.equal(angabe({ gewicht: { kg: 20, anzahl: 1, stufe: '  ' } }), '20 kg', 'Anzahl 1 und leere Stufe fallen weg');
   assert.equal(angabe({ gewicht: { kg: 20, anzahl: 'zwei', stufe: 7 } }), '20 kg');
@@ -101,7 +105,7 @@ test('Runden: mit der ersten Menge zusammengezogen, sonst allein', () => {
   assert.deepEqual(texte({ runden: 3, dauerMin: 0, distanzM: 400 }), ['3 × 400 m']);
   // Gewicht bleibt eine eigene Angabe
   assert.deepEqual(texte({ runden: 4, distanzM: 40, gewicht: { kg: 32, anzahl: 2, stufe: 'Pro' } }),
-    ['4 × 40 m', '2 × 32 kg · Pro']);
+    ['4 × 40 m', '32 kg pro Hand · Pro']);
   // Mit Teilen: Runden allein, eine Menge des Schritts gilt pro Runde
   assert.deepEqual(texte({ runden: 6, teile: [{ text: 'Laufen', distanzM: 1000 }] }), ['6 Runden']);
   assert.deepEqual(texte({ runden: 6, dauerMin: 20, teile: [{ text: 'Laufen' }] }), ['6 Runden', 'je 20 min']);
@@ -201,4 +205,18 @@ test('Umbruch (Kriterium 9): Zahl und Einheit bleiben zusammen, am « · » darf
     assert.doesNotMatch(text, /ca\. /, `«ca.» ohne geschütztes Leerzeichen: ${text}`);
   }
   assert.ok(liste.find((a) => a.art === 'tempo').text.includes(' · '), 'zwischen Pace und km/h darf es brechen');
+});
+
+test('angabenTeilen: Mengen, Gewicht und Laufband gross, der Rest ruhig, Reihenfolge bleibt', () => {
+  const { angaben } = schrittBestimmen({
+    text: 'Erfundener Schritt', runden: 3, dauerMin: 9, distanzM: 2000, gewicht: { kg: 9 }, pace: { vonSek: 285, bisSek: 290 },
+    steigungProzent: 1, puls: { von: 150, bis: 160 }, anstrengung: { von: 7 }, reserve: { von: 2 }, pause: { sek: 60 },
+    hinweis: 'Erfundener Hinweis',
+  });
+  const { haupt, rest } = angabenTeilen(angaben);
+  assert.deepEqual(haupt.map((a) => a.art), ['runden', 'distanz', 'gewicht', 'tempo', 'steigung']);
+  assert.deepEqual(rest.map((a) => a.art), ['puls', 'anstrengung', 'reserve', 'pause', 'hinweis']);
+  assert.deepEqual(haupt.map((a) => lesbar(a.text)), ['3 × 9 min', 'je 2 km', '9 kg', '4:45–4:50/km · 12,4–12,6 km/h', '1 % Steigung']);
+  assert.deepEqual(HAUPT_ARTEN, ['runden', 'dauer', 'distanz', 'wiederholungen', 'gewicht', 'tempo', 'steigung']);
+  for (const leer of [undefined, null, 'x']) assert.deepEqual(angabenTeilen(leer), { haupt: [], rest: [] });
 });

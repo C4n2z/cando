@@ -118,7 +118,7 @@ test('Testdaten: neuer Aufbau, erfunden, planPruefen lässt nichts weg', () => {
   assert.equal(daten.erfunden, true);
   assert.equal(daten.plan.schema, 1);
   assert.equal(daten.plan.montag, '2026-12-28');
-  assert.equal(daten.trainings, daten.plan.einheiten);
+  assert.equal('trainings' in daten, false, 'die alte Liste ist weg, die Startseite liest den Plan');
   const plan = planPruefen(daten.plan, HEUTE);
   assert.equal(plan.zustand, 'ok');
   assert.equal(plan.stand, '2026-12-27');
@@ -166,4 +166,25 @@ test('Testdaten und Planungsregeln 2 und 8: Abstand zum Kurs, locker vor dem lan
   const vortag = tageVerschieben(lang.datum, -1);
   const amVortag = einheiten.filter((e) => e.datum === vortag);
   assert.ok(amVortag.every((e) => !['kraft', 'kurs'].includes(e.art)), 'Regel 8: kein schweres Training am Vortag');
+});
+
+test('Testdaten: Fälle für Runde mit Teilen, ohne Schritte und zu neuen Plan', () => {
+  const normal = testdatenErstellen(HEUTE).plan.einheiten;
+  const teile = testdatenErstellen(HEUTE, 'runde-mit-teilen').plan.einheiten;
+  const kurs = normal.find((e) => e.ausweich);
+  const statt = teile.find((e) => e.id === kurs.id);
+  assert.equal(statt.titel, kurs.ausweich.titel, 'Ausweichtraining an Stelle des Kurses');
+  assert.equal(statt.datum, kurs.datum);
+  assert.equal(statt.kurz, kurs.kurz);
+  assert.equal('ausweich' in statt, false);
+  assert.ok(statt.schritte.some((s) => Array.isArray(s.teile)), 'enthält eine Runde mit Teilen');
+  assert.equal(teile.length, normal.length);
+
+  const ohne = testdatenErstellen(HEUTE, 'ohne-schritte').plan.einheiten;
+  assert.equal(ohne.length, normal.length);
+  assert.ok(ohne.every((e) => !('schritte' in e) && !('warum' in e) && !('quellen' in e) && !('ausweich' in e)));
+  assert.ok(ohne.every((e) => e.titel), 'Titel bleiben');
+
+  assert.equal(testdatenErstellen(HEUTE, 'zu-neu').plan.schema, 2);
+  assert.equal(planPruefen(testdatenErstellen(HEUTE, 'zu-neu').plan, HEUTE).zustand, 'zu-neu');
 });
