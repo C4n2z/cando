@@ -1,45 +1,159 @@
 // ERFUNDENE TESTDATEN. Kein Wert hier stammt von einer echten Person.
-// Der Aufbau entspricht dem, was später aus den echten Daten kommt.
+// Der Aufbau entspricht dem Plan-Dokument im Datenspeicher (Spec 004).
+// Quellen zeigen nur auf example.org.
 //
 // Die Woche wird um das übergebene Datum gelegt, damit die Seite an jedem
-// Tag etwas zeigt. Abstand Kurs (Mi) zu VO₂max (Fr): zwei Kalendertage.
-// Ohne Uhrzeit ist nicht geprüft, ob es wirklich 48 Stunden sind.
+// Tag etwas zeigt. Abstand Kurs (Mi) zu den schnellen Intervallen (Fr): zwei
+// Kalendertage. Ohne Uhrzeit ist nicht geprüft, ob es wirklich 48 Stunden sind.
 import { tageVerschieben, wocheBerechnen } from './datum.js';
 
-const einheit = (kurz, titel, dauerMin, schritte, erledigt) => ({ kurz, titel, dauerMin, schritte, erledigt });
-const schritt = (text, dauerMin) => ({ text, dauerMin });
+// Kurze Hilfen, damit die Woche lesbar bleibt
+const bereich = (von, bis) => ({ von, bis });
+const pause = (sek, text) => (text ? { sek, text } : { sek });
+const pace = (vonSek, bisSek, geschaetzt) => (geschaetzt ? { vonSek, bisSek, geschaetzt: true } : { vonSek, bisSek });
+const LOCKER_PULS = bereich(130, 145);
+// Erfundene Adressen werden erst beim Laufen zusammengesetzt: Die gebaute Seite
+// enthält so keine Adresse (Spec 001, Kriterium 2). Unsicher heisst «http» statt «https».
+const beispielAdresse = (pfad, schema = 'https') => [`${schema}:`, '', 'example.org', pfad].join('/');
 
 // Pro Wochentag (0 = Montag) die Einheiten. Ein leeres Feld ist ein Ruhetag.
 // «erledigt» zählt nur für vergangene Tage.
 const WOCHE = [
-  [einheit('Tempo', 'Schwellenlauf', 75, [
-    schritt('Einlaufen, locker', 15),
-    schritt('3 × 3 km im Schwellentempo, dazwischen 3 min traben', 49),
-    schritt('Auslaufen, locker', 10),
-  ], true)],
-  [einheit('Pull', 'Kraft: Ziehen', 50, [
-    schritt('Aufwärmen', 10),
-    schritt('Rudern am Kabel, 4 × 8', 12),
-    schritt('Klimmzüge, 4 × 6', 12),
-    schritt('Farmer’s Carry, 4 × 40 m', 10),
-    schritt('Dehnen', 6),
-  ], false)],
+  [{
+    id: 'erfunden-schwelle',
+    kurz: 'Tempo',
+    art: 'lauf',
+    titel: 'Schwellenlauf',
+    dauerMin: 75,
+    erledigt: true,
+    herkunft: 'cando',
+    warum: 'Erfundene Begründung: Läufe an der Schwelle heben das Tempo, das du lange halten kannst.',
+    quellen: [
+      { text: 'Erfundene Quelle zum Schwellentraining', url: beispielAdresse('schwelle') },
+      { text: 'Erfundene Quelle ohne sichere Adresse', url: beispielAdresse('unsicher', 'http') },
+    ],
+    schritte: [
+      { text: 'Einlaufen, locker', dauerMin: 15, puls: LOCKER_PULS },
+      {
+        text: 'Schwellentempo',
+        runden: 3,
+        distanzM: 3000,
+        pace: pace(285, 290),
+        steigungProzent: 1,
+        anstrengung: bereich(7, 8),
+        pause: pause(180, 'locker traben'),
+      },
+      { text: 'Auslaufen, locker', dauerMin: 10 },
+    ],
+  }],
+  [{
+    id: 'erfunden-ziehen',
+    kurz: 'Ziehen',
+    art: 'kraft',
+    titel: 'Kraft: Ziehen',
+    dauerMin: 40,
+    erledigt: false,
+    schritte: [
+      { text: 'Aufwärmen', dauerMin: 10 },
+      {
+        text: 'Rudern am Kabel',
+        runden: 4,
+        wiederholungen: bereich(8, 10),
+        gewicht: { kg: null },
+        reserve: bereich(1, 2),
+        pause: pause(90),
+      },
+      { text: 'Klimmzüge', runden: 4, wiederholungen: bereich(5, 6), reserve: bereich(1, 2), pause: pause(90) },
+      { text: 'Farmer’s Carry', runden: 4, distanzM: 40, gewicht: { kg: 32, anzahl: 2, stufe: 'Pro' }, pause: pause(120) },
+      { text: 'Dehnen', dauerMin: 6 },
+    ],
+  }],
   [
-    einheit('Kurs', 'HYROX-Kurs', 60, [
-      schritt('Aufwärmen', 10),
-      schritt('Stationen im Wechsel mit 1 km Laufen', 40),
-      schritt('Auslaufen und Dehnen', 10),
-    ], true),
-    einheit('Mobil', 'Mobilität', 20, [schritt('Hüfte und Sprunggelenke', 20)], false),
+    {
+      id: 'erfunden-kurs',
+      kurz: 'Kurs',
+      art: 'kurs',
+      titel: 'HYROX-Kurs',
+      dauerMin: 60,
+      erledigt: true,
+      herkunft: 'angepasst',
+      warum: 'Erfundene Begründung: Im Kurs übst du Laufen und Stationen im Wechsel, wie im Rennen.',
+      schritte: [
+        { text: 'Aufwärmen', dauerMin: 10 },
+        { text: 'Stationen im Wechsel mit Laufen, nach Anleitung im Kurs', dauerMin: 40 },
+        { text: 'Auslaufen und Dehnen', dauerMin: 10 },
+      ],
+      // Nicht härter als der Kurs und keine schwere Beineinheit
+      ausweich: {
+        titel: 'Stationen ohne Kurs',
+        dauerMin: 55,
+        schritte: [
+          { text: 'Aufwärmen', dauerMin: 10 },
+          {
+            text: 'Runde mit Stationen',
+            runden: 4,
+            anstrengung: bereich(7),
+            pause: pause(120),
+            teile: [
+              { text: 'Laufen', distanzM: 1000, pace: pace(300, 315, true) },
+              { text: 'Wall Balls', wiederholungen: bereich(20), gewicht: { kg: 9, stufe: 'Pro' } },
+              { text: 'Sandbag Lunges', distanzM: 20, gewicht: { kg: 30, stufe: 'Pro' } },
+            ],
+          },
+          { text: 'Auslaufen und Dehnen', dauerMin: 10 },
+        ],
+      },
+    },
+    {
+      id: 'erfunden-mobilitaet',
+      kurz: 'Mobil',
+      art: 'kraft',
+      titel: 'Mobilität',
+      dauerMin: 20,
+      erledigt: false,
+      schritte: [{ text: 'Hüfte und Sprunggelenke', dauerMin: 20 }],
+    },
   ],
-  [einheit('Locker', 'Lockerer Lauf', 45, [schritt('Ruhig laufen, du kannst dabei sprechen', 45)])],
-  [einheit('VO₂max', 'Intervalle VO₂max', 55, [
-    schritt('Einlaufen, locker', 15),
-    schritt('5 × 3 min schnell, dazwischen 3 min traben', 30),
-    schritt('Auslaufen, locker', 10),
-  ])],
+  [{
+    id: 'erfunden-locker',
+    kurz: 'Locker',
+    art: 'lauf',
+    titel: 'Lockerer Lauf',
+    dauerMin: 45,
+    schritte: [{
+      text: 'Ruhig laufen, du kannst dabei sprechen', dauerMin: 45, pace: pace(340, 360, true), puls: LOCKER_PULS,
+    }],
+  }],
+  [{
+    id: 'erfunden-intervalle',
+    kurz: 'Hart',
+    art: 'lauf',
+    titel: 'Schnelle Intervalle',
+    dauerMin: 55,
+    herkunft: 'athletedata',
+    warum: 'Erfundene Begründung: Kurze, schnelle Abschnitte trainieren die höchste Sauerstoffaufnahme.',
+    quellen: [{ text: 'Erfundene Quelle zu Intervallen', url: beispielAdresse('intervalle') }],
+    schritte: [
+      { text: 'Einlaufen, locker', dauerMin: 15 },
+      { text: 'Schnell', runden: 5, dauerMin: 3, pace: pace(255, 260), anstrengung: bereich(9), pause: pause(180, 'traben') },
+      { text: 'Auslaufen, locker', dauerMin: 10 },
+    ],
+  }],
   [],
-  [einheit('Long', 'Langer Lauf', 90, [schritt('Ruhig und gleichmässig laufen', 90)])],
+  [{
+    id: 'erfunden-lang',
+    kurz: 'Lang',
+    art: 'lauf',
+    titel: 'Langer Lauf',
+    dauerMin: 90,
+    schritte: [{
+      text: 'Ruhig und gleichmässig laufen',
+      dauerMin: 90,
+      pace: pace(350, 370, true),
+      puls: LOCKER_PULS,
+      hinweis: 'Nimm etwas zu trinken mit.',
+    }],
+  }],
 ];
 
 /**
@@ -72,13 +186,16 @@ function kartenErstellen(heuteIso, fall) {
  *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
  */
 export function testdatenErstellen(heuteIso, fall = 'normal') {
-  const trainings = wocheBerechnen(heuteIso).flatMap((tag, i) =>
+  const woche = wocheBerechnen(heuteIso);
+  const einheiten = woche.flatMap((tag, i) =>
     WOCHE[i].map(({ erledigt, ...e }) => ({
       datum: tag.iso,
       ...e,
       ...(fall === 'ohne-zustand' || erledigt === undefined ? {} : { erledigt }),
     })),
   );
+  const montag = woche[0].iso;
+  const plan = { schema: 1, montag, stand: tageVerschieben(montag, -1), einheiten };
   const TAGESFORM = {
     'ohne-tagesform': { wert: null },
     'ohne-empfehlung': { wert: 61 },
@@ -87,7 +204,9 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
     erfunden: true,
     tagesform: TAGESFORM[fall]
       ?? { wert: 78, empfehlung: 'Durchziehen', begruendung: 'Du bist gut erholt und die Beine sind frisch.' },
-    trainings: fall === 'ohne-plan' ? null : trainings,
+    plan: fall === 'ohne-plan' ? null : plan,
+    // Bis die Startseite den geprüften Plan nutzt (Spec 004, Teil 2), liest sie diese Liste.
+    trainings: fall === 'ohne-plan' ? null : einheiten,
     karten: kartenErstellen(heuteIso, fall),
   };
 }
