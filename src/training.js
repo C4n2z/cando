@@ -71,3 +71,51 @@ export function dauerText(minuten) {
   if (typeof minuten !== 'number' || !Number.isFinite(minuten) || minuten <= 0) return 'Dauer unbekannt';
   return `ca. ${Math.round(minuten)} min`;
 }
+
+/** Dauer einer Einheit als Schätzung erkennbar (Leitsatz 17), zum Beispiel «ca. 45 min (geschätzt)». */
+export function dauerGeschaetztText(minuten) {
+  const text = dauerText(minuten);
+  return text.startsWith('ca.') ? `${text} (geschätzt)` : text;
+}
+
+/** Sichtbarer Satz, wenn es noch keinen Plan gibt. Der Titel sagt schon «Noch kein Plan da». */
+export const OHNE_PLAN_TITEL = 'Noch kein Plan da';
+export const OHNE_PLAN_KURZ = 'Er erscheint hier, sobald er eingerichtet ist.';
+
+const textOder = (wert, ersatz) => {
+  const text = String(wert ?? '').trim();
+  return text === '' ? ersatz : text;
+};
+
+/** Schritte einer Einheit. Fehlt die Dauer eines Schritts, bleibt sie leer, nie 0. */
+function schritteBestimmen(schritte) {
+  if (!Array.isArray(schritte)) return [];
+  return schritte.filter(Boolean).map((schritt) => {
+    const dauer = dauerText(schritt.dauerMin);
+    return {
+      text: textOder(schritt.text, 'Schritt ohne Beschreibung'),
+      dauer: dauer === 'Dauer unbekannt' ? null : dauer,
+    };
+  });
+}
+
+/**
+ * Alles, was der Trainingsbereich für einen Tag zeigt. Reine Funktion.
+ * art: «ohne-plan», «ruhetag» oder «training».
+ * Bei «heute» gibt es kein Zustandswort (zustandWort ist null).
+ */
+export function trainingBestimmen(trainings, tagIso, heuteIso) {
+  const tag = tagesbezeichnung(tagIso, heuteIso);
+  if (!planVorhanden(trainings)) return { art: 'ohne-plan', tag, einheiten: [] };
+  const einheiten = trainingsDesTags(trainings, tagIso).map((einheit) => {
+    const zustand = zustandBestimmen(einheit, tagIso, heuteIso);
+    return {
+      titel: textOder(einheit.titel, 'Einheit ohne Titel'),
+      dauer: dauerGeschaetztText(einheit.dauerMin),
+      zustand,
+      zustandWort: ZUSTAND_WORT[zustand] ?? null,
+      schritte: schritteBestimmen(einheit.schritte),
+    };
+  });
+  return { art: einheiten.length === 0 ? 'ruhetag' : 'training', tag, einheiten };
+}

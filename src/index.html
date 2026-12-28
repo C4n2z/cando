@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CanDo</title>
-<meta name="claude:search" content="CanDo ist ein persönlicher HYROX-Coach als einzelne Seite. Sie zeigt die Tagesform mit einer Empfehlung und die Trainingswoche.">
+<meta name="claude:search" content="CanDo ist ein persönlicher HYROX-Coach als einzelne Seite. Sie zeigt die Tagesform mit einer Empfehlung, die Trainingswoche und das Training des gewählten Tags.">
 <style>/*STIL*/</style>
 </head>
 <body>
@@ -37,7 +37,12 @@
   <section aria-labelledby="woche-ueberschrift">
     <h2 class="nur-vorlesen" id="woche-ueberschrift">Diese Woche</h2>
     <div class="woche" id="woche"></div>
-    <p class="tageszeile" id="tageszeile" aria-live="polite"></p>
+    <!-- Ansage für Vorlesegeräte beim Tageswechsel, sichtbar ist der Trainingsbereich -->
+    <p class="nur-vorlesen" id="tageszeile" aria-live="polite"></p>
+  </section>
+  <section class="training" aria-labelledby="training-ueberschrift">
+    <h2 class="nur-vorlesen" id="training-ueberschrift">Training am gewählten Tag</h2>
+    <div id="training"></div>
   </section>
   <p class="hinweis">Alle Werte sind erfundene Testdaten.</p>
 </main>

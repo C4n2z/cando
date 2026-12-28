@@ -2,7 +2,9 @@
 // nie als HTML. Gerechnet wird in datum.js, kopf.js und training.js.
 import { datumLang, wocheBerechnen } from './datum.js';
 import { kopfBestimmen } from './kopf.js';
-import { tagWort, tageszeileBestimmen } from './training.js';
+import {
+  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, tagWort, tageszeileBestimmen, trainingBestimmen,
+} from './training.js';
 
 /** Neues Element mit Klasse und Text. */
 function element(dokument, tag, klasse, text) {
@@ -56,6 +58,84 @@ function tagKnopf(dokument, tag, wort) {
   return knopf;
 }
 
+/** Etikett für den Zustand: Farbe und Symbol kommen aus stil.css, das Wort steht hier. */
+function etikett(dokument, einheit) {
+  return element(dokument, 'span', `etikett etikett--${einheit.zustand}`, einheit.zustandWort);
+}
+
+/** Eine Einheit: Titel, darunter Dauer und (ausser heute) Zustand. */
+function einheitBlock(dokument, einheit) {
+  const block = element(dokument, 'div', 'einheit');
+  const zeile = element(dokument, 'div', 'einheit-zeile');
+  zeile.append(element(dokument, 'span', 'einheit-dauer', einheit.dauer));
+  if (einheit.zustandWort) zeile.append(etikett(dokument, einheit));
+  block.append(element(dokument, 'h3', 'training-titel', einheit.titel), zeile);
+  return block;
+}
+
+/** Aufklappbare Schritte. Bei mehreren Einheiten steht der Titel über ihren Schritten. */
+function schritteBlock(dokument, einheiten) {
+  const bereich = element(dokument, 'div', 'schritte');
+  bereich.id = 'schritte';
+  bereich.hidden = true;
+  for (const einheit of einheiten) {
+    if (einheiten.length > 1) bereich.append(element(dokument, 'h4', 'schritte-titel', einheit.titel));
+    if (einheit.schritte.length === 0) {
+      bereich.append(element(dokument, 'p', 'training-satz', 'Für diese Einheit sind noch keine Schritte hinterlegt.'));
+      continue;
+    }
+    const liste = element(dokument, 'ol', 'schritte-liste');
+    for (const schritt of einheit.schritte) {
+      const punkt = element(dokument, 'li', 'schritt');
+      punkt.append(element(dokument, 'span', 'schritt-text', schritt.text));
+      if (schritt.dauer) punkt.append(element(dokument, 'span', 'schritt-dauer', schritt.dauer));
+      liste.append(punkt);
+    }
+    bereich.append(liste);
+  }
+  return bereich;
+}
+
+/**
+ * Trainingsbereich für einen Tag. Wird bei jedem Tageswechsel neu gebaut,
+ * darum sind die Schritte danach wieder zugeklappt.
+ */
+function trainingZeigen(dokument, bereich, trainings, tagIso, heuteIso) {
+  const training = trainingBestimmen(trainings, tagIso, heuteIso);
+  if (training.art === 'ohne-plan') {
+    bereich.replaceChildren(
+      element(dokument, 'h3', 'training-titel', OHNE_PLAN_TITEL),
+      element(dokument, 'p', 'training-satz', OHNE_PLAN_KURZ),
+    );
+    return;
+  }
+
+  const teile = [element(dokument, 'p', 'training-tag', training.tag)];
+  if (training.art === 'ruhetag') {
+    teile.push(
+      element(dokument, 'h3', 'training-titel', 'Ruhetag'),
+      element(dokument, 'p', 'training-satz', 'Kein Training geplant.'),
+    );
+    bereich.replaceChildren(...teile);
+    return;
+  }
+
+  teile.push(...training.einheiten.map((einheit) => einheitBlock(dokument, einheit)));
+  const knopf = element(dokument, 'button', 'hauptknopf', 'Training ansehen');
+  knopf.type = 'button';
+  knopf.setAttribute('aria-expanded', 'false');
+  knopf.setAttribute('aria-controls', 'schritte');
+  const schritte = schritteBlock(dokument, training.einheiten);
+  knopf.addEventListener('click', () => {
+    const aufklappen = schritte.hidden;
+    schritte.hidden = !aufklappen;
+    knopf.setAttribute('aria-expanded', String(aufklappen));
+    knopf.textContent = aufklappen ? 'Training schliessen' : 'Training ansehen';
+  });
+  teile.push(knopf, schritte);
+  bereich.replaceChildren(...teile);
+}
+
 /**
  * Baut die Startseite auf. Das heutige Datum wird übergeben, damit Tests und
  * Screenshots ein festes Datum nutzen können.
@@ -68,6 +148,7 @@ export function startseiteAufbauen(dokument, daten, heuteIso) {
 
   const trainings = daten?.trainings;
   const zeile = dokument.getElementById('tageszeile');
+  const bereich = dokument.getElementById('training');
   const knoepfe = wocheBerechnen(heuteIso).map((tag) => {
     const knopf = tagKnopf(dokument, tag, tagWort(trainings, tag.iso));
     knopf.addEventListener('click', () => waehlen(tag.iso));
@@ -75,10 +156,11 @@ export function startseiteAufbauen(dokument, daten, heuteIso) {
   });
   dokument.getElementById('woche').replaceChildren(...knoepfe.map((k) => k.knopf));
 
-  // Nur Woche und Zeile ändern sich, der Kopfbereich bleibt auf heute.
+  // Nur Woche und Training ändern sich, der Kopfbereich bleibt auf heute.
   function waehlen(iso) {
     for (const { iso: tagIso, knopf } of knoepfe) knopf.setAttribute('aria-pressed', String(tagIso === iso));
     zeile.textContent = tageszeileBestimmen(trainings, iso, heuteIso);
+    trainingZeigen(dokument, bereich, trainings, iso, heuteIso);
   }
   waehlen(heuteIso);
 }
