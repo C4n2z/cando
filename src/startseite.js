@@ -1,6 +1,7 @@
 // Anzeige der Startseite. Alle Werte kommen mit textContent auf die Seite,
 // nie als HTML. Gerechnet wird in datum.js, kopf.js und training.js.
 import { datumLang, wocheBerechnen } from './datum.js';
+import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
 import { kopfBestimmen } from './kopf.js';
 import {
   OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, tagWort, tageszeileBestimmen, trainingBestimmen,
@@ -137,14 +138,52 @@ function trainingZeigen(dokument, bereich, trainings, tagIso, heuteIso) {
 }
 
 /**
+ * Eine Karte: Name und Wert, darunter der Balken, darunter Einordnung und Stand.
+ * Fehlt der Wert: «Noch keine Daten», kein Balken, dafür der Satz, was fehlt.
+ */
+function karteElement(dokument, karte) {
+  const punkt = element(dokument, 'li', 'karte');
+  punkt.setAttribute('data-karte', karte.kennung);
+  const zeile = element(dokument, 'div', 'karte-zeile');
+  const wert = karte.wertText === null
+    ? element(dokument, 'span', 'karte-wert karte-wert--leer', KEINE_DATEN)
+    : element(dokument, 'span', 'karte-wert', karte.wertText);
+  zeile.append(element(dokument, 'span', 'karte-name', karte.name), wert);
+  punkt.append(zeile);
+
+  // Der Balken ist nur fürs Auge, Wert und Satz sagen dasselbe in Worten.
+  if (karte.balken !== null) {
+    const balken = element(dokument, 'div', 'balken');
+    balken.setAttribute('aria-hidden', 'true');
+    const fuellung = element(dokument, 'div', 'balken-fuellung');
+    fuellung.style.width = `${karte.balken}%`;
+    balken.append(fuellung);
+    punkt.append(balken);
+  }
+
+  const satz = element(dokument, 'p', 'karte-satz');
+  satz.append(element(dokument, 'span', 'karte-einordnung', karte.satz));
+  if (karte.stand) satz.append(element(dokument, 'span', 'karte-stand', karte.stand));
+  punkt.append(satz);
+  return punkt;
+}
+
+/** «Meine Karten» mit der Standardauswahl. Wird einmal gebaut, beim Tageswechsel nicht angefasst. */
+function kartenFuellen(dokument, kartendaten, heuteIso) {
+  const karten = kartenBestimmen(standardAuswahl(), kartendaten, heuteIso);
+  dokument.getElementById('karten').replaceChildren(...karten.map((karte) => karteElement(dokument, karte)));
+}
+
+/**
  * Baut die Startseite auf. Das heutige Datum wird übergeben, damit Tests und
  * Screenshots ein festes Datum nutzen können.
  * @param {Document} dokument
- * @param {{ tagesform: object, trainings: object[] | null }} daten
+ * @param {{ tagesform: object, trainings: object[] | null, karten: object }} daten
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  */
 export function startseiteAufbauen(dokument, daten, heuteIso) {
   kopfFuellen(dokument, daten?.tagesform, heuteIso);
+  kartenFuellen(dokument, daten?.karten, heuteIso);
 
   const trainings = daten?.trainings;
   const zeile = dokument.getElementById('tageszeile');

@@ -457,6 +457,90 @@ button:focus-visible {
   width: max-content; /* bricht nicht innen um */
 }
 
+/* Bereich 4: Meine Karten. Zeilen mit dünnem Balken, keine Kacheln mit Rahmen (Entwurf D) */
+.karten-bereich {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--linie);
+}
+
+.bereich-titel {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.karten {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.karte {
+  margin-top: 18px;
+}
+
+/* Name links, Wert rechts. Wird es eng, rutscht der Wert als Ganzes in die nächste Zeile. */
+.karte-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+
+.karte-name {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.karte-wert {
+  max-width: 100%;
+  width: max-content; /* bricht nicht innen um */
+  margin-left: auto;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.karte-wert--leer {
+  font-weight: 600;
+  color: var(--nebentext);
+}
+
+.balken {
+  height: 6px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--linie);
+}
+
+.balken-fuellung {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--rot-haupt);
+}
+
+/* Einordnung und Stand: Wird es eng, rutscht der Stand als Ganzes in die nächste Zeile. */
+.karte-satz {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nebentext);
+}
+
+.karte-einordnung {
+  min-width: 0;
+}
+
+.karte-stand {
+  max-width: 100%;
+  width: max-content; /* bricht nicht innen um */
+}
+
 .hinweis {
   margin-top: 28px;
   padding-top: 16px;
