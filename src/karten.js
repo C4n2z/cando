@@ -3,6 +3,7 @@
 // Rennzeit, Tagesform und Einordnung rechnet erst Spec 003.
 // Fehlt etwas, steht das ehrlich da: nie eine 0, nie ein ausgedachter Wert.
 import { datumMitMonat, istDatum, tageVerschieben } from './datum.js';
+import { paceText, zahlText, zeitText } from './format.js';
 
 export const KEINE_DATEN = 'Noch keine Daten';
 export const KEINE_EINORDNUNG = 'Noch keine Einordnung.';
@@ -15,22 +16,12 @@ const positiv = (x) => istZahl(x) && Math.round(x) > 0;
 const nichtNegativ = (x) => istZahl(x) && x >= 0;
 const zweistellig = (zahl) => String(zahl).padStart(2, '0');
 
-/** Zahl mit «'» als Tausender und Komma, zum Beispiel 1840 → «1'840», 8.25 → «8,3». */
-export function zahlText(zahl, nachkomma = 0) {
-  const [ganz, rest] = zahl.toFixed(nachkomma).split('.');
-  const mitTausendern = ganz.replace(/\B(?=(\d{3})+(?!\d))/g, "'");
-  return rest ? `${mitTausendern},${rest}` : mitTausendern;
-}
+// zahlText ist nach format.js umgezogen und wird hier weitergereicht.
+export { zahlText };
 
 /** Minuten als Stunden und Minuten, zum Beispiel 72 → «1:12». */
 function stundeMinute(minuten) {
   const gerundet = Math.round(minuten);
-  return `${Math.floor(gerundet / 60)}:${zweistellig(gerundet % 60)}`;
-}
-
-/** Sekunden als Minuten und Sekunden, zum Beispiel 312 → «5:12». */
-function minuteSekunde(sekunden) {
-  const gerundet = Math.round(sekunden);
   return `${Math.floor(gerundet / 60)}:${zweistellig(gerundet % 60)}`;
 }
 
@@ -113,7 +104,7 @@ export const KARTEN = [
     balkenBedeutung: 'Wie nah das Tempo am Zieltempo ist.',
     fehlt: 'Lauftempo fehlt. Zeichne dein nächstes Rennen mit der Uhr auf.',
     lesen: ({ sekundenProKm }) => (positiv(sekundenProKm)
-      ? { text: `${minuteSekunde(sekundenProKm)} min/km`, balken: 'daten' } : null),
+      ? { text: paceText(sekundenProKm), balken: 'daten' } : null),
   },
   {
     kennung: 'laufen-stationen',
@@ -123,7 +114,7 @@ export const KARTEN = [
     balkenBedeutung: 'Wie nah das Tempo nach Stationen am Zieltempo ist.',
     fehlt: 'Laufen nach Stationen fehlt. Zeichne eine Einheit mit Stationen mit der Uhr auf.',
     lesen: ({ sekundenProKm }) => (positiv(sekundenProKm)
-      ? { text: `${minuteSekunde(sekundenProKm)} min/km`, balken: 'daten' } : null),
+      ? { text: paceText(sekundenProKm), balken: 'daten' } : null),
   },
   {
     kennung: 'lunges',
@@ -133,7 +124,7 @@ export const KARTEN = [
     balkenBedeutung: 'Wie nah die Zeit an der Zielzeit ist.',
     fehlt: 'Lunges fehlen. Zeichne eine Einheit mit Stationen mit der Uhr auf.',
     lesen: ({ sekunden }) => (positiv(sekunden)
-      ? { text: `${minuteSekunde(sekunden)} min`, balken: 'daten' } : null),
+      ? { text: zeitText(sekunden), balken: 'daten' } : null),
   },
 ];
 

@@ -53,7 +53,7 @@ function kartenErstellen(heuteIso, fall) {
     schlaf: { minuten: 440, anteil: 92, satz: '40 min mehr als dein Schnitt', datum: heuteIso },
     essen: { kcal: 1840, zielKcal: 2900, satz: 'Noch 60 g Protein offen', datum: heuteIso },
     'letzte-woche': { stunden: 8.3, geplantStunden: 8.5, satz: 'Eine Einheit ausgelassen' },
-    lauftempo: { sekundenProKm: 312, anteil: 90, satz: 'Ziel 5:00 min/km', datum: vorTagen(46) },
+    lauftempo: { sekundenProKm: 312, anteil: 90, satz: 'Ziel 5:00/km', datum: vorTagen(46) },
     'laufen-stationen': { sekundenProKm: 338, anteil: 75, satz: '26 s/km langsamer als im Rennen', datum: vorTagen(1) },
     lunges: { sekunden: 290, anteil: 80, satz: 'Ziel unter 4:30 min', datum: vorTagen(1) },
   };

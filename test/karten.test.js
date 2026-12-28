@@ -63,9 +63,9 @@ test('Leitsatz 11: jedes Format mit Einheit', () => {
   assert.equal(karte('schlaf', { minuten: 45 }).wertText, '0 h 45 min');
   assert.equal(karte('essen', { kcal: 1840, zielKcal: 2900 }).wertText, "1'840 von 2'900 kcal");
   assert.equal(karte('letzte-woche', { stunden: 8.3, geplantStunden: 8.5 }).wertText, '8,3 von 8,5 h');
-  assert.equal(karte('lauftempo', { sekundenProKm: 312 }).wertText, '5:12 min/km');
-  assert.equal(karte('laufen-stationen', { sekundenProKm: 305 }).wertText, '5:05 min/km');
-  assert.equal(karte('lunges', { sekunden: 290 }).wertText, '4:50 min');
+  assert.equal(karte('lauftempo', { sekundenProKm: 312 }).wertText, '5:12/km');
+  assert.equal(karte('laufen-stationen', { sekundenProKm: 305 }).wertText, '5:05/km');
+  assert.equal(karte('lunges', { sekunden: 290 }).wertText, '4:50 min');
 });
 
 test('Kriterium 6: fehlender Wert zeigt «Noch keine Daten», nie 0 und nie einen Balken', () => {

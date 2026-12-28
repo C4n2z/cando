@@ -1,0 +1,155 @@
+// Regeln für einen Schritt des Trainingsplans (Spec 004, Abschnitt 3).
+// Reine Funktionen, ohne Oberfläche.
+//
+// Prüfen: Ein ungültiger Wert (Text statt Zahl, 0, negativ, von grösser als bis)
+// fällt einzeln weg, der Rest des Schritts bleibt. Nie wird ein Wert erfunden.
+// Formatieren: über format.js, damit alles so aussieht wie in den Karten.
+import {
+  BIS, NBSP, minuteSekunde, paceText, zahlKurz, zahlText, zeitText,
+} from './format.js';
+
+export const GEWICHT_UNBEKANNT = 'Gewicht noch nicht bekannt';
+export const STARTGEWICHT_SATZ = 'Beginne leicht und steigere, bis noch 2 saubere Wiederholungen möglich wären. '
+  + 'Dieses Gewicht ist dein Startwert.';
+export const OHNE_BESCHREIBUNG = 'Schritt ohne Beschreibung';
+
+// Hilfen zum Prüfen, auch für den ganzen Plan
+export const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
+export const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+export const textVon = (x) => (typeof x === 'string' ? x.trim() : '');
+/** Ganze Zahl grösser als 0 nach dem Runden, sonst null. */
+const ganz = (x) => (istZahl(x) && Math.round(x) > 0 ? Math.round(x) : null);
+/** Zahl grösser als 0 mit höchstens einer Nachkommastelle, sonst null. */
+const zehntel = (x) => (istZahl(x) && Math.round(x * 10) > 0 ? Math.round(x * 10) / 10 : null);
+
+/**
+ * Bereich { von, bis } aus ganzen Zahlen: [von] oder [von, bis], sonst null.
+ * Fehlt «bis» oder ist es gleich «von», bleibt ein Wert.
+ */
+function bereichPruefen(bereich, hoechstens = Infinity) {
+  if (!istObjekt(bereich)) return null;
+  const von = ganz(bereich.von);
+  if (von === null || von > hoechstens) return null;
+  if (bereich.bis === undefined || bereich.bis === null) return [von];
+  const bis = ganz(bereich.bis);
+  if (bis === null || bis > hoechstens || von > bis) return null;
+  return von === bis ? [von] : [von, bis];
+}
+
+const bereichText = (werte) => werte.map((zahl) => zahlText(zahl)).join(BIS);
+/** Einzahl nur, wenn der einzige Wert 1 ist. */
+const wort = (werte, einzahl, mehrzahl) => (werte.length === 1 && werte[0] === 1 ? einzahl : mehrzahl);
+
+function distanzText(meter) {
+  if (meter >= 1000 && meter % 100 === 0) return `${zahlKurz(meter / 1000)}${NBSP}km`;
+  return `${zahlText(meter)}${NBSP}m`;
+}
+
+/** Dauer pro Runde in Sekunden. dauerMin gewinnt, wenn beide gültig sind. */
+function dauerSekunden(schritt) {
+  if (istZahl(schritt.dauerMin)) {
+    const aus = ganz(schritt.dauerMin * 60);
+    if (aus !== null) return aus;
+  }
+  return ganz(schritt.dauerSek);
+}
+
+/**
+ * Gewicht: «9 kg · Pro», «2 × 32 kg · Pro». Ist ein Gewicht vorgesehen, aber
+ * «kg» fehlt oder ist ungültig: «Gewicht noch nicht bekannt», nie eine Zahl.
+ */
+function gewichtAngabe(gewicht) {
+  const kg = zehntel(gewicht.kg);
+  if (kg === null) return { text: GEWICHT_UNBEKANNT, unbekannt: true };
+  const anzahl = ganz(gewicht.anzahl);
+  const stufe = textVon(gewicht.stufe);
+  const menge = `${anzahl !== null && anzahl >= 2 ? `${anzahl}${NBSP}×${NBSP}` : ''}${zahlKurz(kg)}${NBSP}kg`;
+  return { text: stufe ? `${menge} · ${stufe}` : menge, unbekannt: false };
+}
+
+/**
+ * Pace und Laufband zusammen: «4:45–4:50/km · 12,4–12,6 km/h».
+ * km/h = 3600 / Sekunden pro km, aus dem ungerundeten Wert. Die kleinere
+ * Geschwindigkeit gehört zur langsameren Pace und steht zuerst.
+ * Geschätzt: «ca.» davor; ein einzelner Wert zusätzlich mit «(geschätzt)».
+ */
+export function tempoText(pace) {
+  if (!istObjekt(pace) || !istZahl(pace.vonSek) || Math.round(pace.vonSek) <= 0) return null;
+  let bisSek = pace.vonSek;
+  if (pace.bisSek !== undefined && pace.bisSek !== null) {
+    if (!istZahl(pace.bisSek) || Math.round(pace.bisSek) <= 0 || pace.vonSek > pace.bisSek) return null;
+    bisSek = pace.bisSek;
+  }
+  const kmh = (sek) => zahlText(3600 / sek, 1);
+  const einzeln = minuteSekunde(pace.vonSek) === minuteSekunde(bisSek);
+  const paceTeil = einzeln ? paceText(pace.vonSek) : `${minuteSekunde(pace.vonSek)}${BIS}${paceText(bisSek)}`;
+  const langsam = kmh(bisSek);
+  const schnell = kmh(pace.vonSek);
+  const kmhTeil = `${einzeln || langsam === schnell ? schnell : `${langsam}${BIS}${schnell}`}${NBSP}km/h`;
+  if (pace.geschaetzt !== true) return `${paceTeil} · ${kmhTeil}`;
+  return `ca.${NBSP}${paceTeil} · ${kmhTeil}${einzeln ? ' (geschätzt)' : ''}`;
+}
+
+function pauseText(pause) {
+  if (!istObjekt(pause)) return null;
+  const sek = ganz(pause.sek);
+  const zusatz = textVon(pause.text);
+  if (sek !== null) return `Pause${NBSP}${zeitText(sek)}${zusatz ? `, ${zusatz}` : ''}`;
+  return zusatz ? `Pause: ${zusatz}` : null;
+}
+
+/** Alle Angaben eines Schritts, in der Reihenfolge der Spec. */
+function angabenBestimmen(schritt) {
+  const angaben = [];
+  let gewichtUnbekannt = false;
+  const neu = (art, text) => {
+    if (text) angaben.push({ art, text });
+  };
+
+  const runden = ganz(schritt.runden);
+  if (runden !== null) neu('runden', `${runden}${NBSP}${runden === 1 ? 'Runde' : 'Runden'}`);
+  const dauer = dauerSekunden(schritt);
+  if (dauer !== null) neu('dauer', zeitText(dauer));
+  const meter = ganz(schritt.distanzM);
+  if (meter !== null) neu('distanz', distanzText(meter));
+  const wdh = bereichPruefen(schritt.wiederholungen);
+  if (wdh) neu('wiederholungen', `${bereichText(wdh)}${NBSP}${wort(wdh, 'Wiederholung', 'Wiederholungen')}`);
+  if (istObjekt(schritt.gewicht)) {
+    const gewicht = gewichtAngabe(schritt.gewicht);
+    gewichtUnbekannt = gewicht.unbekannt;
+    neu('gewicht', gewicht.text);
+  }
+  neu('tempo', tempoText(schritt.pace));
+  const steigung = zehntel(schritt.steigungProzent);
+  if (steigung !== null) neu('steigung', `${zahlKurz(steigung)}${NBSP}%${NBSP}Steigung`);
+  const puls = bereichPruefen(schritt.puls);
+  if (puls) neu('puls', `Puls${NBSP}${bereichText(puls)}${NBSP}bpm`);
+  const anstrengung = bereichPruefen(schritt.anstrengung, 10);
+  if (anstrengung) neu('anstrengung', `Anstrengung${NBSP}${bereichText(anstrengung)}${NBSP}von${NBSP}10`);
+  const reserve = bereichPruefen(schritt.reserve);
+  if (reserve) {
+    neu('reserve', `${bereichText(reserve)}${NBSP}${wort(reserve, 'Wiederholung', 'Wiederholungen')} in Reserve`);
+  }
+  neu('pause', pauseText(schritt.pause));
+  neu('hinweis', textVon(schritt.hinweis));
+  return { angaben, gewichtUnbekannt };
+}
+
+/**
+ * Ein Schritt, geprüft und formatiert. null, wenn er kein Objekt ist.
+ * «teile» gibt es nur eine Ebene tief: Teile in Teilen werden ignoriert.
+ * @returns {{ text: string, angaben: { art: string, text: string }[], gewichtUnbekannt: boolean, teile: object[] } | null}
+ */
+export function schrittBestimmen(schritt, mitTeilen = true) {
+  if (!istObjekt(schritt)) return null;
+  const { angaben, gewichtUnbekannt } = angabenBestimmen(schritt);
+  const teile = mitTeilen && Array.isArray(schritt.teile)
+    ? schritt.teile.map((teil) => schrittBestimmen(teil, false)).filter(Boolean)
+    : [];
+  return {
+    text: textVon(schritt.text) || OHNE_BESCHREIBUNG,
+    angaben,
+    gewichtUnbekannt: gewichtUnbekannt || teile.some((teil) => teil.gewichtUnbekannt),
+    teile,
+  };
+}
