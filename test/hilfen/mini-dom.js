@@ -21,6 +21,7 @@ class Element {
     this.hidden = false;
     this.type = '';
     this.dataset = {};
+    this.style = {};
     const klassen = new Set();
     this.klassen = klassen;
     this.classList = {

@@ -19,9 +19,9 @@ test('Kriterium 1: genau eine Datei dist/index.html mit Doctype, lang und Titel'
   assert.match(seite, /<title>CanDo<\/title>/);
 });
 
-test('Kriterium 1: Inhalt laut Spec 002 (Schriftzug, Kopfbereich, Woche, Hinweis auf Testdaten)', () => {
+test('Kriterium 1: Inhalt laut Spec 002 (Schriftzug, Kopfbereich, Woche, Karten, Hinweis auf Testdaten)', () => {
   assert.match(seite, /<h1 class="schriftzug">CanDo<\/h1>/);
-  for (const id of ['datum', 'ring', 'ring-zahl', 'empfehlung-titel', 'empfehlung-satz', 'woche', 'tageszeile', 'training']) {
+  for (const id of ['datum', 'ring', 'ring-zahl', 'empfehlung-titel', 'empfehlung-satz', 'woche', 'tageszeile', 'training', 'karten']) {
     assert.match(seite, new RegExp(`id="${id}"`), id);
   }
   assert.match(seite, /Alle Werte sind erfundene Testdaten\./);

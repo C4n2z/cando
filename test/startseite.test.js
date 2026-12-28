@@ -235,3 +235,79 @@ test('Kriterium 8: Titel und Schritte im Training bleiben Text', () => {
   assert.equal(imTraining(dok, 'training-titel')[0].textContent, boese);
   assert.equal(imTraining(dok, 'schritt-text')[0].textContent, boese);
 });
+
+/** Die Karten als einfache Liste: Kennung, Name, Wert, Balken, Satz, Stand. */
+function kartenIn(dok) {
+  return dok.getElementById('karten').children.map((li) => {
+    const teil = (klasse) => li.finden((e) => e.classList.contains(klasse))[0];
+    return {
+      kennung: li.getAttribute('data-karte'),
+      name: teil('karte-name').textContent,
+      wert: teil('karte-wert').textContent,
+      leer: teil('karte-wert').classList.contains('karte-wert--leer'),
+      balken: teil('balken-fuellung')?.style.width ?? null,
+      balkenVersteckt: teil('balken')?.getAttribute('aria-hidden') ?? null,
+      satz: teil('karte-einordnung').textContent,
+      stand: teil('karte-stand')?.textContent ?? null,
+    };
+  });
+}
+
+test('Spec §4: die ersten vier Karten mit Name, Wert, Balken, Satz und Stand', () => {
+  const karten = kartenIn(aufbauen());
+  assert.deepEqual(karten.map((k) => k.kennung), ['rennzeit', 'schlaf', 'essen', 'letzte-woche']);
+  assert.deepEqual(karten[0], {
+    kennung: 'rennzeit',
+    name: 'Rennzeit (geschätzt)',
+    wert: '1:12–1:15 h',
+    leer: false,
+    balken: '85%',
+    balkenVersteckt: 'true',
+    satz: 'Ziel 1:10 h',
+    stand: 'Stand: heute',
+  });
+  assert.equal(karten[2].wert, "1'840 von 2'900 kcal");
+  assert.equal(karten[2].balken, '63%');
+  assert.equal(karten[3].wert, '8,3 von 8,5 h');
+  assert.equal(karten[3].stand, null);
+});
+
+test('Kriterium 6: fehlender Wert zeigt «Noch keine Daten», keinen Balken und keinen Stand', () => {
+  const karten = kartenIn(aufbauen(testdatenErstellen(HEUTE, 'ohne-kartenwerte')));
+  for (const k of [karten[1], karten[2]]) {
+    assert.equal(k.wert, 'Noch keine Daten');
+    assert.equal(k.leer, true);
+    assert.equal(k.balken, null);
+    assert.equal(k.stand, null);
+    assert.match(k.satz, /fehl/);
+    assert.doesNotMatch(k.wert, /\b0\b/);
+  }
+  assert.match(karten[1].satz, /Trag die Uhr in der Nacht/);
+});
+
+test('Ohne Kartendaten: die Seite baut sich auf, jede Karte sagt, was fehlt', () => {
+  const karten = kartenIn(aufbauen({ tagesform: null, trainings: null }));
+  assert.equal(karten.length, 4);
+  assert.ok(karten.every((k) => k.wert === 'Noch keine Daten' && k.balken === null));
+});
+
+test('Kriterium 3: Karten ändern sich beim Tageswechsel und beim Aufklappen nicht', () => {
+  const dok = aufbauen();
+  const vorher = JSON.stringify(kartenIn(dok));
+  const liste = dok.getElementById('karten').children;
+  for (const iso of ['2026-12-28', '2027-01-02', '2027-01-03']) {
+    tagIn(dok, iso).click();
+    dok.getElementById('training').finden((e) => e.classList.contains('hauptknopf'))[0]?.click();
+  }
+  assert.equal(JSON.stringify(kartenIn(dok)), vorher);
+  assert.ok(dok.getElementById('karten').children.every((li, i) => li === liste[i]), 'Karten wurden neu gebaut');
+});
+
+test('Kriterium 8: Werte der Karten erscheinen als Text, nie als HTML', () => {
+  const boese = '<img src=x onerror=alert(1)>';
+  const karten = kartenIn(aufbauen({
+    karten: { rennzeit: { vonMin: 72, bisMin: 75, anteil: 85, satz: boese, datum: boese } },
+  }));
+  assert.equal(karten[0].satz, boese);
+  assert.equal(karten[0].stand, 'Stand: unbekannt');
+});

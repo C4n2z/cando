@@ -35,6 +35,7 @@ const ANSICHTEN = [
   { name: 'kopf-ohne-daten', fall: 'ohne-tagesform' },
   { name: 'kopf-ohne-empfehlung', fall: 'ohne-empfehlung' },
   { name: 'ohne-plan', fall: 'ohne-plan' },
+  { name: 'karten-ohne-daten', fall: 'ohne-kartenwerte' },
   // Tastatur: dreimal Tab führt zum Mittwoch, die Tage sind die ersten Knöpfe
   { name: 'startseite-fokus', schritt: async (tab) => { for (let i = 0; i < 3; i += 1) await tab.keyboard.press('Tab'); } },
   // Tastatur: vom Sonntag mit Tab weiter auf den Hauptknopf
