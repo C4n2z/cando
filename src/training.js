@@ -49,6 +49,23 @@ export function tagesbezeichnung(tagIso, heuteIso) {
   return tagIso === heuteIso ? 'Heute' : wochentagName(tagIso);
 }
 
+/** Satz unter der Woche, wenn es noch keinen Trainingsplan gibt. */
+export const OHNE_PLAN_SATZ = 'Noch kein Trainingsplan da. Er erscheint hier, sobald er eingerichtet ist.';
+
+/**
+ * Eine Zeile zum gewählten Tag, zum Beispiel «Mittwoch: HYROX-Kurs, Mobilität».
+ * Nie leer: ohne Titel «Einheit ohne Titel», ohne Einheit «Ruhetag».
+ */
+export function tageszeileBestimmen(trainings, tagIso, heuteIso) {
+  if (!planVorhanden(trainings)) return OHNE_PLAN_SATZ;
+  const titel = trainingsDesTags(trainings, tagIso).map((einheit) => {
+    const text = String(einheit.titel ?? '').trim();
+    return text === '' ? 'Einheit ohne Titel' : text;
+  });
+  const inhalt = titel.length === 0 ? 'Ruhetag' : titel.join(', ');
+  return `${tagesbezeichnung(tagIso, heuteIso)}: ${inhalt}`;
+}
+
 /** Geschätzte Dauer, zum Beispiel «ca. 70 min». */
 export function dauerText(minuten) {
   if (typeof minuten !== 'number' || !Number.isFinite(minuten) || minuten <= 0) return 'Dauer unbekannt';
