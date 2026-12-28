@@ -185,10 +185,31 @@ test('Testdaten: Tageswörter höchstens 6 Zeichen', () => {
   for (const einheit of trainings) assert.ok([...einheit.kurz].length <= 6, einheit.kurz);
 });
 
+// Dauer eines Schritts in Sekunden, aus seinen Angaben (Spec 004). Annahmen:
+// - dauerMin, dauerSek, distanzM und wiederholungen gelten pro Runde.
+// - Distanz mit Pace: Meter × mittlere Pace. Distanz ohne Pace (Station): 1,5 s pro Meter.
+// - Wiederholungen: 3 s pro Wiederholung (obere Grenze).
+// - Eine Runde aus Teilen dauert so lange wie ihre Teile zusammen.
+// - Pausen liegen zwischen den Runden, also eine weniger als Runden.
+function schrittSekunden(schritt) {
+  const runden = schritt.runden ?? 1;
+  let arbeit;
+  if (schritt.dauerMin) arbeit = schritt.dauerMin * 60;
+  else if (schritt.dauerSek) arbeit = schritt.dauerSek;
+  else if (schritt.teile) arbeit = schritt.teile.reduce((summe, teil) => summe + schrittSekunden(teil), 0);
+  else if (schritt.distanzM && schritt.pace) arbeit = (schritt.distanzM / 1000) * ((schritt.pace.vonSek + schritt.pace.bisSek) / 2);
+  else if (schritt.wiederholungen) arbeit = (schritt.wiederholungen.bis ?? schritt.wiederholungen.von) * 3;
+  else if (schritt.distanzM) arbeit = schritt.distanzM * 1.5;
+  assert.ok(arbeit > 0, `Schritt ohne Dauer: ${schritt.text}`);
+  return runden * arbeit + (runden - 1) * (schritt.pause?.sek ?? 0);
+}
+
 test('Testdaten: Summe der Schritte passt zur Dauer (höchstens 10 % daneben)', () => {
   const { trainings } = testdatenErstellen('2026-12-31');
-  for (const einheit of trainings) {
-    const summe = einheit.schritte.reduce((s, schritt) => s + schritt.dauerMin, 0);
+  const alle = trainings.flatMap((einheit) => (einheit.ausweich ? [einheit, einheit.ausweich] : [einheit]));
+  assert.ok(alle.some((einheit) => einheit.titel === 'Stationen ohne Kurs'), 'Ausweichtraining wird mitgeprüft');
+  for (const einheit of alle) {
+    const summe = einheit.schritte.reduce((s, schritt) => s + schrittSekunden(schritt), 0) / 60;
     assert.ok(Math.abs(summe - einheit.dauerMin) <= einheit.dauerMin * 0.1, `${einheit.titel}: ${summe}`);
   }
 });
