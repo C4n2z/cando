@@ -457,6 +457,12 @@ button:focus-visible {
   color: var(--nebentext);
 }
 
+/* Satz zum Startgewicht: ruhig unter dem Schritt, keine Warnung */
+.schritt-startgewicht {
+  margin-top: 6px;
+  color: var(--nebentext);
+}
+
 /* Bereich 4: Meine Karten. Zeilen mit dünnem Balken, keine Kacheln mit Rahmen (Entwurf D) */
 .karten-bereich {
   margin-top: 28px;

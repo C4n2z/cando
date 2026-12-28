@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { STARTGEWICHT_SATZ } from '../src/schritt.js';
 import { startseiteAufbauen } from '../src/startseite.js';
 import { testdatenErstellen } from '../src/testdaten.js';
 import { dokumentErstellen, kennungenAus } from './hilfen/mini-dom.js';
@@ -256,10 +257,31 @@ test('Startseite liest den geprüften Plan: ungültige Werte fallen weg, der Res
 test('Plan zu neu: Satz der Spec statt «Noch kein Plan da», keine Kurzwörter', () => {
   const dok = aufbauen(testdatenErstellen(HEUTE, 'zu-neu'));
   assert.equal(imTraining(dok, 'training-titel')[0].textContent, 'Neuere App nötig');
-  assert.equal(imTraining(dok, 'training-satz')[0].textContent, 'Dieser Plan braucht eine neuere Version der App.');
+  assert.deepEqual(imTraining(dok, 'training-satz').map((e) => e.textContent),
+    ['Dieser Plan braucht eine neuere Version der App.', 'Bitte Claude im Chat, CanDo neu zu veröffentlichen.']);
   assert.equal(dok.getElementById('tageszeile').textContent, 'Dieser Plan braucht eine neuere Version der App.');
   assert.match(tagIn(dok, HEUTE).textContent, /kein Plan/);
   assert.equal(dok.getElementById('training').finden((e) => e.tagName === 'BUTTON').length, 0);
+});
+
+test('Unbekanntes Gewicht: kein 0 kg, Satz zum Startgewicht einmal pro Einheit beim ersten Schritt (Kriterium 5)', () => {
+  const dok = aufbauen();
+  tagIn(dok, '2026-12-29').click();
+  hauptknopf(dok).click();
+  assert.match(lesbar(imTraining(dok, 'schritt-dauer')[1].textContent), /Gewicht noch nicht bekannt/);
+  assert.doesNotMatch(lesbar(dok.getElementById('training').textContent), /0 kg/);
+  const saetze = imTraining(dok, 'schritt-startgewicht');
+  assert.deepEqual(saetze.map((e) => e.textContent), [STARTGEWICHT_SATZ]);
+  assert.match(imTraining(dok, 'schritt')[1].textContent, /^Rudern am Kabel.*Dieses Gewicht ist dein Startwert.$/);
+  assert.match(lesbar(dok.getElementById('training').textContent), /32 kg pro Hand · Pro/);
+
+  const unbekannt = { gewicht: { kg: null } };
+  const zwei = aufbauen(mitPlan([
+    { datum: HEUTE, titel: 'Erfunden A', schritte: [{ text: 'A1', ...unbekannt }, { text: 'A2', ...unbekannt }] },
+    { datum: HEUTE, titel: 'Erfunden B', schritte: [{ text: 'B1', runden: 2, teile: [{ text: 'B1a', ...unbekannt }] }] },
+  ]));
+  hauptknopf(zwei).click();
+  assert.equal(imTraining(zwei, 'schritt-startgewicht').length, 2, 'einmal pro Einheit, auch aus Teilen');
 });
 
 /** Die Karten als einfache Liste: Kennung, Name, Wert, Balken, Satz, Stand. */

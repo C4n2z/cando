@@ -92,6 +92,8 @@ const textOder = (wert, ersatz) => {
 /** Titel und Satz, wenn der Plan neuer ist als die App (Satz aus Spec 004). */
 export const ZU_NEU_TITEL = 'Neuere App nötig';
 export const ZU_NEU_SATZ = 'Dieser Plan braucht eine neuere Version der App.';
+/** Was man dann tun kann (Leitsatz 16): Die App veröffentlicht Claude im Chat. */
+export const ZU_NEU_TUN = 'Bitte Claude im Chat, CanDo neu zu veröffentlichen.';
 
 /**
  * Plan-Dokument der Woche, geprüft. Reine Funktion.

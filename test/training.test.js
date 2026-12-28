@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { testdatenErstellen } from '../src/testdaten.js';
 import {
-  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, ZUSTAND_WORT, dauerGeschaetztText, trainingBestimmen, wochenplanBestimmen,
+  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, ZUSTAND_WORT, ZU_NEU_SATZ, ZU_NEU_TUN, dauerGeschaetztText, trainingBestimmen, wochenplanBestimmen,
 } from '../src/training.js';
 
 /** Erfundene Einheiten, geprüft wie aus dem Datenspeicher. */
@@ -99,6 +99,8 @@ test('trainingBestimmen: «Warum?» mit Satz, Quellen und Herkunft, sonst null',
 test('wochenplanBestimmen: ok, zu neu, unlesbar und ohne Plan', () => {
   assert.equal(wochenplanBestimmen({ schema: 1, einheiten: [] }, HEUTE).zustand, 'ok');
   assert.deepEqual(wochenplanBestimmen({ schema: 2, einheiten: [] }, HEUTE), { zustand: 'zu-neu', einheiten: null });
+  assert.equal(ZU_NEU_SATZ, 'Dieser Plan braucht eine neuere Version der App.', 'Satz aus Spec 004');
+  assert.match(ZU_NEU_TUN, /Claude im Chat/, 'sagt, was man tun kann');
   for (const plan of [null, undefined, 'kaputt', { schema: 1 }]) {
     assert.deepEqual(wochenplanBestimmen(plan, HEUTE), { zustand: 'ohne-plan', einheiten: null }, String(plan));
   }

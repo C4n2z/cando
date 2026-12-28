@@ -3,8 +3,9 @@
 import { datumLang, wocheBerechnen } from './datum.js';
 import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
 import { kopfBestimmen } from './kopf.js';
+import { STARTGEWICHT_SATZ } from './schritt.js';
 import {
-  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, ZU_NEU_SATZ, ZU_NEU_TITEL,
+  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, ZU_NEU_SATZ, ZU_NEU_TITEL, ZU_NEU_TUN,
   tagWort, tageszeileBestimmen, trainingBestimmen, wochenplanBestimmen,
 } from './training.js';
 
@@ -87,12 +88,18 @@ function schritteBlock(dokument, einheiten) {
       continue;
     }
     const liste = element(dokument, 'ol', 'schritte-liste');
-    // Übergang bis Teil 2b: die Angaben in einer Zeile nach dem Text
+    // Übergang bis Teil 2b: die Angaben in einer Zeile nach dem Text.
+    // Der Satz zum Startgewicht steht einmal pro Einheit, beim ersten Schritt mit unbekanntem Gewicht.
+    let startgewichtOffen = true;
     for (const schritt of einheit.schritte) {
       const punkt = element(dokument, 'li', 'schritt');
       punkt.append(element(dokument, 'span', 'schritt-text', schritt.text));
       if (schritt.angaben.length > 0) {
         punkt.append(element(dokument, 'span', 'schritt-dauer', schritt.angaben.map((angabe) => angabe.text).join(' · ')));
+      }
+      if (startgewichtOffen && schritt.gewichtUnbekannt) {
+        startgewichtOffen = false;
+        punkt.append(element(dokument, 'p', 'schritt-startgewicht', STARTGEWICHT_SATZ));
       }
       liste.append(punkt);
     }
@@ -110,6 +117,7 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso) {
     bereich.replaceChildren(
       element(dokument, 'h3', 'training-titel', ZU_NEU_TITEL),
       element(dokument, 'p', 'training-satz', ZU_NEU_SATZ),
+      element(dokument, 'p', 'training-satz', ZU_NEU_TUN),
     );
     return;
   }
