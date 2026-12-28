@@ -65,18 +65,30 @@ gleichwertigen Tabs. Keine Marken, Logos oder Bildschirme nachbauen.
 Wunsch von Can am 28.12.2026: so einfach wie Fränkli, aber rot statt blau.
 Der Look ist **🧭 Soll**. Die Kontraste unten sind **🔒 Muss** (Leitsatz 3).
 
-### Aufbau einer Hauptseite (Handy)
+### Startseite (Entwurf D, entschieden von Can am 28.12.2026)
 
-1. **Roter Kopfbereich** oben: Logo, Tag, die wichtigste Aussage gross in
-   Weiss, darunter höchstens zwei Infokacheln (zum Beispiel «Leistung» und
-   «Tagesform»).
-2. Darüber geschoben ein **weisses Blatt** mit oben abgerundeten Ecken.
-   Darin zuerst die Hauptaktion, dann die Karten.
-3. Unten die **Navigation** mit höchstens 5 Einträgen (Leitsatz 2).
-   Der aktive Eintrag ist rot und fett.
+Bild: `docs/entwuerfe/startseite-d.png`. Alle Werte darauf sind erfunden.
+
+1. **Roter Kopfbereich:** Logo und Datum, darunter links der Ring mit der
+   Tagesform, rechts die Empfehlung («Heute kannst du», gross «Durchziehen»,
+   ein Satz Begründung).
+2. **Weisses Blatt:** zuerst die Woche mit sieben antippbaren Tagen, dann das
+   Training des gewählten Tags mit dem Hauptknopf, dann «Meine Karten».
+3. **Karten sind Zeilen mit Balken:** Name und Wert, dünner roter Balken,
+   ein Satz Einordnung. Keine Kacheln mit Rahmen.
+4. **Navigation unten:** Heute, Plan, Analyse, Essen, Coach.
+
+Andere Hauptseiten folgen dem gleichen Aufbau: roter Kopfbereich mit der
+wichtigsten Aussage, darunter das weisse Blatt, unten die Navigation.
+
+Zusatzfarben: Tag in der Woche `#F6F7F9` mit Text `#1A202C`, gewählter Tag
+`#B3121F` mit Weiss, Zustand «Geplant» `#EEF1F5` mit Text `#4A5568`.
 
 Auf dem Laptop bleibt der Inhalt in einer Spalte von höchstens 560 px Breite,
-mittig. Der rote Kopfbereich geht über die ganze Breite.
+mittig. Der rote Kopfbereich geht über die ganze Breite. Das Blatt darf dort
+nicht wie ein Reiter am roten Rand wirken: Ab 700 px Breite ist die Seite
+hinter dem Blatt `#F6F7F9`, und der rote Bereich reicht mindestens 80 px
+hinter das Blatt.
 
 ### Farben
 
@@ -86,7 +98,7 @@ mittig. Der rote Kopfbereich geht über die ganze Breite.
 | Glanzlicht im Kopfbereich | weisser Schein oben rechts, höchstens 32 % Deckkraft, nie hinter Text |
 | Hauptrot: Balken, Links, aktive Navigation, Logo | `#B3121F` |
 | Zartrot: Hauptknopf auf dem Blatt, Kreise | `#FDE4E6` |
-| Infokacheln im Kopfbereich | dunkles Rot, halbtransparent, feiner heller Rand |
+| Infokacheln im Kopfbereich | `rgba(127, 13, 24, 0.45)`, Rand `rgba(255, 255, 255, 0.24)` |
 | Text / Nebentext | `#1A202C` / `#4A5568` |
 | Linien und leere Balken | `#E2E8F0` |
 | Warnung und Fehler: Text / Fläche | `#8A4B00` / `#FFF1D6` |
@@ -108,6 +120,6 @@ Fläche 6.09:1 · Gut auf seiner Fläche 5.74:1.
 - Systemschrift (`system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`),
   keine Schriften von fremden Servern.
 - Zahlen mit gleich breiten Ziffern (`font-variant-numeric: tabular-nums`).
-- Grössen: wichtigste Zahl 46 px fett · Seitentitel 22 px fett ·
-  Zeilen 15 px halbfett · Nebentext 12–13 px.
+- Grössen: wichtigste Zahl oder Aussage 30 bis 46 px fett · Seitentitel 22 px fett ·
+  Zeilen 15 px halbfett · Nebentext 12–13 px, nichts kleiner als 12 px.
 - Tippflächen mindestens 44 px hoch, Hauptknopf 52 px und volle Breite.
