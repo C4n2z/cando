@@ -124,3 +124,114 @@ test('Kriterium 8: kein Code in src/ setzt HTML ein', () => {
     assert.doesNotMatch(code, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment/, datei);
   }
 });
+
+/** Elemente im Trainingsbereich mit dieser Klasse. */
+const imTraining = (dok, klasse) => dok.getElementById('training').finden((e) => e.classList.contains(klasse));
+const hauptknopf = (dok) => imTraining(dok, 'hauptknopf')[0];
+const schritteBereich = (dok) => imTraining(dok, 'schritte')[0];
+
+test('Training heute: Tag, Titel, geschätzte Dauer, kein Zustand, Knopf zu', () => {
+  const dok = aufbauen();
+  assert.equal(imTraining(dok, 'training-tag')[0].textContent, 'Heute');
+  assert.deepEqual(imTraining(dok, 'training-titel').map((e) => e.textContent), ['Lockerer Lauf']);
+  assert.equal(imTraining(dok, 'einheit-dauer')[0].textContent, 'ca. 45 min (geschätzt)');
+  assert.equal(imTraining(dok, 'etikett').length, 0, 'heute steht kein Zustand');
+  const knopf = hauptknopf(dok);
+  assert.equal(knopf.tagName, 'BUTTON');
+  assert.equal(knopf.type, 'button');
+  assert.equal(knopf.textContent, 'Training ansehen');
+  assert.equal(knopf.getAttribute('aria-expanded'), 'false');
+  assert.equal(knopf.getAttribute('aria-controls'), schritteBereich(dok).id);
+  assert.equal(schritteBereich(dok).hidden, true);
+});
+
+test('Training ansehen klappt die Schritte auf und wieder zu', () => {
+  const dok = aufbauen();
+  hauptknopf(dok).click();
+  assert.equal(hauptknopf(dok).textContent, 'Training schliessen');
+  assert.equal(hauptknopf(dok).getAttribute('aria-expanded'), 'true');
+  assert.equal(schritteBereich(dok).hidden, false);
+  assert.deepEqual(imTraining(dok, 'schritt-text').map((e) => e.textContent), ['Ruhig laufen, du kannst dabei sprechen']);
+  assert.deepEqual(imTraining(dok, 'schritt-dauer').map((e) => e.textContent), ['ca. 45 min']);
+
+  hauptknopf(dok).click();
+  assert.equal(hauptknopf(dok).textContent, 'Training ansehen');
+  assert.equal(hauptknopf(dok).getAttribute('aria-expanded'), 'false');
+  assert.equal(schritteBereich(dok).hidden, true);
+});
+
+test('Tageswechsel klappt das Training wieder zu', () => {
+  const dok = aufbauen();
+  hauptknopf(dok).click();
+  tagIn(dok, '2026-12-28').click();
+  assert.equal(hauptknopf(dok).textContent, 'Training ansehen');
+  assert.equal(schritteBereich(dok).hidden, true);
+  tagIn(dok, HEUTE).click();
+  assert.equal(schritteBereich(dok).hidden, true);
+});
+
+test('Kriterium 3: Auf- und Zuklappen ändert den Kopfbereich nicht', () => {
+  const dok = aufbauen();
+  const vorher = kopfZustand(dok);
+  hauptknopf(dok).click();
+  assert.deepEqual(kopfZustand(dok), vorher);
+  tagIn(dok, '2026-12-30').click();
+  hauptknopf(dok).click();
+  assert.deepEqual(kopfZustand(dok), vorher);
+});
+
+test('Kriterium 4: zwei Einheiten untereinander mit Zustand, ein Knopf, Schritte nach Einheit', () => {
+  const dok = aufbauen();
+  tagIn(dok, '2026-12-30').click();
+  assert.equal(imTraining(dok, 'training-tag')[0].textContent, 'Mittwoch');
+  assert.deepEqual(imTraining(dok, 'training-titel').map((e) => e.textContent), ['HYROX-Kurs', 'Mobilität']);
+  assert.deepEqual(imTraining(dok, 'etikett').map((e) => [e.className, e.textContent]), [
+    ['etikett etikett--erledigt', 'Erledigt'],
+    ['etikett etikett--ausgelassen', 'Ausgelassen'],
+  ]);
+  assert.equal(imTraining(dok, 'hauptknopf').length, 1);
+  hauptknopf(dok).click();
+  assert.deepEqual(imTraining(dok, 'schritte-titel').map((e) => e.textContent), ['HYROX-Kurs', 'Mobilität']);
+  assert.equal(imTraining(dok, 'schritte-liste').length, 2);
+});
+
+test('Kriterium 4: kommender Tag «Geplant», vergangener ohne Angabe «Keine Daten»', () => {
+  const dok = aufbauen();
+  tagIn(dok, '2027-01-01').click();
+  assert.deepEqual(imTraining(dok, 'etikett').map((e) => [e.className, e.textContent]), [['etikett etikett--geplant', 'Geplant']]);
+
+  const ohne = aufbauen(testdatenErstellen(HEUTE, 'ohne-zustand'));
+  tagIn(ohne, '2026-12-28').click();
+  assert.deepEqual(imTraining(ohne, 'etikett').map((e) => [e.className, e.textContent]), [['etikett etikett--unbekannt', 'Keine Daten']]);
+});
+
+test('Ruhetag: «Ruhetag» und kein Knopf', () => {
+  const dok = aufbauen();
+  tagIn(dok, '2027-01-02').click();
+  assert.equal(imTraining(dok, 'training-tag')[0].textContent, 'Samstag');
+  assert.equal(imTraining(dok, 'training-titel')[0].textContent, 'Ruhetag');
+  assert.equal(imTraining(dok, 'training-satz')[0].textContent, 'Kein Training geplant.');
+  assert.equal(dok.getElementById('training').finden((e) => e.tagName === 'BUTTON').length, 0);
+});
+
+test('Ohne Plan: Titel und kurzer Satz, kein Knopf', () => {
+  const dok = aufbauen(testdatenErstellen(HEUTE, 'ohne-plan'));
+  assert.equal(imTraining(dok, 'training-titel')[0].textContent, 'Noch kein Plan da');
+  assert.equal(imTraining(dok, 'training-satz')[0].textContent, 'Er erscheint hier, sobald er eingerichtet ist.');
+  assert.equal(dok.getElementById('training').finden((e) => e.tagName === 'BUTTON').length, 0);
+});
+
+test('Einheit ohne Schritte: aufgeklappt steht, dass sie fehlen', () => {
+  const dok = aufbauen({ trainings: [{ datum: HEUTE, titel: 'Erfundene Einheit', dauerMin: 30 }] });
+  hauptknopf(dok).click();
+  assert.equal(imTraining(dok, 'schritte-liste').length, 0);
+  assert.match(schritteBereich(dok).textContent, /noch keine Schritte hinterlegt/);
+});
+
+test('Kriterium 8: Titel und Schritte im Training bleiben Text', () => {
+  const boese = '<img src=x onerror=alert(1)>';
+  const dok = aufbauen({ trainings: [{ datum: HEUTE, titel: boese, dauerMin: 30, schritte: [{ text: boese, dauerMin: 5 }] }] });
+  hauptknopf(dok).click();
+  assert.equal(imTraining(dok, 'training-titel')[0].textContent, boese);
+  assert.equal(imTraining(dok, 'schritt-text')[0].textContent, boese);
+});

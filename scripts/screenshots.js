@@ -16,18 +16,38 @@ const GROESSEN = [
 
 const FESTE_ZEIT = new Date(2026, 11, 31, 9, 0);
 const tagWaehlen = (iso) => (tab) => tab.click(`.tag[data-datum="${iso}"]`);
+const aufklappen = (iso) => async (tab) => {
+  await tagWaehlen(iso)(tab);
+  await tab.click('.hauptknopf');
+};
 
 // «fall» wählt erfundene Testdaten mit fehlenden Werten (siehe src/main.js).
 // «schritt» klickt oder tippt nach dem Laden, zum Beispiel auf einen Tag.
 const ANSICHTEN = [
   { name: 'startseite' },
   { name: 'anderer-tag', schritt: tagWaehlen('2026-12-30') },
+  { name: 'ausgelassen', schritt: tagWaehlen('2026-12-29') },
+  { name: 'geplant', schritt: tagWaehlen('2027-01-01') },
+  { name: 'keine-daten', fall: 'ohne-zustand', schritt: tagWaehlen('2026-12-28') },
+  { name: 'training-offen', schritt: aufklappen('2026-12-31') },
+  { name: 'training-offen-zwei', schritt: aufklappen('2026-12-30') },
   { name: 'ruhetag', schritt: tagWaehlen('2027-01-02') },
   { name: 'kopf-ohne-daten', fall: 'ohne-tagesform' },
   { name: 'kopf-ohne-empfehlung', fall: 'ohne-empfehlung' },
   { name: 'ohne-plan', fall: 'ohne-plan' },
   // Tastatur: dreimal Tab führt zum Mittwoch, die Tage sind die ersten Knöpfe
   { name: 'startseite-fokus', schritt: async (tab) => { for (let i = 0; i < 3; i += 1) await tab.keyboard.press('Tab'); } },
+  // Tastatur: vom Sonntag mit Tab weiter auf den Hauptknopf
+  {
+    name: 'training-fokus',
+    schritt: async (tab) => {
+      await tab.focus('.tag[data-datum="2027-01-03"]');
+      await tab.keyboard.press('Tab');
+      if (!(await tab.evaluate(() => document.activeElement.matches('.hauptknopf')))) {
+        throw new Error('training-fokus: Fokus liegt nicht auf dem Hauptknopf');
+      }
+    },
+  },
 ];
 
 /** Prüfungen im Browser: Breite, Tippflächen, abgeschnittener Text. */
@@ -38,6 +58,9 @@ function seitePruefen() {
 
   for (const tag of document.querySelectorAll('.tag')) {
     if (tag.getBoundingClientRect().height < 44) probleme.push(`Tag ${tag.dataset.datum} ist niedriger als 44 px`);
+  }
+  for (const knopf of document.querySelectorAll('.hauptknopf')) {
+    if (knopf.getBoundingClientRect().height < 52) probleme.push('Hauptknopf ist niedriger als 52 px');
   }
   for (const e of document.querySelectorAll('.kopf *, .blatt *')) {
     if (e.closest('.nur-vorlesen, svg') || e.getClientRects().length === 0) continue;
