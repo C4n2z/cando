@@ -15,12 +15,10 @@
   --glanzlicht: rgba(255, 255, 255, 0.32);
   --kachel-rot: rgba(127, 13, 24, 0.45);
   --kachel-rand: rgba(255, 255, 255, 0.24);
-  /* Zusatzfarben der Startseite (design.md, Entwurf D) */
+  /* Zusatzfarbe der Startseite (design.md, Entwurf D): Seite hinter dem Blatt */
   --tag-flaeche: #F6F7F9;
-  --geplant-flaeche: #EEF1F5;
   /* Selbst gewählt, design.md nennt keinen Wert: Spur des Rings */
   --ring-spur: rgba(255, 255, 255, 0.3);
-  --fokus: #1A202C;
 }
 
 :root {
@@ -45,30 +43,8 @@ body {
 }
 
 p,
-h1,
-h2,
-h3,
-ol {
+h1 {
   margin: 0;
-}
-
-/* Nur für Vorlesegeräte, unsichtbar auf dem Bildschirm */
-.nur-vorlesen {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-button {
-  font: inherit;
-  cursor: pointer;
-}
-
-button:focus-visible {
-  outline: 3px solid var(--fokus);
-  outline-offset: 2px;
 }
 
 /* Inhalt in einer Spalte, auf breiten Bildschirmen höchstens 560 px, mittig */
