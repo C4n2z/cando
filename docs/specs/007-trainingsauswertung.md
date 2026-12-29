@@ -22,10 +22,16 @@ eine kurze Einschätzung vom Coach. Von dort kommt er zu seinem eigenen Feedback
   den Regeln aus Spec 006 entspricht, und wenn zwei Einheiten am selben Tag dieselbe `id`
   haben.
 - Lassen sich die Auswertungen nicht laden, steht bei heute und vergangenen Tagen ruhig
-  «Die Auswertung lässt sich gerade nicht laden.» Das Training bleibt nutzbar.
+  «Die Auswertung lässt sich gerade nicht laden.», einmal pro Tag unter der letzten
+  Einheit. Eine leere Antwort nur aus dem Zwischenspeicher zählt wie in Spec 006 als
+  Fehler. Das Training bleibt nutzbar.
+- Während des Ladens bleibt die Kurzfassung stehen, ohne Hinweis. Kommt die Auswertung,
+  wechselt die Einheit, ohne dass die Seite scrollt oder der Fokus verloren geht. Hat Can
+  das Training gerade offen, wechselt sie erst nach dem Zuklappen.
 - «Auswertung ansehen» ist zugeklappt die Hauptaktion der Einheit. In der offenen
   Auswertung ist es «Feedback geben» oder «Feedback ändern». Sonst bleibt der
-  Feedback-Knopf zurückhaltend wie in Spec 006.
+  Feedback-Knopf zurückhaltend wie in Spec 006. Das offene Formular ersetzt den Knopf,
+  nach «Abbrechen» ist er wieder da. So gibt es immer nur eine Hauptaktion.
 - «Auswertung schliessen» bei offenem Formular: gleiche Regel wie beim Schliessen des
   Trainings in Spec 006, bei geänderten Eingaben wird gefragt.
 - **Wort:** «Feedback» auf der Seite, wie in Spec 006.
@@ -40,12 +46,13 @@ selbst aus: Fehlt zum Beispiel `paceSek` oder `puls.max`, fehlt dieser Wert.
 2. **Zahlen:** Dauer (min), Distanz (km, eine Nachkommastelle), Pace (/km),
    durchschnittlicher Puls («bpm Puls»). Ohne Distanz nur Dauer und Puls. Die Dauer wird
    auf ganze Minuten gerundet, ab 60 Minuten steht «1:12 h», auch bei «geplant waren».
-   **Pace gibt es nur bei `art` «lauf»**, sonst Dauer, Distanz und Puls.
+   **Alles zur Pace gibt es nur, wenn `art` in der Auswertung «lauf» ist:** die Zahl, die
+   Kurve, das Ziel und der schnellste und langsamste Kilometer.
 3. **Karte** (Abschnitt 3).
 4. **Puls:** Kurve über die ganze Dauer, Zielbereich grau dahinter mit «Ziel 130–152
    bpm», darunter «Höchster Puls 144 bpm».
 5. **Herzfrequenzzonen:** fünf Zeilen, Zone 5 oben, mit Pulsbereich, Balken und Zeit
-   («28:00 min»). Über den Spalten steht «bpm» und «Zeit». Alle Balken sind im Hauptrot.
+   («28:00 min», auch über einer Stunde: «75:00 min»). Über den Spalten steht «bpm» und «Zeit». Alle Balken sind im Hauptrot.
    Der Balken zeigt den Anteil an der Zeit in allen Zonen. Eine Zone ohne Zeit
    hat «–» und einen leeren Balken. Die Grenzen kommen aus den Daten, die App rechnet
    keine eigenen.
@@ -85,7 +92,8 @@ selbst aus: Fehlt zum Beispiel `paceSek` oder `puls.max`, fehlt dieser Wert.
   ohne Bild gilt dieselbe Umrechnung.
 - **Datenschutz:** Echte Kartenbilder, Orte und Strecken kommen nie ins Repo. Lokal
   gibt es ein selbst gezeichnetes, erfundenes Bild und eine erfundene Strecke mitten
-  im Atlantik.
+  im Atlantik. Das Bild liegt bei den Testdaten und kommt nur lokal, in Tests und auf
+  Screenshots auf die Seite, nie ins Artefakt.
 
 ### 4. Laden
 - Die App liest nur und schreibt nie in `auswertung` oder `karten`. Wie die Auswertung
@@ -101,7 +109,9 @@ selbst aus: Fehlt zum Beispiel `paceSek` oder `puls.max`, fehlt dieser Wert.
 ## Aufbau der Daten
 ```
 auswertung/<datum>_<id der Einheit>:
-{ schema: 1, datum, einheitId, titel, ort?, quelle: "garmin", erstellt: ISO-Zeitpunkt,
+{ schema: 1, datum, einheitId, titel, ort?,
+  art?: "lauf" | "kraft" | "kurs" | "geraet" | "anderes",     was wirklich gemacht wurde
+  quelle: "garmin", erstellt: ISO-Zeitpunkt,
   dauerSek, distanzM?, paceSek?, puls?: { schnitt, max? },
   ziel?: { puls?: { von, bis }, pace?: { vonSek, bisSek } },
   zonen?: [ { zone: 1 bis 5, von, bis?, sek } ],

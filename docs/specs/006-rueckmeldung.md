@@ -48,8 +48,8 @@ Spec, im Code und in der Sammlung `rueckmeldung` bleibt es bei «Rückmeldung».
   «Mach Pause oder nur Lockeres. Wird es nicht besser, lass es abklären.»
 - **Notiz:** freiwillig, tippen oder sprechen. Das Feld wächst mit dem Text und hat
   keine feste Sperre, damit nichts verloren geht. Gespeichert werden höchstens 2000
-  Zeichen: Ist der Text länger, steht beim Feld ruhig, um wie viele Zeichen, und
-  gespeichert wird erst, wenn er passt. Einzelheiten zum Sprechen in Abschnitt 5.
+  Zeichen: Ist der Text länger, steht beim Feld ruhig «40 Zeichen zu viel. Kürze
+  die Notiz.», und gespeichert wird erst, wenn er passt. Einzelheiten zum Sprechen in Abschnitt 5.
 - Hauptknopf «Feedback speichern», daneben «Abbrechen». Fehlt die Anstrengung,
   steht das ruhig beim Feld, und der Fokus geht dorthin.
 - Hat «Kurs fällt aus?» das Ausweichtraining gewählt, gilt die Rückmeldung dafür
@@ -188,7 +188,7 @@ gespeichert, nie eine Tonaufnahme.
   Text, der dabei auf einmal eingesetzt oder ersetzt wird, geht nie verloren.
 - `claude.use("dictation")` kann über 60 Sekunden brauchen. Das Formular wartet nie
   darauf, der Knopf kommt dazu, ohne dass etwas springt oder der Fokus wandert.
-- Bei 2000 Zeichen hört das Zuhören auf, und das steht beim Feld. Nichts wird still
+- Bei 2000 Zeichen hört das Zuhören auf. Beim Feld steht ruhig «Die Notiz ist voll.» Nichts wird still
   abgeschnitten.
 - Die App deutet die Notiz nicht. Sie erkennt darin keine Schmerzen und keine
   Gewichte. Der Coach liest sie.
