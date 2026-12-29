@@ -177,7 +177,16 @@ function tabelle(letzte, vorletzte, steigerung) {
  */
 export function gewichtVorschlagen({ schritt, einheitDatum, liste }) {
   const plan = schrittUebung(schritt);
-  if (plan === null || !istDatum(einheitDatum) || !Array.isArray(liste)) return null;
+  if (plan === null) return null;
+  return uebungVorschlagen({ uebung: plan, planKg: zehntel(schritt.gewicht.kg), einheitDatum, liste });
+}
+
+/**
+ * Wie gewichtVorschlagen, aber für eine Übung aus uebungenSammeln (uebung.js), zum Beispiel
+ * für das Formular. «planKg» ist das Gewicht aus dem Plan oder null; ohne Angabe gilt uebung.kg.
+ */
+export function uebungVorschlagen({ uebung: plan, planKg = plan?.kg ?? null, einheitDatum, liste }) {
+  if (!istObjekt(plan) || !istDatum(einheitDatum) || !Array.isArray(liste)) return null;
 
   // Die zwei neuesten Rückmeldungen zu dieser Übung, vor dem Tag der Einheit
   const frueher = [];
@@ -198,7 +207,6 @@ export function gewichtVorschlagen({ schritt, einheitDatum, liste }) {
   if (letzte === undefined) return null;
   const gleicheAnzahl = (letzte.anzahl ?? 1) === (plan.anzahl ?? 1);
 
-  const planKg = zehntel(schritt.gewicht.kg);
   if (planKg !== null) {
     return { art: 'plan', hinweis: gleicheAnzahl && letzte.kg !== planKg ? `Letztes Mal ${kgText(letzte.kg)}.` : null };
   }
