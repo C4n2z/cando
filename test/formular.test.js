@@ -157,7 +157,7 @@ test('formularStartwerte: «Feedback ändern» öffnet ausgefüllt, Schmerzen an
     ausweich: false,
     uebungen: [
       { uebung: 'erfunden-druecken', name: 'Erfundenes Drücken', kg: 52.5, von: 6, bis: 8, ergebnis: 'mitte' },
-      { uebung: 'erfunden-tragen', name: 'Erfundenes Tragen', kg: 26, ergebnis: 'oben' },
+      { uebung: 'erfunden-tragen', name: 'Erfundenes Tragen', kg: 26, anzahl: 2, ergebnis: 'oben' },
     ],
   };
   const { eingaben, zeilen } = formularStartwerte({ quelle: einheit({ schritte: [druecken(50), tragen(24)] }), bestehend, liste: [], datum: HEUTE });
@@ -167,6 +167,38 @@ test('formularStartwerte: «Feedback ändern» öffnet ausgefüllt, Schmerzen an
   assert.deepEqual(eingaben.gewichte['erfunden-druecken'], { kgText: '52,5', ergebnis: 'mitte' });
   assert.deepEqual(eingaben.gewichte['erfunden-tragen'], { kgText: '26', ergebnis: null }, '«oben» passt nicht ohne Spanne');
   assert.deepEqual(zeilen.map((z) => z.herkunft), ['rueckmeldung', 'rueckmeldung']);
+});
+
+test('formularStartwerte: geänderte Spanne oder Anzahl überträgt kein altes Ergebnis', () => {
+  const bestehend = {
+    anstrengung: 7,
+    schmerzen: false,
+    notiz: '',
+    ausweich: false,
+    uebungen: [
+      { uebung: 'erfunden-druecken', name: 'Erfundenes Drücken', kg: 50, von: 6, bis: 8, ergebnis: 'oben' },
+      { uebung: 'erfunden-tragen', name: 'Erfundenes Tragen', kg: 20, ergebnis: 'geschafft' },
+    ],
+  };
+  // Heute 8 bis 10 statt 6 bis 8, Tragen mit zwei Gewichten statt einem
+  const e = einheit({ schritte: [druecken(null, { wiederholungen: { von: 8, bis: 10 } }), tragen(24)] });
+  const { eingaben, zeilen } = formularStartwerte({ quelle: e, bestehend, liste: [], datum: HEUTE });
+  assert.deepEqual(eingaben.gewichte['erfunden-druecken'], { kgText: '50', ergebnis: null }, 'andere Spanne: kein Ergebnis');
+  assert.deepEqual(eingaben.gewichte['erfunden-tragen'], { kgText: '24', ergebnis: null }, 'andere Anzahl: Plan statt Rückmeldung');
+  assert.deepEqual(zeilen.map((z) => z.herkunft), ['rueckmeldung', 'plan']);
+  const erstellt = rueckmeldungErstellen({ einheit: e, eingaben, jetzt: JETZT });
+  assert.deepEqual(erstellt.dokument.uebungen, [], 'unverändert gespeichert zählt keine Übung');
+});
+
+test('formularStartwerte: ungültiges Plan-Gewicht wird nie vorausgefüllt, dann gilt der gekennzeichnete Vorschlag', () => {
+  const liste = rueckmeldungenOrdnen([doc('2026-12-24', {
+    uebungen: [{ uebung: 'erfunden-druecken', name: 'Erfundenes Drücken', kg: 50, von: 6, bis: 8, ergebnis: 'mitte' }],
+  })]);
+  const start = formularStartwerte({ quelle: einheit({ schritte: [druecken(600)] }), liste, datum: HEUTE });
+  assert.equal(start.eingaben.gewichte['erfunden-druecken'].kgText, '50');
+  assert.equal(start.zeilen[0].herkunft, 'vorschlag');
+  const leer = formularStartwerte({ quelle: einheit({ schritte: [druecken(600)] }), liste: [], datum: HEUTE });
+  assert.equal(leer.eingaben.gewichte['erfunden-druecken'].kgText, '');
 });
 
 test('vorschlagZeigen: nur solange genau das vorgeschlagene Gewicht im Feld steht', () => {

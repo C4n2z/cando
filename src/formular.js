@@ -119,10 +119,18 @@ export function formularQuelleBestimmen({ einheit, bestehend = null, gewaehlt = 
 const gruppenName = (uebung) => (uebung.bis !== null
   ? `Wiederholungen im schwächsten Satz, ${uebung.name}` : `Geschafft?, ${uebung.name}`);
 
-/** Gewicht vorausfüllen: gespeicherte Rückmeldung, sonst Plan, sonst Vorschlag, sonst leer. */
+/**
+ * Gewicht vorausfüllen: gespeicherte Rückmeldung, sonst Plan, sonst Vorschlag, sonst leer.
+ * Die gespeicherte Übung gilt nur bei gleicher Anzahl Gewichte (fehlend zählt als 1): 20 kg in
+ * einer Hand sind nicht 20 kg pro Hand. Ihr Ergebnis gilt nur bei genau gleicher Spanne, sonst
+ * würde «oben» bei 6 bis 8 still zu «alle Sätze 10» bei 8 bis 10.
+ * Ein ungültiges Gewicht im Plan (zum Beispiel 600 kg) ist hier null: Es liesse sich nicht
+ * speichern, darum gilt dann der gekennzeichnete Vorschlag oder ein leeres Feld (eigene Auslegung).
+ */
 function gewichtStart(uebung, gespeichert, { liste, datum }) {
-  if (gespeichert !== undefined) {
-    const ergebnis = ergebnisPasst(gespeichert.ergebnis, uebung.bis !== null) ? gespeichert.ergebnis : null;
+  if (gespeichert !== undefined && (gespeichert.anzahl ?? 1) === (uebung.anzahl ?? 1)) {
+    const gleicheSpanne = gespeichert.von === uebung.von && gespeichert.bis === uebung.bis;
+    const ergebnis = gleicheSpanne && ergebnisPasst(gespeichert.ergebnis, uebung.bis !== null) ? gespeichert.ergebnis : null;
     return { kgText: zahlKurz(gespeichert.kg), ergebnis, herkunft: 'rueckmeldung', grund: null };
   }
   if (uebung.kg !== null) return { kgText: zahlKurz(uebung.kg), ergebnis: null, herkunft: 'plan', grund: null };
@@ -141,7 +149,8 @@ function gewichtStart(uebung, gespeichert, { liste, datum }) {
  * - datum: Tag der Einheit
  * Ergebnis: { eingaben, zeilen }. eingaben passt zu rueckmeldungErstellen. Pro Zeile:
  * uebung, name, proHand, steigerung, ergebnisse, gruppe (Name für Vorlesegeräte),
- * herkunft ('rueckmeldung' | 'plan' | 'vorschlag' | null) und grund beim Vorschlag.
+ * herkunft ('rueckmeldung' | 'plan' | 'vorschlag' | null), grund beim Vorschlag und
+ * startKgText (der vorausgefüllte Text, für vorschlagZeigen).
  */
 export function formularStartwerte({ quelle, bestehend = null, liste = [], datum }) {
   const alt = istObjekt(bestehend) ? bestehend : null;
