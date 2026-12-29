@@ -470,7 +470,7 @@ export function formularErstellen(dokument, {
   // In der Zeit steht «Wird gespeichert», nochmals Tippen zählt nicht. Geht das Formular in der
   // Zeit zu, wird nichts gespeichert.
   sichern.addEventListener('click', () => {
-    if (wartetAufWorte || zu) return;
+    if (wartetAufWorte) return;
     if (!sprechen.aktiv()) {
       speichernJetzt();
       return;

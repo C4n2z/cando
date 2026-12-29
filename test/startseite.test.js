@@ -4,12 +4,14 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { datumLang } from '../src/datum.js';
+import { diktatErstellen } from '../src/diktat.js';
 import { rueckmeldungSpeichererErstellen } from '../src/rueckmeldungspeicher.js';
 import { STARTGEWICHT_SATZ } from '../src/schritt.js';
 import { startseiteAufbauen } from '../src/startseite.js';
 import { testdatenErstellen } from '../src/testdaten.js';
 import { FEHLER_TITEL, UNLESBAR_TITEL } from '../src/training.js';
 import { FRAGEZEICHEN_SATZ } from '../src/zeile.js';
+import { diktatNachbauen } from './hilfen/diktat-nachbau.js';
 import { dokumentErstellen, kennungenAus } from './hilfen/mini-dom.js';
 
 const geruest = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
@@ -1525,4 +1527,121 @@ test('6-6: Feedback mit Schmerzen gespeichert → sofort Hinweis «heute» und n
   assert.equal(lesbar(abend.finden((e) => e.classList.contains('gewicht-zahl'))[0].kinder[0].textContent), '50', 'nie mehr');
   assert.deepEqual(abend.finden((e) => e.classList.contains('zeile-grund')).map((e) => lesbar(e.textContent)),
     ['Letztes Mal 50 kg. Du hast Schmerzen oder krank gemeldet, darum nicht mehr.']);
+});
+
+// Spec 006, Teil 6-7: Jeder Weg, der das Formular zumacht, beendet das Zuhören. Späte Worte landen
+// nie in einem anderen Formular. Die Schnittstelle «dictation» ist nachgebaut.
+/** Startseite mit Verteiler und nachgebautem «dictation», Formular offen, Mikrofon an. */
+function mitDiktat({ heute = HEUTE, tag = null, speichern = null, aufklappen = false } = {}) {
+  const nachbau = diktatNachbauen();
+  const diktat = diktatErstellen();
+  diktat.setzen(nachbau.api);
+  const dok = dokumentErstellen(kennungenAus(geruest));
+  let seite = null;
+  const feedback = {
+    jetzt: () => new Date('2026-12-31T17:00:00.000Z'),
+    diktat,
+    speichern: speichern ?? ((schluessel, dokument) => seite.gespeichertMelden({ schluessel, dokument })),
+  };
+  seite = startseiteAufbauen(dok, testdatenErstellen(heute), heute, { feedback });
+  if (tag) tagIn(dok, tag).click();
+  if (aufklappen) hauptknopf(dok).click(); // Training ansehen
+  feedbackKnoepfe(dok)[0].click();
+  const zuhoeren = () => {
+    imTraining(dok, 'sprechen-knopf')[0].click();
+    nachbau.zustand('listening');
+  };
+  zuhoeren();
+  return { dok, nachbau, diktat, seite, zuhoeren };
+}
+
+/** Nach dem Schliessen: stop() kam, späte Worte stehen in keinem Formular. */
+function zuhoerenBeendet(t, wofuer) {
+  assert.deepEqual(t.nachbau.aufrufe.at(-1), ['stop'], `${wofuer}: stop() fehlt`);
+  t.nachbau.sagen(' Spät erfunden.');
+  t.nachbau.zustand('idle', 'stopped');
+  for (const notiz of imTraining(t.dok, 'notiz')) assert.doesNotMatch(notiz.value, /Spät erfunden/, wofuer);
+  // Auch ein danach geöffnetes Formular bekommt sie nicht
+  const knopf = feedbackKnoepfe(t.dok).find((k) => k.getAttribute('aria-disabled') !== 'true');
+  if (knopf) {
+    knopf.click();
+    t.nachbau.sagen(' Noch später erfunden.');
+    for (const notiz of imTraining(t.dok, 'notiz')) assert.equal(notiz.value.includes('erfunden.'), false, wofuer);
+  }
+}
+
+test('6-7: «Abbrechen» ohne Worte schliesst sofort und beendet das Zuhören', () => {
+  const t = mitDiktat();
+  knopfMitText(t.dok, 'Abbrechen').click();
+  assert.equal(formulare(t.dok).length, 0);
+  zuhoerenBeendet(t, 'Abbrechen');
+});
+
+test('6-7: gesprochener Text zählt als Eingabe: «Abbrechen» fragt, «Verwerfen» beendet das Zuhören', () => {
+  const t = mitDiktat();
+  t.nachbau.sagen(' Erfunden gesprochen.');
+  knopfMitText(t.dok, 'Abbrechen').click();
+  assert.ok(frageSteht(t.dok), 'Abbrechen nach Sprechen: die Frage steht');
+  assert.equal(formulare(t.dok).length, 1);
+  // Solange die Frage steht, ist das Formular offen: Das Zuhören läuft weiter
+  assert.equal(t.nachbau.aufrufe.filter(([n]) => n === 'stop').length, 0);
+  knopfMitText(t.dok, 'Verwerfen').click();
+  assert.equal(formulare(t.dok).length, 0);
+  zuhoerenBeendet(t, 'Verwerfen');
+});
+
+test('6-7: anderer Tag, «Training schliessen», «Kurs fällt aus?» und ein anderes Formular beenden das Zuhören', () => {
+  const tagWechsel = mitDiktat();
+  tagIn(tagWechsel.dok, '2026-12-30').click();
+  assert.equal(formulare(tagWechsel.dok).length, 0);
+  zuhoerenBeendet(tagWechsel, 'anderer Tag');
+
+  const schliessen = mitDiktat({ aufklappen: true });
+  knopfMitText(schliessen.dok, 'Training schliessen').click();
+  assert.equal(formulare(schliessen.dok).length, 0);
+  zuhoerenBeendet(schliessen, 'Training schliessen');
+
+  const kurs = mitDiktat({ heute: '2026-12-30' });
+  imTraining(kurs.dok, 'ausweich-knopf')[0].click();
+  assert.equal(formulare(kurs.dok).length, 0);
+  zuhoerenBeendet(kurs, 'Kurs fällt aus?');
+
+  const anderes = mitDiktat({ tag: '2026-12-30' });
+  feedbackKnoepfe(anderes.dok)[0].click(); // Mobilität
+  assert.equal(imTraining(anderes.dok, 'formular-einheit')[0].textContent, 'Mobilität');
+  assert.deepEqual(anderes.nachbau.aufrufe.at(-1), ['stop']);
+  anderes.nachbau.sagen(' Spät erfunden.');
+  assert.equal(imTraining(anderes.dok, 'notiz')[0].value, '', 'nicht im Formular der Mobilität');
+});
+
+test('6-7: mit Worten und anderem Tag erst nach «Verwerfen» zu, dann beendet', () => {
+  const t = mitDiktat();
+  t.nachbau.sagen(' Erfunden gesprochen.');
+  tagIn(t.dok, '2026-12-30').click();
+  frageGestellt(t.dok, 'anderer Tag nach Sprechen');
+  knopfMitText(t.dok, 'Verwerfen').click();
+  zuhoerenBeendet(t, 'anderer Tag mit Verwerfen');
+});
+
+test('6-7: «Feedback speichern» beim Zuhören wartet auf die letzten Worte, speichert sie mit und schliesst', async () => {
+  const gesendet = [];
+  let seiteRef = null;
+  const t = mitDiktat({
+    speichern: (schluessel, dokument) => {
+      gesendet.push(dokument);
+      seiteRef.gespeichertMelden({ schluessel, dokument });
+    },
+  });
+  seiteRef = t.seite;
+  imTraining(t.dok, 'skala-wert')[6].click();
+  t.nachbau.sagen(' Erfunden gesprochen.');
+  imTraining(t.dok, 'hauptknopf').find((k) => k.textContent === 'Feedback speichern').click();
+  assert.deepEqual(t.nachbau.aufrufe.at(-1), ['stop']);
+  await new Promise((ja) => setImmediate(ja));
+  assert.equal(gesendet.length, 1);
+  assert.equal(gesendet[0].notiz, 'Erfunden gesprochen.');
+  assert.equal(formulare(t.dok).length, 0);
+  t.nachbau.sagen(' Spät erfunden.');
+  feedbackKnoepfe(t.dok)[0].click(); // Feedback ändern
+  assert.equal(imTraining(t.dok, 'notiz')[0].value, 'Erfunden gesprochen.');
 });

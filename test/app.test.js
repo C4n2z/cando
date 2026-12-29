@@ -9,6 +9,7 @@ import { LIVE_DATEN_SATZ } from '../src/kopf.js';
 import { AUFFRISCHEN_NACH_MS, WARTEZEIT_MS } from '../src/planspeicher.js';
 import { SPEICHERN_WARTEZEIT_MS } from '../src/rueckmeldungspeicher.js';
 import { testdatenErstellen } from '../src/testdaten.js';
+import { diktatNachbauen } from './hilfen/diktat-nachbau.js';
 import { dokumentErstellen, kennungenAus } from './hilfen/mini-dom.js';
 
 const geruest = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
@@ -26,11 +27,13 @@ const schnappschuss = (daten) => Object.freeze({ exists: daten !== null, metadat
  * «rueckmeldungen()» liefert, was die Abfrage der Rückmeldungen gibt (oder wirft). Ohne sie gibt es
  * keine Abfrage, und das Laden der Rückmeldungen scheitert still. Abfragen stehen in «abgefragt».
  * «schreiben(schluessel, dokument)» ist, was set() tut (ein Versprechen). Jedes set steht in «geschrieben».
+ * «diktat» ist, was claude.use("dictation") liefert (sonst null). Jeder Name von use() steht in «genutzt».
  * Die Uhr läuft nur mit «vorspulen».
  */
 function artefakt(antwort, {
-  start = new Date(2026, 11, 31, 9, 0), speicher, rueckmeldungen, schreiben = async () => {},
+  start = new Date(2026, 11, 31, 9, 0), speicher, rueckmeldungen, schreiben = async () => {}, diktat = null,
 } = {}) {
+  const genutzt = [];
   let zeit = start.getTime();
   let nummer = 0;
   const uhren = new Map();
@@ -53,7 +56,13 @@ function artefakt(antwort, {
     };
   }
   const fenster = {
-    claude: { use: async () => (speicher === undefined ? db : speicher) },
+    claude: {
+      use: async (name) => {
+        genutzt.push(name);
+        if (name === 'dictation') return diktat;
+        return speicher === undefined ? db : speicher;
+      },
+    },
     setTimeout: (f, ms) => { nummer += 1; uhren.set(nummer, { f, bis: zeit + ms }); return nummer; },
     clearTimeout: (id) => { uhren.delete(id); },
   };
@@ -61,6 +70,7 @@ function artefakt(antwort, {
   appStarten({ dokument, fenster, jetzt: () => new Date(zeit) });
   const t = {
     dokument,
+    genutzt,
     gelesen,
     abgefragt,
     geschrieben,
@@ -1117,4 +1127,36 @@ test('6-6: im Artefakt erscheint der Vorschlag mit Grund; bei Ladefehler «?» u
   imTraining(fehler, 'hauptknopf')[0].click();
   assert.equal(imTraining(fehler, 'gewicht-zahl--unbekannt').length, 1);
   assert.equal(imTraining(fehler, 'gewichte-fehler').length, 1);
+});
+
+// Spec 006, Teil 6-7: «Notiz sprechen» im Artefakt
+test('6-7: claude.use("dictation") einmal beim Start, nie abgewartet; ohne Tippen startet kein Mikrofon', async () => {
+  const nachbau = diktatNachbauen();
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, diktat: nachbau.api });
+  await warten();
+  assert.equal(t.genutzt.filter((n) => n === 'dictation').length, 1);
+  t.feedbackKnopf().click();
+  const knopf = () => t.training().finden((e) => e.classList.contains('sprechen-knopf'))[0];
+  assert.equal(knopf().hidden, false);
+  assert.equal(nachbau.aufrufe.length, 0, 'Kriterium 12: ohne Tippen kein start()');
+  knopf().click();
+  assert.deepEqual(nachbau.aufrufe, [['start', { language: 'de' }]]);
+});
+
+test('6-7: claude.use("dictation") liefert null, etwas Falsches oder hängt: Formular trotzdem nutzbar', async () => {
+  const ohne = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER });
+  await warten();
+  ohne.feedbackKnopf().click();
+  assert.equal(ohne.training().finden((e) => e.classList.contains('sprechen-knopf'))[0].hidden, true);
+  // Ein Datenspeicher statt der Schnittstelle zählt wie null
+  const falsch = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, diktat: { doc() {} } });
+  await warten();
+  falsch.feedbackKnopf().click();
+  assert.equal(falsch.training().finden((e) => e.classList.contains('sprechen-knopf'))[0].hidden, true);
+  // Hängt die Antwort, ist der Platz frei und das Formular trotzdem da
+  const haengt = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, diktat: new Promise(() => {}) });
+  await warten();
+  haengt.feedbackKnopf().click();
+  assert.ok(haengt.training().finden((e) => e.classList.contains('sprechen'))[0].classList.contains('sprechen--platz'));
+  assert.equal(haengt.training().finden((e) => e.classList.contains('formular')).length, 1);
 });

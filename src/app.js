@@ -5,6 +5,7 @@
 // den Speicherer aus rueckmeldungspeicher.js, im Artefakt in den Datenspeicher, lokal in den Arbeitsspeicher.
 // Fenster, Dokument und Uhr werden übergeben, damit Tests sie nachbauen können.
 import { isoAusDatum } from './datum.js';
+import { diktatErstellen } from './diktat.js';
 import { kopfOhneLiveDaten } from './kopf.js';
 import { planSchluessel } from './plan.js';
 import { planLaderErstellen, planLesen } from './planspeicher.js';
@@ -27,10 +28,19 @@ const zeitgeberVon = (fenster) => (typeof fenster?.setTimeout === 'function' ? f
 /**
  * Was das Formular «Feedback» von der App braucht: Uhr, Fenster (für reduzierte Bewegung beim
  * Scrollen), speichern mit der Kennung des Formulars und verwerfen nach «Eingaben verwerfen?».
+ * Dazu «Notiz sprechen»: der Verteiler und ob das Gerät Touch hat (für den Satz zur Tastatur).
  */
-const feedbackVon = (speicherer, { jetzt, fenster }) => ({
+const feedbackVon = (speicherer, { jetzt, fenster, diktat }) => ({
   jetzt,
   fenster,
+  diktat,
+  touch: () => {
+    try {
+      return fenster?.matchMedia?.('(any-pointer: coarse)')?.matches === true;
+    } catch {
+      return false;
+    }
+  },
   speichern: (schluessel, dokumentNeu, von) => speicherer.speichern(schluessel, dokumentNeu, von),
   verwerfen: (schluessel) => speicherer.verwerfen(schluessel),
 });
@@ -45,6 +55,18 @@ function speicherSicherMelden(seite, meldung) {
   } catch {
     console.error('CanDo: Feedback lässt sich nicht anzeigen');
   }
+}
+
+/**
+ * «Notiz sprechen» (Spec 006, Abschnitt 5): claude.use("dictation") einmal beim Start fragen, nie
+ * darauf warten. Das kann über 60 Sekunden dauern; bis dahin hält das Formular den Platz frei.
+ * Fragen öffnet kein Mikrofon, das tut erst start() nach dem Tippen auf «Notiz sprechen».
+ * Lokal gibt es kein claude: dann gleich null.
+ */
+function diktatHolen(fenster, diktat) {
+  Promise.resolve()
+    .then(() => fenster.claude.use('dictation'))
+    .then((api) => diktat.setzen(api ?? null), () => diktat.setzen(null));
 }
 
 /** Karten und Hinweis auf Testdaten: nur lokal sichtbar. */
@@ -80,8 +102,13 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
       melden: (meldung) => speicherSicherMelden(seite, meldung),
       zeitgeber: zeitgeberVon(fenster),
     });
-    const feedback = feedbackVon(speicherer, { jetzt, fenster });
+    // Lokal gibt es kein claude, also auch kein «dictation»
+    const diktat = diktatErstellen({ zeitgeber: zeitgeberVon(fenster) });
+    diktat.setzen(null);
+    const feedback = feedbackVon(speicherer, { jetzt, fenster, diktat });
     const aufbauen = () => {
+      // Der Neuaufbau ersetzt auch ein offenes Formular: Nie läuft danach noch ein Zuhören weiter
+      diktat.alleBeenden();
       const daten = testdatenErstellen(heute, fall);
       rueckmeldungen ??= daten.rueckmeldungen;
       seite = startseiteAufbauen(dokument, { ...daten, rueckmeldungen }, heute, { feedback });
@@ -106,10 +133,12 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
     melden: (meldung) => speicherSicherMelden(seite, meldung),
     zeitgeber: fenster,
   });
+  const diktat = diktatErstellen({ zeitgeber: fenster });
   seite = startseiteErstellen(dokument, heute, kopfOhneLiveDaten(), {
     nochmals: () => lader.laden(schluessel()),
-    feedback: feedbackVon(speicherer, { jetzt, fenster }),
+    feedback: feedbackVon(speicherer, { jetzt, fenster, diktat }),
   });
+  diktatHolen(fenster, diktat);
 
   // Ein Fehler beim Anzeigen darf die Seite nicht leer lassen: Dann gilt der Plan als fehlerhaft.
   // In die Konsole kommt nur der Satz, nie das Fehlerobjekt: Seine Meldung kann Inhalte aus dem
