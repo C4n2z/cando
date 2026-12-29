@@ -135,13 +135,22 @@ const warten = () => new Promise((fertig) => { setImmediate(fertig); });
 /**
  * Nachgebautes claude. Jeder Lese- und Schreibzugriff wird mit Pfad aufgeschrieben, zum Beispiel
  * «set plan/2026-12-28». Schreiben löst einen Fehler aus.
+ * Mit «rueckmeldungSetzen: true» gelingt genau set auf «rueckmeldung/<datum>_<id>»; sein Inhalt steht
+ * in «inhalte». Jeder andere Schreibzugriff wird weiter aufgeschrieben und wirft.
  * «snap» ist, was get() auf einem Dokument liefert, «abfrage», was get() auf einer Sammlung liefert.
  */
-function claudeMitSpeicher(snap, abfrage = { docs: [], metadata: { fromCache: false } }) {
+function claudeMitSpeicher(snap, abfrage = { docs: [], metadata: { fromCache: false } }, { rueckmeldungSetzen = false } = {}) {
   const schreiben = [];
   const gelesen = [];
+  const inhalte = [];
+  const erlaubt = (f, pfad) => rueckmeldungSetzen && f === 'set' && /^rueckmeldung\/\d{4}-\d{2}-\d{2}_[a-z0-9-]+$/.test(pfad);
   const schreibFunktionen = (pfad) => Object.fromEntries(['set', 'update', 'delete', 'add', 'batch']
-    .map((f) => [f, () => { schreiben.push(`${f} ${pfad}`); throw new Error('nicht schreiben'); }]));
+    .map((f) => [f, (inhalt) => {
+      schreiben.push(`${f} ${pfad}`);
+      if (!erlaubt(f, pfad)) throw new Error('nicht schreiben');
+      inhalte.push(JSON.parse(JSON.stringify(inhalt)));
+      return Promise.resolve();
+    }]));
   const sammlung = (pfad) => {
     const anfrage = {
       where: () => anfrage, orderBy: () => anfrage, limit: () => anfrage,
@@ -153,7 +162,7 @@ function claudeMitSpeicher(snap, abfrage = { docs: [], metadata: { fromCache: fa
     ...schreibFunktionen(pfad), get: async () => { gelesen.push(pfad); return snap; }, collection: (p) => sammlung(`${pfad}/${p}`),
   });
   const db = { ...schreibFunktionen('db'), doc: dokument, collection: sammlung };
-  return { claude: { use: async () => db }, schreiben, gelesen };
+  return { claude: { use: async () => db }, schreiben, gelesen, inhalte };
 }
 
 /** Sammlung eines Pfads: «plan/2026-12-28» → «plan», «rueckmeldung» → «rueckmeldung». */
@@ -217,7 +226,8 @@ test('Spec 006, Abschnitt 4: beim Start wird nur aus plan und rueckmeldung geles
   }
 });
 
-test('Spec 006, bis 6-4c: im Artefakt gibt es keinen Knopf «Feedback geben», lokal schon', async () => {
+// Bis 6-4c prüfte dieser Test, dass es im Artefakt keinen Knopf gibt (Wunsch von Can). Ab 6-4c steht er da.
+test('Spec 006, ab 6-4c: im Artefakt steht der Knopf «Feedback geben» wie lokal, angezeigt wird ohne Schreiben', async () => {
   const { isoAusDatum, wocheBerechnen } = await import('../src/datum.js');
   // Montag dieser Woche liegt nie in der Zukunft: Dort gäbe es den Knopf, wenn er erlaubt wäre
   const montag = wocheBerechnen(isoAusDatum(new Date()))[0].iso;
@@ -235,8 +245,8 @@ test('Spec 006, bis 6-4c: im Artefakt gibt es keinen Knopf «Feedback geben», l
   await warten();
   montagWaehlen(artefakt.dokument);
   assert.match(artefakt.dokument.getElementById('training').textContent, /Erfundene Einheit/);
-  assert.equal(feedbackKnoepfe(artefakt.dokument).length, 0);
-  assert.doesNotMatch(artefakt.dokument.body.textContent, /Feedback/);
+  assert.deepEqual(feedbackKnoepfe(artefakt.dokument).map((k) => k.textContent), ['Feedback geben']);
+  assert.equal(feedbackKnoepfe(artefakt.dokument)[0].getAttribute('aria-disabled'), null, 'nach dem Laden frei');
   assert.deepEqual(schreiben, []);
   assert.deepEqual(artefakt.fehler, []);
 
@@ -266,4 +276,83 @@ test('Kriterium 6: alle Farben aus docs/design.md stehen als Variablen an einer 
   for (const datei of readdirSync(new URL('../src/', import.meta.url)).filter((d) => d.endsWith('.js'))) {
     assert.doesNotMatch(lesen(`src/${datei}`), farbwert, `Farbwert im JavaScript: ${datei}`);
   }
+});
+
+test('Spec 006, Kriterium 5: geschrieben wird genau ein set auf rueckmeldung/<datum>_<id>, nur nach «Feedback speichern», plan nie', async () => {
+  const { isoAusDatum } = await import('../src/datum.js');
+  const heute = isoAusDatum(new Date());
+  const plan = Object.freeze({
+    schema: 1,
+    einheiten: Object.freeze([{
+      id: 'erfunden-kraft',
+      datum: heute,
+      art: 'kraft',
+      titel: 'Erfundene Kraft',
+      schritte: [
+        { text: 'Erfundenes Drücken', uebung: 'erfunden-druecken', runden: 3, wiederholungen: { von: 6, bis: 8 }, gewicht: { kg: 40 }, steigerung: 2.5 },
+        { text: 'Erfundenes Rudern', uebung: 'erfunden-rudern', runden: 3, wiederholungen: { von: 8, bis: 10 }, gewicht: { kg: 30 } },
+      ],
+    }]),
+  });
+  const planSnap = Object.freeze({ exists: true, metadata: { fromCache: false }, data: () => plan });
+  const { claude, schreiben, gelesen, inhalte } = claudeMitSpeicher(planSnap, undefined, { rueckmeldungSetzen: true });
+  const { dokument, fehler } = skriptAusfuehren({ claude });
+  await warten();
+  const training = dokument.getElementById('training');
+  const mitKlasse = (klasse) => training.finden((e) => e.classList.contains(klasse));
+  const knopfMitText = (text) => training.finden((e) => e.tagName === 'BUTTON' && e.textContent === text)[0];
+  const speichern = () => mitKlasse('formular')[0].finden((e) => e.classList.contains('hauptknopf'))[0].click();
+  const notizTippen = (text) => {
+    const notiz = mitKlasse('notiz')[0];
+    notiz.value = text;
+    notiz.ausloesen('input');
+  };
+
+  mitKlasse('feedback-knopf')[0].click();
+  speichern(); // ohne Anstrengung
+  await warten();
+  assert.deepEqual(schreiben, [], '«Feedback speichern» ohne Anstrengung schreibt nichts');
+  mitKlasse('skala-wert')[6].click();
+  notizTippen('Erfundene Notiz');
+  // Stilles Neuladen: Seite versteckt und wieder sichtbar
+  for (const zustand of ['hidden', 'visible']) {
+    dokument.visibilityState = zustand;
+    dokument.ausloesen('visibilitychange');
+  }
+  await warten();
+  knopfMitText('Abbrechen').click();
+  await warten();
+  assert.deepEqual(schreiben, [], 'Öffnen, Tippen, Neuladen und Abbrechen schreiben nichts');
+
+  mitKlasse('feedback-knopf')[0].click();
+  mitKlasse('skala-wert')[6].click();
+  mitKlasse('uebung')[0].finden((e) => e.classList.contains('ergebnis'))[2].click(); // alle Sätze 8
+  notizTippen('Erfundene Notiz');
+  speichern();
+  speichern(); // doppeltes Tippen
+  await warten();
+  await warten();
+
+  const schluessel = `rueckmeldung/${heute}_erfunden-kraft`;
+  assert.deepEqual(schreiben, [`set ${schluessel}`], 'genau ein set');
+  assert.ok(schreiben.every((s) => !/^(update|delete|add|batch) /.test(s) && !s.includes('plan')));
+  assert.ok(gelesen.some((p) => p.startsWith('plan/')), 'aus plan wird gelesen, das bleibt erlaubt');
+  // Der Inhalt: nur die Übung mit Ergebnis, das vorausgefüllte Rudern ohne Ergebnis nicht (Kriterium 4)
+  const [inhalt] = inhalte;
+  assert.match(inhalt.gespeichert, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/);
+  const { gespeichert: _zeit, ...rest } = inhalt;
+  assert.deepEqual(rest, {
+    schema: 1,
+    datum: heute,
+    einheitId: 'erfunden-kraft',
+    titel: 'Erfundene Kraft',
+    art: 'kraft',
+    ausweich: false,
+    anstrengung: 7,
+    schmerzen: false,
+    notiz: 'Erfundene Notiz',
+    uebungen: [{ uebung: 'erfunden-druecken', name: 'Erfundenes Drücken', kg: 40, von: 6, bis: 8, ergebnis: 'oben' }],
+  });
+  assert.equal(mitKlasse('formular').length, 0, 'nach dem Speichern zu');
+  assert.deepEqual(fehler, [], 'nichts in der Konsole');
 });

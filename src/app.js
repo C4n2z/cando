@@ -1,14 +1,14 @@
 // Startet CanDo: lokal mit erfundenen Testdaten, im Artefakt mit dem Plan aus dem
 // Datenspeicher (Spec 004, Abschnitte 1 und 2). Im Artefakt nie Testdaten.
 // Kehrt man auf die Seite zurück, springt sie auf einen neuen Tag und lädt den Plan still neu.
-// Im Artefakt lädt sie dazu die Rückmeldungen (Spec 006, Abschnitt 4). Das Formular «Feedback» gibt
-// es bis 6-4c nur lokal: Im Artefakt bekommt die Startseite keine Option «feedback».
+// Dazu lädt sie die Rückmeldungen (Spec 006, Abschnitt 4). Das Formular «Feedback» speichert über
+// den Speicherer aus rueckmeldungspeicher.js, im Artefakt in den Datenspeicher, lokal in den Arbeitsspeicher.
 // Fenster, Dokument und Uhr werden übergeben, damit Tests sie nachbauen können.
 import { isoAusDatum } from './datum.js';
 import { kopfOhneLiveDaten } from './kopf.js';
 import { planSchluessel } from './plan.js';
 import { planLaderErstellen, planLesen } from './planspeicher.js';
-import { rueckmeldungenLesen } from './rueckmeldungspeicher.js';
+import { rueckmeldungSchreiben, rueckmeldungSpeichererErstellen, rueckmeldungenLesen } from './rueckmeldungspeicher.js';
 import { startseiteAufbauen, startseiteErstellen } from './startseite.js';
 import { testdatenErstellen } from './testdaten.js';
 import { umgebungErkennen } from './umgebung.js';
@@ -20,6 +20,9 @@ const FAELLE = [
   'runde-mit-teilen', 'lange-stufe', 'lange-namen', 'runde-mit-koerperbild', 'ohne-schritte', 'gemischt', 'kurs-ohne-schritte', 'zu-neu',
   'kraft-uebungen', 'kraft-vorschlag',
 ];
+
+/** Zeitgeber fürs Speichern: der des Fensters, sonst der von JavaScript (lokale Tests). */
+const zeitgeberVon = (fenster) => (typeof fenster?.setTimeout === 'function' ? fenster : globalThis);
 
 /** Karten und Hinweis auf Testdaten: nur lokal sichtbar. */
 function erfundenesZeigen(dokument, sichtbar) {
@@ -44,15 +47,17 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
     const fall = FAELLE.includes(fenster?.candoTestfall) ? fenster.candoTestfall : 'normal';
     erfundenesZeigen(dokument, true);
     // Rückmeldungen nur im Arbeitsspeicher, am Anfang die erfundenen aus den Testdaten (Spec 006)
+    // Gespeichert wird über denselben Speicherer wie im Artefakt.
     let rueckmeldungen = null;
     let seite = null;
-    const feedback = {
-      jetzt,
-      speichern: (schluessel, dokumentNeu) => {
+    const speicherer = rueckmeldungSpeichererErstellen({
+      schreiben: async (schluessel, dokumentNeu) => {
         rueckmeldungen = [...rueckmeldungen.filter((e) => e.schluessel !== schluessel), { schluessel, daten: dokumentNeu }];
-        seite.gespeichertMelden({ schluessel, dokument: dokumentNeu });
       },
-    };
+      melden: (meldung) => seite.speicherMelden(meldung),
+      zeitgeber: zeitgeberVon(fenster),
+    });
+    const feedback = { jetzt, speichern: (schluessel, dokumentNeu) => speicherer.speichern(schluessel, dokumentNeu) };
     const aufbauen = () => {
       const daten = testdatenErstellen(heute, fall);
       rueckmeldungen ??= daten.rueckmeldungen;
@@ -71,8 +76,16 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   erfundenesZeigen(dokument, false);
   const schluessel = () => planSchluessel(heute);
   let lader = null;
-  const seite = startseiteErstellen(dokument, heute, kopfOhneLiveDaten(), {
+  // Speichern: immer nur ein Schreibvorgang, nur nach «Feedback speichern» (Spec 006, Abschnitt 4)
+  let seite = null;
+  const speicherer = rueckmeldungSpeichererErstellen({
+    schreiben: (s, dokumentNeu) => rueckmeldungSchreiben(fenster.claude, s, dokumentNeu),
+    melden: (meldung) => seite.speicherMelden(meldung),
+    zeitgeber: fenster,
+  });
+  seite = startseiteErstellen(dokument, heute, kopfOhneLiveDaten(), {
     nochmals: () => lader.laden(schluessel()),
+    feedback: { jetzt, speichern: (s, dokumentNeu) => speicherer.speichern(s, dokumentNeu) },
   });
 
   // Ein Fehler beim Anzeigen darf die Seite nicht leer lassen: Dann gilt der Plan als fehlerhaft.
@@ -100,12 +113,19 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
 
   // Rückmeldungen: eigener Lader neben dem Plan, Schlüssel ist der heutige Tag (60 Tage zurück).
   // Ein Fehler hier lässt das Training stehen. Nichts davon kommt in die Konsole.
-  // Der Stand wird ab 6-4 angezeigt: { zustand: 'laden' | 'fehler' } oder { zustand: 'da', daten }.
-  let rueckmeldungen = { zustand: 'laden' };
+  // Der Stand ist { zustand: 'laden' | 'fehler' } oder { zustand: 'da', daten }. Bis er da ist, ist
+  // «Feedback geben» gesperrt. Ein Fehler beim Anzeigen sperrt ihn ebenfalls, ohne Inhalt in der Konsole.
   const rueckmeldungLader = planLaderErstellen({
     lesen: (tag) => rueckmeldungenLesen(fenster.claude, tag),
     melden: (stand) => {
-      if (stand.schluessel === heute) rueckmeldungen = stand;
+      // «laden» zeigt die Seite schon am Anfang. Danach bleibt bis zur Antwort der alte Stand stehen.
+      if (stand.schluessel !== heute || stand.zustand === 'laden') return;
+      try {
+        seite.rueckmeldungenSetzen(stand);
+      } catch {
+        console.error('CanDo: Feedback lässt sich nicht anzeigen');
+        seite.rueckmeldungenSetzen({ zustand: 'fehler' });
+      }
     },
     zeitgeber: fenster,
     zeit: () => jetzt().getTime(),
