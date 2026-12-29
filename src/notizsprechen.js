@@ -182,7 +182,14 @@ export function sprechenErstellen(dokument, {
     /** true, solange dieses Formular zuhört oder auf den Start wartet. */
     aktiv: () => !zu && (diktat?.aktiv(besitzer) ?? false),
     /** Zuhören beenden und auf die letzten Worte warten, höchstens 5 Sekunden. */
-    fertigWarten: () => (diktat ? diktat.fertigWarten(besitzer) : Promise.resolve()),
+    // Danach hört dieses Formular nicht mehr zu, auch wenn «idle» nicht mehr hier ankommt (Zeit abgelaufen):
+    // Bleibt es offen (zum Beispiel fehlt die Anstrengung), heisst der Knopf wieder «Notiz sprechen».
+    fertigWarten: async () => {
+      if (diktat) await diktat.fertigWarten(besitzer);
+      if (zu) return;
+      zustand = 'idle';
+      zeigen();
+    },
     /** Formular zu: Zuhören aus, späte Worte fallen weg. */
     beenden() {
       if (zu) return;

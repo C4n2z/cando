@@ -350,3 +350,24 @@ test('Kriterium 10: Gesprochenes kommt als value ins Feld, HTML bleibt Text', ()
   assert.equal(f.notiz().value, '<img src=x onerror=alert(1)>');
   assert.equal(f.vorlaeufig().textContent, '<b>erfunden</b> …');
 });
+
+test('Speichern beim Zuhören ohne Anstrengung: Zeit läuft ab, Formular bleibt, Knopf heisst wieder «Notiz sprechen»', async () => {
+  const nachbau = diktatNachbauen({ stopAntwort: 'haengt' });
+  const uhren = [];
+  const zeitgeber = { setTimeout: (fn, ms) => { uhren.push({ fn, ms }); return uhren.length; }, clearTimeout: () => {} };
+  const f = bauen({ nachbau, zeitgeber });
+  f.sprechKnopf().click();
+  nachbau.zustand('listening');
+  nachbau.sagen(' Erfunden gesprochen.');
+  f.speichern();
+  uhren[0].fn();
+  await warten();
+  assert.equal(f.gespeichert.length, 0, 'ohne Anstrengung wird nicht gespeichert');
+  assert.equal(f.sprechKnopf().textContent, SPRECHEN_KNOPF);
+  assert.equal(f.satz().textContent, '');
+  assert.equal(f.notiz().value, 'Erfunden gesprochen.');
+  // Ein neuer Start geht (die alte Sitzung ist bei der Plattform inzwischen zu Ende)
+  nachbau.zustand('idle', 'stopped');
+  f.sprechKnopf().click();
+  assert.equal(nachbau.aufrufe.filter(([n]) => n === 'start').length, 2);
+});

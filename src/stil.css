@@ -1293,7 +1293,8 @@ textarea:focus-visible {
   color: var(--nebentext);
 }
 
-/* Die Statuszeile bleibt auch leer im Baum, damit Vorlesegeräte neuen Text ansagen */
+/* Ein leerer Hinweis nimmt keinen Platz. Die Statuszeile .sprechen-satz bleibt dagegen auch leer
+   im Baum, damit Vorlesegeräte neuen Text ansagen. */
 .sprechen-hinweis:empty {
   display: none;
 }

@@ -278,3 +278,20 @@ test('alleBeenden: niemand bekommt danach Worte', () => {
   assert.deepEqual(a.log.final, []);
   assert.deepEqual(nachbau.aufrufe.at(-1), ['stop']);
 });
+
+test('Hört die Plattform nach beenden() während «starting» doch zu, kommt ein zweites stop()', () => {
+  const nachbau = diktatNachbauen();
+  const d = diktatErstellen();
+  d.setzen(nachbau.api);
+  const a = rufeMitschreiben();
+  const besitzer = {};
+  d.starten(besitzer, a.rufe);
+  nachbau.zustand('starting');
+  d.beenden(besitzer);
+  assert.equal(nachbau.aufrufe.filter(([n]) => n === 'stop').length, 1);
+  // Die Plattform hat das frühe stop() übergangen
+  nachbau.zustand('listening');
+  assert.equal(nachbau.aufrufe.filter(([n]) => n === 'stop').length, 2);
+  nachbau.sagen(' Erfunden.');
+  assert.deepEqual(a.log.final, []);
+});

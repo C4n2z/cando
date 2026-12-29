@@ -87,6 +87,12 @@ export function diktatErstellen({ zeitgeber = globalThis } = {}) {
 
   function zustandMelden({ state, reason } = {}) {
     if (state !== 'idle') {
+      // Hört die Plattform zu, obwohl kein Formular mehr zuhören will (zum Beispiel weil ein frühes
+      // stop() während «starting» nicht griff): nochmals anhalten. Nie läuft ein Mikrofon ohne Formular.
+      if (aktuell === null && wartend === null && (state === 'starting' || state === 'listening')) {
+        fangen(stoppen());
+        return;
+      }
       sicher(aktuell?.rufe.zustand, state);
       return;
     }
