@@ -323,7 +323,7 @@ export function gleicherStand(a, b) {
 export const NACHFRAGE_FRAGE = 'Eingaben verwerfen?';
 const NACHFRAGE_SAETZE = Object.freeze({
   normal: 'Deine Eingaben sind nicht gespeichert.',
-  speichert: 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.',
+  speichert: 'Dein Feedback wird gerade gespeichert. Verwerfen schliesst nur das Formular.',
   letzte: 'Deine letzten Änderungen sind nicht gespeichert.',
 });
 

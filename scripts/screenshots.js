@@ -361,7 +361,7 @@ const ANSICHTEN = [
       await artefaktAusfuellen(tab);
       await feedbackSpeichern(tab);
       await abbrechenKlicken(tab);
-      await satzPruefen(tab, 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.');
+      await satzPruefen(tab, 'Dein Feedback wird gerade gespeichert. Verwerfen schliesst nur das Formular.');
     },
   },
   {

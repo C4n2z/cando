@@ -448,11 +448,11 @@ test('eingabenGeaendert: fehlende Werte gelten als geändert, wirft nie', () => 
 test('nachfrageSatz: die drei Sätze von Can', () => {
   assert.equal(NACHFRAGE_FRAGE, 'Eingaben verwerfen?');
   assert.equal(nachfrageSatz({}), 'Deine Eingaben sind nicht gespeichert.');
-  assert.equal(nachfrageSatz({ speichert: true }), 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.');
+  assert.equal(nachfrageSatz({ speichert: true }), 'Dein Feedback wird gerade gespeichert. Verwerfen schliesst nur das Formular.');
   assert.equal(nachfrageSatz({ speichert: true, geaendertSeitSenden: true }), 'Deine letzten Änderungen sind nicht gespeichert.');
   assert.equal(nachfrageSatz({ frueherGespeichert: true }), 'Deine letzten Änderungen sind nicht gespeichert.');
   assert.equal(nachfrageSatz({ speichert: true, frueherGespeichert: true }),
-    'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.', 'älterer Stand gespeichert, jetzt läuft genau dieser');
+    'Dein Feedback wird gerade gespeichert. Verwerfen schliesst nur das Formular.', 'älterer Stand gespeichert, jetzt läuft genau dieser');
   assert.equal(nachfrageSatz({ speichert: true, geaendertSeitSenden: true, frueherGespeichert: true }),
     'Deine letzten Änderungen sind nicht gespeichert.');
 });

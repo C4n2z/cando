@@ -970,7 +970,7 @@ test('6-5b1: Speichern läuft → Frage mit «wird gerade gespeichert»; gelingt
   ausfuellen(t);
   formularHauptknopf(t).click();
   knopfMitText(t, 'Abbrechen').click();
-  assert.equal(frageSatz(t), 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.');
+  assert.equal(frageSatz(t), 'Dein Feedback wird gerade gespeichert. Verwerfen schliesst nur das Formular.');
   await warten();
   antwort.gelingt();
   await warten();
