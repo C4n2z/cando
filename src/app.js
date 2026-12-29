@@ -1,11 +1,13 @@
 // Startet CanDo: lokal mit erfundenen Testdaten, im Artefakt mit dem Plan aus dem
 // Datenspeicher (Spec 004, Abschnitte 1 und 2). Im Artefakt nie Testdaten.
 // Kehrt man auf die Seite zurück, springt sie auf einen neuen Tag und lädt den Plan still neu.
+// Im Artefakt lädt sie dazu die Rückmeldungen (Spec 006, Abschnitt 4). Angezeigt werden sie ab 6-4.
 // Fenster, Dokument und Uhr werden übergeben, damit Tests sie nachbauen können.
 import { isoAusDatum } from './datum.js';
 import { kopfOhneLiveDaten } from './kopf.js';
 import { planSchluessel } from './plan.js';
 import { planLaderErstellen, planLesen } from './planspeicher.js';
+import { rueckmeldungenLesen } from './rueckmeldungspeicher.js';
 import { startseiteAufbauen, startseiteErstellen } from './startseite.js';
 import { testdatenErstellen } from './testdaten.js';
 import { umgebungErkennen } from './umgebung.js';
@@ -79,14 +81,32 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   });
   lader.laden(schluessel());
 
+  // Rückmeldungen: eigener Lader neben dem Plan, Schlüssel ist der heutige Tag (60 Tage zurück).
+  // Ein Fehler hier lässt das Training stehen. Nichts davon kommt in die Konsole.
+  // Der Stand wird ab 6-4 angezeigt: { zustand: 'laden' | 'fehler' } oder { zustand: 'da', daten }.
+  let rueckmeldungen = { zustand: 'laden' };
+  const rueckmeldungLader = planLaderErstellen({
+    lesen: (tag) => rueckmeldungenLesen(fenster.claude, tag),
+    melden: (stand) => {
+      if (stand.schluessel === heute) rueckmeldungen = stand;
+    },
+    zeitgeber: fenster,
+    zeit: () => jetzt().getTime(),
+  });
+  rueckmeldungLader.laden(heute);
+
   // Neuer Tag: Tag wechseln. In einer neuen Woche (oder nach einem Ladefehler) lädt laden() den Plan.
   // Sonst lädt auffrischen() still neu, wenn die letzte Antwort älter als 5 Minuten ist.
+  // Die Rückmeldungen laden mit: laden(), solange es für heute keine Antwort gibt (auch nach
+  // einem Fehler), sonst still auffrischen().
   beimZurueckkehren((neu) => {
+    let planNeuGeladen = false;
     if (neu !== heute) {
       heute = neu;
       sicherAnzeigen(() => seite.heuteSetzen(neu));
-      if (lader.laden(schluessel())) return;
+      planNeuGeladen = lader.laden(schluessel());
     }
-    lader.auffrischen(schluessel());
+    if (!rueckmeldungLader.laden(heute)) rueckmeldungLader.auffrischen(heute);
+    if (!planNeuGeladen) lader.auffrischen(schluessel());
   });
 }

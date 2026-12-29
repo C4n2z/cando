@@ -1,0 +1,234 @@
+// Tests für Lesen und Schreiben der Rückmeldungen (Spec 006, Abschnitt 4).
+// Datenspeicher und Uhr sind nachgebaut. Alle Werte sind erfunden.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  SPEICHERN_WARTEZEIT_MS, rueckmeldungSchreiben, rueckmeldungSpeichererErstellen, rueckmeldungenLesen,
+  schluesselZumSchreiben,
+} from '../src/rueckmeldungspeicher.js';
+
+/** Wartet, bis alle offenen Versprechen (Promises) erledigt sind. */
+const warten = () => new Promise((fertig) => { setImmediate(fertig); });
+
+const erfunden = (datum, id) => ({ schema: 1, datum, einheitId: id, titel: 'Erfundene Einheit', anstrengung: 7 });
+const dokSnap = (id, daten) => Object.freeze({ id, exists: true, data: () => daten, metadata: { fromCache: false } });
+
+/** Nachgebauter Datenspeicher. Schreibt jeden Zugriff mit Pfad auf. */
+function speicherErfinden({ docs = [], fromCache = false, abfrageFehler = null } = {}) {
+  const zugriffe = [];
+  const db = {
+    collection: (pfad) => {
+      const abfrage = {
+        where: (feld, op, wert) => { zugriffe.push(`where ${pfad} ${feld} ${op} ${wert}`); return abfrage; },
+        get: async () => {
+          zugriffe.push(`get ${pfad}`);
+          if (abfrageFehler) throw abfrageFehler;
+          return { docs, size: docs.length, empty: docs.length === 0, metadata: { fromCache } };
+        },
+      };
+      return abfrage;
+    },
+    doc: (pfad) => ({
+      set: async () => { zugriffe.push(`set ${pfad}`); },
+      update: async () => { zugriffe.push(`update ${pfad}`); },
+      delete: async () => { zugriffe.push(`delete ${pfad}`); },
+      get: async () => { zugriffe.push(`get ${pfad}`); return { exists: false }; },
+    }),
+  };
+  const aufrufe = [];
+  return { claude: { use: async (name) => { aufrufe.push(name); return db; } }, zugriffe, aufrufe };
+}
+
+test('Lesen: Abfrage in «rueckmeldung» ab 60 Tagen zurück, Schlüssel mit Sammlung', async () => {
+  const a = erfunden('2026-12-22', 'erfunden-kraft');
+  const b = erfunden('2026-11-10', 'erfunden-lauf');
+  const { claude, zugriffe, aufrufe } = speicherErfinden({
+    docs: [dokSnap('2026-12-22_erfunden-kraft', a), dokSnap('2026-11-10_erfunden-lauf', b)],
+  });
+  const ergebnis = await rueckmeldungenLesen(claude, '2026-12-29');
+  assert.deepEqual(aufrufe, ['db']);
+  assert.deepEqual(zugriffe, ['where rueckmeldung datum >= 2026-10-30', 'get rueckmeldung']);
+  assert.deepEqual(ergebnis, {
+    zustand: 'da',
+    daten: [
+      { schluessel: 'rueckmeldung/2026-12-22_erfunden-kraft', daten: a },
+      { schluessel: 'rueckmeldung/2026-11-10_erfunden-lauf', daten: b },
+    ],
+  });
+});
+
+test('Lesen: über den Jahreswechsel, leer und bestätigt heisst «keine Rückmeldungen»', async () => {
+  const { claude, zugriffe } = speicherErfinden();
+  assert.deepEqual(await rueckmeldungenLesen(claude, '2027-01-02'), { zustand: 'da', daten: [] });
+  assert.equal(zugriffe[0], 'where rueckmeldung datum >= 2026-11-03');
+});
+
+test('Lesen: leer nur aus dem Zwischenspeicher zählt als Fehler, mit Inhalt nicht', async () => {
+  await assert.rejects(rueckmeldungenLesen(speicherErfinden({ fromCache: true }).claude, '2026-12-29'));
+  const docs = [dokSnap('2026-12-22_erfunden-kraft', erfunden('2026-12-22', 'erfunden-kraft'))];
+  const ergebnis = await rueckmeldungenLesen(speicherErfinden({ docs, fromCache: true }).claude, '2026-12-29');
+  assert.equal(ergebnis.daten.length, 1);
+});
+
+test('Lesen: ohne claude, mit null, bei Fehler oder seltsamer Antwort wirft es', async () => {
+  await assert.rejects(rueckmeldungenLesen(undefined, '2026-12-29'));
+  await assert.rejects(rueckmeldungenLesen({ use: async () => null }, '2026-12-29'));
+  await assert.rejects(rueckmeldungenLesen(speicherErfinden({ abfrageFehler: new Error('weg') }).claude, '2026-12-29'));
+  const seltsam = { use: async () => ({ collection: () => ({ where: () => ({ get: async () => ({}) }) }) }) };
+  await assert.rejects(rueckmeldungenLesen(seltsam, '2026-12-29'));
+});
+
+test('Lesen: Dokumente ohne exists oder ohne id fallen weg', async () => {
+  const docs = [
+    { id: 'x', exists: false, data: () => undefined },
+    { exists: true, data: () => ({}) },
+    dokSnap('2026-12-22_erfunden-kraft', erfunden('2026-12-22', 'erfunden-kraft')),
+  ];
+  const ergebnis = await rueckmeldungenLesen(speicherErfinden({ docs }).claude, '2026-12-29');
+  assert.deepEqual(ergebnis.daten.map((e) => e.schluessel), ['rueckmeldung/2026-12-22_erfunden-kraft']);
+});
+
+test('Schreiben: nur set auf genau diesen Schlüssel', async () => {
+  const { claude, zugriffe } = speicherErfinden();
+  await rueckmeldungSchreiben(claude, 'rueckmeldung/2026-12-29_erfunden-kraft', erfunden('2026-12-29', 'erfunden-kraft'));
+  assert.deepEqual(zugriffe, ['set rueckmeldung/2026-12-29_erfunden-kraft']);
+});
+
+test('Schreiben: andere Schlüssel werden abgelehnt, bevor claude.use gerufen wird', async () => {
+  const falsch = [
+    'plan/2026-12-28', 'rueckmeldung/2026-12-29', 'rueckmeldung/2026-12-29_Kraft', 'rueckmeldung/x/y',
+    `rueckmeldung/2026-12-29_${'a'.repeat(41)}`, 'rueckmeldung/2026-02-30_erfunden', 'rueckmeldung/2026-12-29_a b',
+    ' rueckmeldung/2026-12-29_erfunden', 'rueckmeldung/2026-12-29_erfunden/plan/x', undefined, 42,
+  ];
+  for (const schluessel of falsch) {
+    const { claude, zugriffe, aufrufe } = speicherErfinden();
+    await assert.rejects(rueckmeldungSchreiben(claude, schluessel, {}), String(schluessel));
+    assert.deepEqual(aufrufe, [], String(schluessel));
+    assert.deepEqual(zugriffe, [], String(schluessel));
+  }
+  assert.equal(schluesselZumSchreiben(`rueckmeldung/2026-12-29_${'a'.repeat(40)}`), true);
+});
+
+test('Schreiben: ohne Datenspeicher wirft es', async () => {
+  await assert.rejects(rueckmeldungSchreiben(undefined, 'rueckmeldung/2026-12-29_erfunden', {}));
+  await assert.rejects(rueckmeldungSchreiben({ use: async () => null }, 'rueckmeldung/2026-12-29_erfunden', {}));
+});
+
+/** Speicherer mit nachgebauter Uhr. Jeder Schreibversuch wartet, bis der Test ihn erledigt. */
+function speichererErfinden() {
+  const meldungen = [];
+  const versuche = [];
+  let nummer = 0;
+  const uhren = new Map();
+  const speicherer = rueckmeldungSpeichererErstellen({
+    schreiben: (schluessel, dokument) => new Promise((gelingen, scheitern) => {
+      versuche.push({ schluessel, dokument, gelingen, scheitern });
+    }),
+    melden: (m) => meldungen.push(m),
+    zeitgeber: {
+      setTimeout: (f, ms) => { nummer += 1; uhren.set(nummer, { f, ms }); return nummer; },
+      clearTimeout: (id) => { uhren.delete(id); },
+    },
+  });
+  const zeitlimit = () => {
+    for (const [id, uhr] of [...uhren]) {
+      assert.equal(uhr.ms, SPEICHERN_WARTEZEIT_MS);
+      uhren.delete(id);
+      uhr.f();
+    }
+  };
+  return { speicherer, meldungen, versuche, uhren, zeitlimit, zustaende: () => meldungen.map((m) => m.zustand) };
+}
+
+const S = 'rueckmeldung/2026-12-29_erfunden-kraft';
+const dokument = (anstrengung, gespeichert = '2026-12-29T18:30:00.000Z') => ({ ...erfunden('2026-12-29', 'erfunden-kraft'), anstrengung, gespeichert });
+
+test('Speichern: «speichert», dann «gespeichert» mit dem Dokument, Uhr gestoppt', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  assert.deepEqual(t.meldungen, [{ zustand: 'speichert', schluessel: S }]);
+  await warten();
+  assert.equal(t.versuche.length, 1);
+  t.versuche[0].gelingen();
+  await warten();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'gespeichert', schluessel: S, dokument: dokument(7) });
+  assert.equal(t.uhren.size, 0);
+});
+
+test('Speichern: Fehler meldet «fehler» einmal, danach geht ein neuer Versuch', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.versuche[0].scheitern(new Error('weg'));
+  await warten();
+  assert.deepEqual(t.zustaende(), ['speichert', 'fehler']);
+  assert.equal(t.uhren.size, 0);
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  assert.equal(t.versuche.length, 2);
+});
+
+test('Speichern: 10 Sekunden ohne Antwort → «fehler»; späte Antwort → «gespeichert»', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.zeitlimit();
+  assert.deepEqual(t.zustaende(), ['speichert', 'fehler']);
+  t.versuche[0].gelingen();
+  await warten();
+  assert.deepEqual(t.zustaende(), ['speichert', 'fehler', 'gespeichert']);
+  assert.deepEqual(t.meldungen.at(-1).dokument, dokument(7));
+});
+
+test('Speichern: hängt es und scheitert dann, kommt «fehler» nur einmal', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.zeitlimit();
+  t.versuche[0].scheitern(new Error('weg'));
+  await warten();
+  assert.deepEqual(t.zustaende(), ['speichert', 'fehler']);
+});
+
+test('Speichern: doppeltes Tippen schreibt einmal, auch mit anderem Zeitpunkt', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  t.speicherer.speichern(S, dokument(7, '2026-12-29T18:30:01.000Z'));
+  await warten();
+  assert.equal(t.versuche.length, 1, 'immer nur ein Schreibvorgang gleichzeitig');
+  t.versuche[0].gelingen();
+  await warten();
+  await warten();
+  assert.equal(t.versuche.length, 1);
+  assert.equal(t.zustaende().at(-1), 'gespeichert');
+});
+
+test('Speichern: neuer Stand während eines hängenden Versuchs wird danach geschickt, nur der neueste', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.zeitlimit();
+  t.speicherer.speichern(S, dokument(8));
+  t.speicherer.speichern(S, dokument(9));
+  await warten();
+  assert.equal(t.versuche.length, 1, 'der zweite wartet auf den ersten');
+  t.versuche[0].gelingen();
+  await warten();
+  assert.equal(t.versuche.length, 2);
+  assert.equal(t.versuche[1].dokument.anstrengung, 9);
+  assert.deepEqual(t.meldungen.find((m) => m.zustand === 'gespeichert').dokument, dokument(7));
+  t.versuche[1].gelingen();
+  await warten();
+  assert.equal(t.meldungen.at(-1).dokument.anstrengung, 9);
+});
+
+test('Speichern: scheitert der erste, wird der gleiche vorgemerkte Stand trotzdem geschickt', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.speicherer.speichern(S, dokument(7));
+  t.versuche[0].scheitern(new Error('weg'));
+  await warten();
+  await warten();
+  assert.equal(t.versuche.length, 2);
+});
