@@ -21,14 +21,26 @@ const schnappschuss = (daten) => Object.freeze({ exists: daten !== null, metadat
 /**
  * App im Artefakt mit nachgebautem claude.
  * «antwort(schluessel)» liefert, was get() gibt; «speicher: null» lässt claude.use null liefern.
+ * «rueckmeldungen()» liefert, was die Abfrage der Rückmeldungen gibt (oder wirft). Ohne sie gibt es
+ * keine Abfrage, und das Laden der Rückmeldungen scheitert still. Abfragen stehen in «abgefragt».
  * Die Uhr läuft nur mit «vorspulen».
  */
-function artefakt(antwort, { start = new Date(2026, 11, 31, 9, 0), speicher } = {}) {
+function artefakt(antwort, { start = new Date(2026, 11, 31, 9, 0), speicher, rueckmeldungen } = {}) {
   let zeit = start.getTime();
   let nummer = 0;
   const uhren = new Map();
   const gelesen = [];
+  const abgefragt = [];
   const db = { doc: (schluessel) => ({ get: async () => { gelesen.push(schluessel); return antwort(schluessel); } }) };
+  if (rueckmeldungen) {
+    db.collection = (pfad) => {
+      const abfrage = {
+        where: (feld, op, wert) => { abgefragt.push(`${pfad} ${feld} ${op} ${wert}`); return abfrage; },
+        get: async () => rueckmeldungen(),
+      };
+      return abfrage;
+    };
+  }
   const fenster = {
     claude: { use: async () => (speicher === undefined ? db : speicher) },
     setTimeout: (f, ms) => { nummer += 1; uhren.set(nummer, { f, bis: zeit + ms }); return nummer; },
@@ -39,6 +51,7 @@ function artefakt(antwort, { start = new Date(2026, 11, 31, 9, 0), speicher } = 
   const t = {
     dokument,
     gelesen,
+    abgefragt,
     training: () => dokument.getElementById('training'),
     text: () => dokument.getElementById('training').textContent,
     hauptknopf: () => dokument.getElementById('training').finden((e) => e.classList.contains('hauptknopf'))[0],
@@ -402,4 +415,49 @@ test('Lokal: Testdaten mit Karten und Hinweis', () => {
   assert.equal(dokument.getElementById('hinweis').hidden, false);
   assert.match(dokument.getElementById('empfehlung-satz').textContent, /sobald Schlaf- und Erholungsdaten da sind/);
   assert.equal(dokument.getElementById('datum').textContent, 'Donnerstag, 31. Dezember');
+});
+
+test('Spec 006: Rückmeldungen laden beim Start und still beim Zurückkehren, die Seite bleibt gleich', async () => {
+  const leer = { docs: [], metadata: { fromCache: false } };
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: () => leer });
+  await warten();
+  assert.deepEqual(t.abgefragt, ['rueckmeldung datum >= 2026-11-01']);
+  const vorher = t.dokument.body.textContent;
+
+  t.vorspulen(AUFFRISCHEN_NACH_MS + MINUTE);
+  t.zurueckkehren();
+  await warten();
+  assert.equal(t.abgefragt.length, 2, 'zusammen mit dem Plan still neu geladen');
+  assert.equal(t.gelesen.length, 2);
+  assert.equal(t.dokument.body.textContent, vorher);
+});
+
+test('Spec 006: scheitert das erste Laden der Rückmeldungen, lädt das Zurückkehren sofort nochmals', async () => {
+  let versuch = 0;
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), {
+    rueckmeldungen: () => {
+      versuch += 1;
+      if (versuch === 1) throw new Error('erfundener Fehler');
+      return { docs: [], metadata: { fromCache: false } };
+    },
+  });
+  await warten();
+  const vorher = t.dokument.body.textContent;
+  t.zurueckkehren();
+  await warten();
+  assert.equal(t.abgefragt.length, 2, 'ohne Antwort wird beim Zurückkehren nochmals geladen');
+  assert.equal(t.gelesen.length, 1, 'der Plan wird deswegen nicht neu geladen');
+  t.zurueckkehren();
+  await warten();
+  assert.equal(t.abgefragt.length, 2, 'mit Antwort erst wieder nach 5 Minuten');
+  assert.equal(t.dokument.body.textContent, vorher);
+});
+
+test('Spec 006: am neuen Tag gelten die Rückmeldungen ab dem neuen Tag', async () => {
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: () => ({ docs: [], metadata: { fromCache: false } }) });
+  await warten();
+  t.zeitSetzen(new Date(2027, 0, 1, 7, 0));
+  t.zurueckkehren();
+  await warten();
+  assert.deepEqual(t.abgefragt, ['rueckmeldung datum >= 2026-11-01', 'rueckmeldung datum >= 2026-11-02']);
 });

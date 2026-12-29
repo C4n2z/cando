@@ -105,7 +105,7 @@ function skriptAusfuehren(fenster) {
   const skript = seite.match(/<script>([\s\S]*)<\/script>/)[1];
   const dokument = dokumentErstellen(kennungenAus(seite));
   const fehler = [];
-  const konsole = { error: (...teile) => fehler.push(teile.join(' ')), log() {}, warn() {} };
+  const konsole = Object.fromEntries(['error', 'warn', 'log', 'info', 'debug'].map((f) => [f, (...teile) => fehler.push(teile.join(' '))]));
   // Wie im Browser gibt es eine Uhr. Sie wird gestoppt, sobald eine Antwort da ist.
   vm.runInNewContext(skript, { document: dokument, console: konsole, setTimeout, clearTimeout, ...fenster });
   return { dokument, fehler };
@@ -132,14 +132,32 @@ test('Kriterium 5: mit claude wird das Artefakt erkannt', () => {
 /** Wartet, bis alle offenen Versprechen (Promises) erledigt sind. */
 const warten = () => new Promise((fertig) => { setImmediate(fertig); });
 
-/** Nachgebautes claude. Wer schreiben will, wird aufgeschrieben. «snap» ist, was get() liefert. */
-function claudeMitSpeicher(snap) {
+/**
+ * Nachgebautes claude. Jeder Lese- und Schreibzugriff wird mit Pfad aufgeschrieben, zum Beispiel
+ * «set plan/2026-12-28». Schreiben löst einen Fehler aus.
+ * «snap» ist, was get() auf einem Dokument liefert, «abfrage», was get() auf einer Sammlung liefert.
+ */
+function claudeMitSpeicher(snap, abfrage = { docs: [], metadata: { fromCache: false } }) {
   const schreiben = [];
-  const schreibFunktionen = Object.fromEntries(['set', 'update', 'delete', 'add', 'batch']
-    .map((f) => [f, () => { schreiben.push(f); throw new Error('nicht schreiben'); }]));
-  const db = { ...schreibFunktionen, doc: () => ({ ...schreibFunktionen, get: async () => snap }) };
-  return { claude: { use: async () => db }, schreiben };
+  const gelesen = [];
+  const schreibFunktionen = (pfad) => Object.fromEntries(['set', 'update', 'delete', 'add', 'batch']
+    .map((f) => [f, () => { schreiben.push(`${f} ${pfad}`); throw new Error('nicht schreiben'); }]));
+  const sammlung = (pfad) => {
+    const anfrage = {
+      where: () => anfrage, orderBy: () => anfrage, limit: () => anfrage,
+      get: async () => { gelesen.push(pfad); return abfrage; },
+    };
+    return { ...schreibFunktionen(pfad), ...anfrage, doc: (id) => dokument(`${pfad}/${id}`) };
+  };
+  const dokument = (pfad) => ({
+    ...schreibFunktionen(pfad), get: async () => { gelesen.push(pfad); return snap; }, collection: (p) => sammlung(`${pfad}/${p}`),
+  });
+  const db = { ...schreibFunktionen('db'), doc: dokument, collection: sammlung };
+  return { claude: { use: async () => db }, schreiben, gelesen };
 }
+
+/** Sammlung eines Pfads: «plan/2026-12-28» → «plan», «rueckmeldung» → «rueckmeldung». */
+const sammlungVon = (pfad) => pfad.split('/')[0];
 
 test('Spec 004, Kriterium 2: im Artefakt nie Testdaten, auch nicht mit Testfall', async () => {
   const erfunden = JSON.parse(JSON.stringify((await import('../src/testdaten.js')).testdatenErstellen('2026-12-31')));
@@ -174,6 +192,29 @@ test('Spec 004: im Artefakt erscheint der Plan aus dem Datenspeicher, lokal blei
   const lokal = skriptAusfuehren({});
   assert.equal(lokal.dokument.getElementById('karten-bereich').hidden, false);
   assert.equal(lokal.dokument.getElementById('hinweis').hidden, false);
+});
+
+test('Spec 006, Abschnitt 4: beim Start wird nur aus plan und rueckmeldung gelesen, geschrieben wird nichts', async () => {
+  const plan = Object.freeze({ schema: 1, einheiten: Object.freeze([]) });
+  const planSnap = Object.freeze({ exists: true, metadata: { fromCache: false }, data: () => plan });
+  const rueckmeldung = Object.freeze({ schema: 1, datum: '2026-12-22', einheitId: 'erfunden-kraft', anstrengung: 7, notiz: 'Erfundene Notiz' });
+  const voll = { docs: [Object.freeze({ id: '2026-12-22_erfunden-kraft', exists: true, data: () => rueckmeldung })], metadata: { fromCache: false } };
+  const faelle = {
+    'mit Rückmeldungen': voll,
+    'mit Rückmeldungen aus dem Zwischenspeicher': { ...voll, metadata: { fromCache: true } },
+    'leer und bestätigt': { docs: [], metadata: { fromCache: false } },
+    'leer nur aus dem Zwischenspeicher': { docs: [], metadata: { fromCache: true } },
+  };
+  for (const [fall, abfrage] of Object.entries(faelle)) {
+    const { claude, schreiben, gelesen } = claudeMitSpeicher(planSnap, abfrage);
+    const { dokument, fehler } = skriptAusfuehren({ claude });
+    await warten();
+    assert.deepEqual([...new Set(gelesen.map(sammlungVon))].sort(), ['plan', 'rueckmeldung'], fall);
+    assert.deepEqual(schreiben, [], fall);
+    assert.deepEqual(fehler, [], fall);
+    assert.match(dokument.getElementById('training').textContent, /Ruhetag/, fall);
+    assert.doesNotMatch(dokument.body.textContent, /Erfundene Notiz/, fall);
+  }
 });
 
 test('Kriterium 6: alle Farben aus docs/design.md stehen als Variablen an einer Stelle', () => {
