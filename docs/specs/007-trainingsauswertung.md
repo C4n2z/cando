@@ -175,8 +175,8 @@ karten/<kennung>:
   `src/auswertung.js`, `src/kurve.js`, `src/kartenbild.js`, `src/auswertungspeicher.js`.
 - Kurven und Karte als SVG, Zahlen darin nur aus geprüften Werten.
 - Die Dauer der Auswertung bekommt eine eigene Funktion, `zeitText` bleibt für Übungen.
-- Fünf kleine PRs: 7-1 Daten prüfen und rechnen, 7-2 Laden, 7-3 Anzeige mit Zahlen, Zonen
-  und Coach, 7-4 Kurven, 7-5 Karte. Bis 7-2 ändert sich an der Oberfläche nichts.
+- Fünf Teile in zwei PRs. Erster PR: 7-1 Daten prüfen und rechnen, 7-2 Laden, 7-3 Anzeige
+  mit Zahlen, Zonen und Coach. Zweiter PR: 7-4 Kurven, 7-5 Karte.
 
 ## Vorlage
 Alle Werte, der Ort und die Karte sind erfunden. Zum Ansehen als HTML-Datei speichern.
