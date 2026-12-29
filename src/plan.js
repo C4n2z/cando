@@ -6,6 +6,7 @@ import { istDatum, wocheBerechnen } from './datum.js';
 import {
   istObjekt, istZahl, schrittBestimmen, textVon,
 } from './schritt.js';
+import { uebungenSammeln } from './uebung.js';
 import { schrittAnzeigeBestimmen } from './zeile.js';
 
 export const PLAN_SCHEMA = 1;
@@ -72,6 +73,8 @@ function einheitPruefen(einheit, datum, mitAusweich) {
     schritte,
     anzeigen,
     gewichtUnbekannt: schritte.some((schritt) => schritt.gewichtUnbekannt),
+    // Für die Rückmeldung (Spec 006): Übungen mit Kennung und Gewicht, auch beim Ausweichtraining
+    uebungen: uebungenSammeln(einheit.schritte),
     // Körperbild (Spec 005, Abschnitt 3): immer aus den eigenen Daten, auch beim Ausweichtraining
     belastung: belastungPruefen(einheit.belastung),
     ausweich: mitAusweich && istObjekt(einheit.ausweich) ? einheitPruefen(einheit.ausweich, datum, false) : null,
