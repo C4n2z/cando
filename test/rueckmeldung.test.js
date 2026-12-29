@@ -192,6 +192,11 @@ test('rueckmeldungPruefen: neuere Version und unlesbare Dokumente', () => {
     assert.deepEqual(rueckmeldungPruefen(daten), { zustand: 'unlesbar' }, JSON.stringify(daten));
   }
   assert.equal(rueckmeldungPruefen({ datum: HEUTE, einheitId: 'erfunden' }).zustand, 'ok', 'ohne schema gilt Version 1');
+  assert.equal(rueckmeldungPruefen({ schema: 1, datum: HEUTE, einheitId: 'erfunden' }).zustand, 'ok');
+  // Unbekanntes schema wird nie als Version 1 gelesen, damit es nie überschrieben wird
+  for (const schema of ['2', '1', 0, 1.5, null, Number.NaN]) {
+    assert.deepEqual(rueckmeldungPruefen({ schema, datum: HEUTE, einheitId: 'erfunden' }), { zustand: 'zu-neu' }, String(schema));
+  }
 });
 
 test('rueckmeldungPruefen: Felder fallen einzeln weg, das Dokument bleibt unverändert', () => {

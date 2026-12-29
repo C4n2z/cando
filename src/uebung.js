@@ -1,7 +1,9 @@
 // Regeln für Kraftübungen im Plan (Spec 006, Aufbau der Daten).
 // Reine Funktionen, ohne Oberfläche. Ein Schritt kann eine «uebung» (feste
 // Kennung über die Wochen) und eine «steigerung» (kg pro Stufe) haben.
-// Ungültiges wird null, nie gerundet oder erfunden.
+// Ungültiges wird null. Gewicht und Steigerung werden nie gerundet oder
+// erfunden. Nur «anzahl» wird wie in der Anzeige auf eine ganze Zahl gerundet
+// (ganz aus schritt.js), damit Formular und Plan dasselbe sagen.
 import {
   OHNE_BESCHREIBUNG, bereichPruefen, ganz, istObjekt, istZahl, textVon,
 } from './schritt.js';

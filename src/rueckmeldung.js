@@ -78,7 +78,8 @@ function gespeicherteUebungPruefen(daten) {
 
 /**
  * Prüft eine gespeicherte Rückmeldung.
- * - { zustand: 'zu-neu' }: schema ist höher, als diese App kennt. Nie überschreiben.
+ * - { zustand: 'zu-neu' }: schema ist weder fehlend noch 1, zum Beispiel 2 oder "2".
+ *   Diese App kennt es nicht. Nie überschreiben.
  * - { zustand: 'unlesbar' }: kein Objekt, kein gültiges Datum oder keine gültige einheitId.
  * - { zustand: 'ok', rueckmeldung }
  * schmerzen: true oder false, alles andere null (unbekannt). Die Notiz bleibt ganz,
@@ -86,7 +87,7 @@ function gespeicherteUebungPruefen(daten) {
  */
 export function rueckmeldungPruefen(daten) {
   if (!istObjekt(daten)) return { zustand: 'unlesbar' };
-  if (istZahl(daten.schema) && daten.schema > RUECKMELDUNG_SCHEMA) return { zustand: 'zu-neu' };
+  if (daten.schema !== undefined && daten.schema !== RUECKMELDUNG_SCHEMA) return { zustand: 'zu-neu' };
   const einheitId = kennungPruefen(daten.einheitId);
   if (!istDatum(daten.datum) || einheitId === null) return { zustand: 'unlesbar' };
   const anstrengung = Number.isInteger(daten.anstrengung) && daten.anstrengung >= 1 && daten.anstrengung <= 10
