@@ -321,8 +321,9 @@ test('Spec 006, Kriterium 5: geschrieben wird genau ein set auf rueckmeldung/<da
   }
   await warten();
   knopfMitText('Abbrechen').click();
+  knopfMitText('Verwerfen').click(); // 6-5b: mit Eingaben fragt «Abbrechen» zuerst
   await warten();
-  assert.deepEqual(schreiben, [], 'Öffnen, Tippen, Neuladen und Abbrechen schreiben nichts');
+  assert.deepEqual(schreiben, [], 'Öffnen, Tippen, Neuladen, Abbrechen und Verwerfen schreiben nichts');
 
   mitKlasse('feedback-knopf')[0].click();
   mitKlasse('skala-wert')[6].click();

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { feedbackKnopfBestimmen } from '../src/formular.js';
 import {
-  ANSTRENGUNG_FEHLER, FORMULAR_TITEL, GEWICHTE_ERKLAERUNG, SCHMERZEN_SATZ, formularErstellen,
+  ANSTRENGUNG_FEHLER, FORMULAR_TITEL, FRUEHER_GESPEICHERT, GEWICHTE_ERKLAERUNG, SCHMERZEN_SATZ, SPEICHERN_FEHLER,
+  formularErstellen,
 } from '../src/formularansicht.js';
 import { NBSP as NB } from '../src/format.js';
 import { planPruefen } from '../src/plan.js';
@@ -49,12 +50,15 @@ const gespeichert = (weiteres = {}) => ({
 });
 
 /** Formular bauen. «daten»: gespeicherte Rückmeldungen. Gibt Karte, Aufrufe und Suchhilfen zurück. */
-function bauen({ einheit = einheitErstellen(), daten = [], gewaehlt = false, liste = [] } = {}) {
+function bauen({ einheit = einheitErstellen(), daten = [], gewaehlt = false, liste = [], fenster = null } = {}) {
   const dok = dokumentErstellen([]);
   const knopf = feedbackKnopfBestimmen({ einheit, tagIso: HEUTE, heuteIso: HEUTE, stand: { zustand: 'da', daten } });
   const gespeichertListe = [];
   let abgebrochen = 0;
+  let verworfen = 0;
   const formular = formularErstellen(dok, {
+    fenster,
+    verwerfen: () => { verworfen += 1; },
     einheit,
     knopf,
     gewaehlt,
@@ -67,7 +71,7 @@ function bauen({ einheit = einheitErstellen(), daten = [], gewaehlt = false, lis
   const finden = (klasse) => karte.finden((e) => e.classList.contains(klasse));
   const knopfMit = (text) => karte.finden((e) => e.tagName === 'BUTTON' && e.textContent === text)[0];
   return {
-    dok, karte, formular, finden, knopfMit, gespeichertListe, abgebrochen: () => abgebrochen,
+    dok, karte, formular, finden, knopfMit, gespeichertListe, abgebrochen: () => abgebrochen, verworfen: () => verworfen,
     werte: () => finden('skala-wert'),
     schalter: () => finden('schalter')[0],
     notiz: () => finden('notiz')[0],
@@ -576,4 +580,149 @@ test('Gewichts-Regel: Fokus in der Reihenfolge des Formulars, Anstrengung zuerst
   f.speichern();
   assert.equal(f.dok.activeElement, t.ergebnisse[0], 'dann der erste Ergebnisknopf der zweiten Übung');
   assert.deepEqual(f.gespeichertListe, []);
+});
+
+// Spec 006, Teil 6-5b1: Nachfrage «Eingaben verwerfen?». Alle Eingaben sind erfunden.
+const SATZ_NORMAL = 'Deine Eingaben sind nicht gespeichert.';
+const SATZ_SPEICHERT = 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.';
+const SATZ_LETZTE = 'Deine letzten Änderungen sind nicht gespeichert.';
+const nachfrageVon = (f) => f.finden('nachfrage')[0];
+const satzVon = (f) => f.finden('nachfrage-satz')[0].textContent;
+
+test('Nachfrage: nötig erst nach einer Änderung; zurück auf den Startwert ist keine Änderung', () => {
+  const f = bauen();
+  assert.equal(f.formular.nachfrageNoetig(), false, 'nur geöffnet');
+  f.werte()[6].click();
+  assert.equal(f.formular.nachfrageNoetig(), true, 'Anstrengung gewählt');
+  f.werte()[5].click();
+  assert.equal(f.formular.nachfrageNoetig(), true, 'andere Anstrengung');
+  const g = bauen();
+  tippen(g.notiz(), 'Erfundene Notiz');
+  assert.equal(g.formular.nachfrageNoetig(), true);
+  tippen(g.notiz(), '');
+  assert.equal(g.formular.nachfrageNoetig(), false, 'Notiz wieder leer');
+});
+
+test('Nachfrage: «Feedback ändern» ohne Änderung fragt nicht, mit geändertem Gewicht schon', () => {
+  const f = bauen({ daten: [{ schluessel: SCHLUESSEL, daten: gespeichert() }] });
+  assert.equal(f.formular.nachfrageNoetig(), false);
+  f.knopfMit('+').click();
+  assert.equal(f.formular.nachfrageNoetig(), true);
+});
+
+test('Nachfrage: ersetzt «Feedback speichern» und «Abbrechen», Gruppe mit Namen und Satz, Fokus und Scrollen', () => {
+  const f = bauen();
+  f.werte()[6].click();
+  const gruppe = nachfrageVon(f);
+  assert.equal(gruppe.hidden, true, 'versteckt, bis gefragt wird');
+  f.formular.fragen({ block: 'nearest' });
+  assert.equal(gruppe.hidden, false);
+  assert.equal(f.formular.frageOffen(), true);
+  assert.equal(f.knopfMit('Feedback speichern').hidden, true);
+  assert.equal(f.knopfMit('Abbrechen').hidden, true);
+  assert.equal(gruppe.getAttribute('role'), 'group');
+  assert.equal(gruppe.getAttribute('tabindex'), '-1');
+  const frage = f.finden('nachfrage-frage')[0];
+  assert.equal(frage.textContent, 'Eingaben verwerfen?');
+  assert.equal(gruppe.getAttribute('aria-labelledby'), frage.id);
+  assert.equal(gruppe.getAttribute('aria-describedby'), f.finden('nachfrage-satz')[0].id);
+  assert.equal(f.finden('nachfrage-satz')[0].getAttribute('aria-live'), 'polite');
+  assert.equal(satzVon(f), SATZ_NORMAL);
+  assert.deepEqual(gruppe.children.map((k) => k.textContent), ['Eingaben verwerfen?', SATZ_NORMAL, 'Weiter ausfüllen', 'Verwerfen']);
+  assert.equal(gruppe.children[2].className, 'hauptknopf');
+  assert.equal(gruppe.children[3].className, 'formular-abbrechen');
+  assert.equal(f.dok.activeElement, gruppe);
+  assert.deepEqual(gruppe.fokusOptionen, { preventScroll: true });
+  assert.deepEqual(gruppe.gescrollt, [{ block: 'nearest', behavior: 'auto' }], 'ohne Fenster ohne Animation');
+});
+
+test('Nachfrage: gleitend scrollen nur ohne reduzierte Bewegung', () => {
+  for (const [reduziert, art] of [[false, 'smooth'], [true, 'auto']]) {
+    const f = bauen({ fenster: { matchMedia: (abfrage) => ({ matches: abfrage === '(prefers-reduced-motion: reduce)' && reduziert }) } });
+    f.werte()[6].click();
+    f.formular.fragen();
+    assert.deepEqual(nachfrageVon(f).gescrollt, [{ block: 'center', behavior: art }], String(reduziert));
+  }
+});
+
+test('Nachfrage: «Weiter ausfüllen» → Frage weg, Knöpfe zurück, Fokus auf «Feedback speichern» ohne Scrollen', () => {
+  const f = bauen();
+  f.werte()[6].click();
+  f.formular.fragen();
+  f.knopfMit('Weiter ausfüllen').click();
+  assert.equal(nachfrageVon(f).hidden, true);
+  assert.equal(f.formular.frageOffen(), false);
+  const sichern = f.knopfMit('Feedback speichern');
+  assert.equal(sichern.hidden, false);
+  assert.equal(f.knopfMit('Abbrechen').hidden, false);
+  assert.equal(f.dok.activeElement, sichern);
+  assert.deepEqual(sichern.fokusOptionen, { preventScroll: true });
+  assert.equal(f.verworfen(), 0);
+  assert.equal(f.werte()[6].getAttribute('aria-pressed'), 'true', 'Eingaben bleiben');
+});
+
+test('Nachfrage: «Verwerfen» ruft verwerfen, sonst nichts', () => {
+  const f = bauen();
+  f.werte()[6].click();
+  f.formular.fragen();
+  f.knopfMit('Verwerfen').click();
+  assert.equal(f.verworfen(), 1);
+  assert.equal(f.abgebrochen(), 0);
+  assert.deepEqual(f.gespeichertListe, []);
+});
+
+test('Nachfrage: während des Speicherns immer nötig, Satz je nachdem, ob seit dem Senden geändert', () => {
+  const f = bauen();
+  f.werte()[6].click();
+  f.speichern();
+  f.formular.zustandSetzen('speichert');
+  assert.equal(f.formular.nachfrageNoetig(), true);
+  f.formular.fragen();
+  assert.equal(satzVon(f), SATZ_SPEICHERT);
+  assert.equal(f.finden('speicher-status')[0].hidden, true, 'Statuszeile versteckt, solange die Frage steht');
+  f.knopfMit('Weiter ausfüllen').click();
+  tippen(f.notiz(), 'Erfundene Notiz, danach');
+  f.formular.fragen();
+  assert.equal(satzVon(f), SATZ_LETZTE);
+});
+
+test('Nachfrage: Antwort während der Frage ändert nur den Satz; Warnung bzw. «frueher» erst nach «Weiter ausfüllen»', () => {
+  const f = bauen();
+  f.werte()[6].click();
+  f.speichern();
+  const gesendet = f.gespeichertListe[0].dokument;
+  f.formular.zustandSetzen('speichert');
+  f.formular.fragen();
+  f.formular.zustandSetzen('fehler');
+  const warnung = f.finden('speicher-warnung')[0];
+  assert.equal(warnung.hidden, true, 'Warnung versteckt, solange die Frage steht');
+  assert.equal(satzVon(f), SATZ_NORMAL);
+  assert.equal(f.dok.activeElement, nachfrageVon(f), 'der Fokus springt nicht');
+  f.knopfMit('Weiter ausfüllen').click();
+  assert.equal(warnung.hidden, false);
+  assert.equal(warnung.textContent, SPEICHERN_FEHLER);
+  assert.ok(f.knopfMit('Nochmals speichern'));
+
+  // Älterer Stand gespeichert, seither geändert: «letzte», danach «Der frühere Stand ist gespeichert.»
+  tippen(f.notiz(), 'Erfundene Notiz, geändert');
+  f.formular.fragen();
+  f.formular.zustandSetzen('frueher', gesendet);
+  assert.equal(satzVon(f), SATZ_LETZTE);
+  assert.equal(f.finden('speicher-status')[0].hidden, true);
+  f.knopfMit('Weiter ausfüllen').click();
+  const status = f.finden('speicher-status')[0];
+  assert.equal(status.hidden, false);
+  assert.equal(status.textContent, FRUEHER_GESPEICHERT);
+});
+
+test('Nachfrage: nach «frueher» nötig, solange die Eingaben vom gespeicherten Stand abweichen', () => {
+  const f = bauen();
+  f.werte()[6].click();
+  f.speichern();
+  const gesendet = f.gespeichertListe[0].dokument;
+  tippen(f.notiz(), 'Erfundene Notiz');
+  f.formular.zustandSetzen('frueher', gesendet);
+  assert.equal(f.formular.nachfrageNoetig(), true);
+  tippen(f.notiz(), '');
+  assert.equal(f.formular.nachfrageNoetig(), false, 'wieder genau der gespeicherte Stand');
 });

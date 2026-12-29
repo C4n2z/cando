@@ -24,10 +24,15 @@ const FAELLE = [
 /** Zeitgeber fürs Speichern: der des Fensters, sonst der von JavaScript (lokale Tests). */
 const zeitgeberVon = (fenster) => (typeof fenster?.setTimeout === 'function' ? fenster : globalThis);
 
-/** Was das Formular «Feedback» von der App braucht: Uhr und speichern mit der Kennung des Formulars. */
-const feedbackVon = (speicherer, jetzt) => ({
+/**
+ * Was das Formular «Feedback» von der App braucht: Uhr, Fenster (für reduzierte Bewegung beim
+ * Scrollen), speichern mit der Kennung des Formulars und verwerfen nach «Eingaben verwerfen?».
+ */
+const feedbackVon = (speicherer, { jetzt, fenster }) => ({
   jetzt,
+  fenster,
   speichern: (schluessel, dokumentNeu, von) => speicherer.speichern(schluessel, dokumentNeu, von),
+  verwerfen: (schluessel) => speicherer.verwerfen(schluessel),
 });
 
 /**
@@ -75,7 +80,7 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
       melden: (meldung) => speicherSicherMelden(seite, meldung),
       zeitgeber: zeitgeberVon(fenster),
     });
-    const feedback = feedbackVon(speicherer, jetzt);
+    const feedback = feedbackVon(speicherer, { jetzt, fenster });
     const aufbauen = () => {
       const daten = testdatenErstellen(heute, fall);
       rueckmeldungen ??= daten.rueckmeldungen;
@@ -103,7 +108,7 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   });
   seite = startseiteErstellen(dokument, heute, kopfOhneLiveDaten(), {
     nochmals: () => lader.laden(schluessel()),
-    feedback: feedbackVon(speicherer, jetzt),
+    feedback: feedbackVon(speicherer, { jetzt, fenster }),
   });
 
   // Ein Fehler beim Anzeigen darf die Seite nicht leer lassen: Dann gilt der Plan als fehlerhaft.

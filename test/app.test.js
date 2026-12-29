@@ -662,9 +662,11 @@ test('Spec 006, 6-4c: Fehler → Warnung über dem Hauptknopf, «Nochmals speich
   const knopf = formularHauptknopf(t);
   assert.equal(knopf.textContent, 'Nochmals speichern');
   assert.match(knopf.getAttribute('aria-describedby'), new RegExp(warnung.id));
-  // Die Warnung steht direkt vor der Statuszeile und dem Hauptknopf
+  // Die Warnung steht direkt vor der Statuszeile und dem Hauptknopf, danach die (versteckte) Nachfrage
   const kinder = imTraining(t, 'formular')[0].children;
-  assert.deepEqual(kinder.slice(-4).map((k) => k.className.split(' ').at(-1)), ['speicher-warnung', 'speicher-status', 'hauptknopf', 'formular-abbrechen']);
+  assert.deepEqual(kinder.slice(-5).map((k) => k.className.split(' ').at(-1)),
+    ['speicher-warnung', 'speicher-status', 'hauptknopf', 'formular-abbrechen', 'nachfrage']);
+  assert.equal(kinder.at(-1).hidden, true);
   assert.equal(notiz.value, 'Erfundene Notiz');
   assert.equal(imTraining(t, 'skala-wert')[6].getAttribute('aria-pressed'), 'true');
 
@@ -854,6 +856,9 @@ test('Spec 006, 6-5a: Formular offen, Zurückkehren in neuer Woche, Lader antwor
   assert.match(t.text(), /Erfunden alte Woche/);
 
   knopfMitText(t, 'Abbrechen').click();
+  assert.match(t.text(), /Eingaben verwerfen?/, '6-5b: mit Eingaben zuerst die Frage');
+  assert.match(t.text(), /Erfunden alte Woche/, 'der neue Plan kommt erst nach «Verwerfen»');
+  knopfMitText(t, 'Verwerfen').click();
   assert.equal(imTraining(t, 'formular').length, 0);
   assert.match(t.text(), /Erfunden neue Woche/);
   assert.doesNotMatch(t.text(), /Plan wird geladen/);
@@ -868,6 +873,7 @@ test('6-5b1a: «Abbrechen» während des Speicherns, neu geöffnet: ein später 
   ausfuellen(t);
   formularHauptknopf(t).click();
   knopfMitText(t, 'Abbrechen').click();
+  knopfMitText(t, 'Verwerfen').click(); // seit 6-5b1b fragt «Abbrechen» während des Speicherns
   t.feedbackKnopf().click();
   imTraining(t, 'skala-wert')[2].click();
   await warten();
@@ -885,6 +891,7 @@ test('6-5b1a: späte Antwort des alten Versuchs kommt in den Stand, das neue For
   ausfuellen(t);
   formularHauptknopf(t).click();
   knopfMitText(t, 'Abbrechen').click();
+  knopfMitText(t, 'Verwerfen').click();
   t.feedbackKnopf().click();
   imTraining(t, 'skala-wert')[2].click();
   await warten();
@@ -894,6 +901,7 @@ test('6-5b1a: späte Antwort des alten Versuchs kommt in den Stand, das neue For
   assert.equal(statusText(t), '');
   assert.equal(imTraining(t, 'skala-wert')[2].getAttribute('aria-pressed'), 'true');
   knopfMitText(t, 'Abbrechen').click();
+  knopfMitText(t, 'Verwerfen').click();
   assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern', 'der alte Stand ist gespeichert');
 });
 
@@ -908,4 +916,178 @@ test('6-5b1a: Meldungen des eigenen Formulars gelten weiter, auch mit Kennung', 
   antwort.scheitert();
   await warten();
   assert.equal(warnungText(t), 'Nicht gespeichert. Prüfe die Verbindung.');
+});
+
+// Spec 006, Teil 6-5b1: «Eingaben verwerfen?» über «Abbrechen». Alle Eingaben sind erfunden.
+const frageSatz = (t) => {
+  const gruppe = imTraining(t, 'nachfrage')[0];
+  return gruppe && !gruppe.hidden ? imTraining(t, 'nachfrage-satz')[0].textContent : null;
+};
+const planMitFeedback = (antwort) => artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), {
+  rueckmeldungen: LEER, schreiben: antwort?.schreiben,
+});
+
+test('6-5b1: «Abbrechen» ohne Änderung schliesst sofort, ohne Frage; Fokus auf «Feedback geben»', async () => {
+  const t = planMitFeedback();
+  await warten();
+  t.feedbackKnopf().click();
+  knopfMitText(t, 'Abbrechen').click();
+  assert.equal(imTraining(t, 'formular').length, 0);
+  assert.equal(t.dokument.activeElement, t.feedbackKnopf());
+});
+
+test('6-5b1: «Abbrechen» mit Eingaben fragt; «Weiter ausfüllen» lässt alles stehen; «Verwerfen» schliesst ohne Schreiben', async () => {
+  const t = planMitFeedback();
+  await warten();
+  const notiz = ausfuellen(t);
+  knopfMitText(t, 'Abbrechen').click();
+  const gruppe = imTraining(t, 'nachfrage')[0];
+  assert.equal(frageSatz(t), 'Deine Eingaben sind nicht gespeichert.');
+  assert.equal(t.dokument.activeElement, gruppe);
+  assert.equal(gruppe.gescrollt.at(-1).block, 'nearest', 'beim Abbrechen springt die Seite nicht');
+
+  knopfMitText(t, 'Weiter ausfüllen').click();
+  assert.equal(frageSatz(t), null);
+  assert.equal(t.dokument.activeElement, formularHauptknopf(t));
+  assert.equal(notiz.value, 'Erfundene Notiz');
+
+  knopfMitText(t, 'Abbrechen').click();
+  knopfMitText(t, 'Verwerfen').click();
+  assert.equal(imTraining(t, 'formular').length, 0);
+  assert.equal(t.feedbackKnopf().textContent, 'Feedback geben');
+  assert.equal(t.dokument.activeElement, t.feedbackKnopf());
+  await warten();
+  assert.deepEqual(t.geschrieben, []);
+  // Neu geöffnet: wieder die Startwerte
+  t.feedbackKnopf().click();
+  assert.equal(imTraining(t, 'notiz')[0].value, '');
+});
+
+test('6-5b1: Speichern läuft → Frage mit «wird gerade gespeichert»; gelingt es mit denselben Eingaben, geht das Formular zu', async () => {
+  const antwort = gesteuert();
+  const t = planMitFeedback(antwort);
+  await warten();
+  ausfuellen(t);
+  formularHauptknopf(t).click();
+  knopfMitText(t, 'Abbrechen').click();
+  assert.equal(frageSatz(t), 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.');
+  await warten();
+  antwort.gelingt();
+  await warten();
+  assert.equal(imTraining(t, 'formular').length, 0, 'gespeichert und unverändert: zu, der Wunsch kommt');
+  assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern');
+  assert.equal(t.dokument.activeElement, t.feedbackKnopf());
+});
+
+test('6-5b1: seit dem Senden geändert → «letzte Änderungen»; die Antwort lässt die Frage stehen, danach «frueher»', async () => {
+  const antwort = gesteuert();
+  const t = planMitFeedback(antwort);
+  await warten();
+  const notiz = ausfuellen(t);
+  formularHauptknopf(t).click();
+  notiz.value = 'Erfundene Notiz, danach geändert';
+  notiz.ausloesen('input');
+  knopfMitText(t, 'Abbrechen').click();
+  const gruppe = imTraining(t, 'nachfrage')[0];
+  assert.equal(frageSatz(t), 'Deine letzten Änderungen sind nicht gespeichert.');
+  await warten();
+  antwort.gelingt();
+  await warten();
+  assert.equal(frageSatz(t), 'Deine letzten Änderungen sind nicht gespeichert.', 'die Frage bleibt');
+  assert.equal(t.dokument.activeElement, gruppe, 'der Fokus springt nicht');
+  assert.equal(statusText(t), 'Der frühere Stand ist gespeichert.', 'der Text steht schon bereit');
+  assert.equal(imTraining(t, 'speicher-status')[0].hidden, true, 'aber erst nach der Frage sichtbar');
+  knopfMitText(t, 'Weiter ausfüllen').click();
+  assert.equal(imTraining(t, 'speicher-status')[0].hidden, false);
+  assert.equal(notiz.value, 'Erfundene Notiz, danach geändert');
+});
+
+test('6-5b1: Fehler während der Frage → Frage bleibt, danach Warnung und «Nochmals speichern»', async () => {
+  const antwort = gesteuert();
+  const t = planMitFeedback(antwort);
+  await warten();
+  ausfuellen(t);
+  formularHauptknopf(t).click();
+  knopfMitText(t, 'Abbrechen').click();
+  await warten();
+  antwort.scheitert();
+  await warten();
+  assert.equal(frageSatz(t), 'Deine Eingaben sind nicht gespeichert.');
+  assert.equal(warnungText(t), null, 'die Warnung wartet, bis die Frage weg ist');
+  knopfMitText(t, 'Weiter ausfüllen').click();
+  assert.equal(warnungText(t), 'Nicht gespeichert. Prüfe die Verbindung.');
+  assert.equal(formularHauptknopf(t).textContent, 'Nochmals speichern');
+});
+
+test('6-5b1: wartender Neubau kommt erst nach dem Speichern, nicht mit der Frage', async () => {
+  const antwort = gesteuert();
+  const wochenplaene = {
+    'plan/2026-12-28': { schema: 1, einheiten: [{ id: 'erfunden-locker', datum: '2026-12-31', titel: 'Erfunden alte Woche', schritte: [{ text: 'Erfunden', dauerMin: 30 }] }] },
+    'plan/2027-01-04': { schema: 1, einheiten: [{ id: 'erfunden-neu', datum: '2027-01-04', titel: 'Erfunden neue Woche', schritte: [{ text: 'Erfunden', dauerMin: 30 }] }] },
+  };
+  const t = artefakt((schluessel) => schnappschuss(wochenplaene[schluessel] ?? null), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
+  await warten();
+  ausfuellen(t);
+  formularHauptknopf(t).click();
+  t.zeitSetzen(new Date(2027, 0, 4, 7, 0));
+  t.zurueckkehren();
+  await warten();
+  knopfMitText(t, 'Abbrechen').click();
+  assert.ok(frageSatz(t));
+  assert.match(t.text(), /Erfunden alte Woche/, 'mit der Frage noch die alte Woche');
+  await warten();
+  antwort.gelingt();
+  await warten();
+  assert.equal(imTraining(t, 'formular').length, 0);
+  assert.match(t.text(), /Erfunden neue Woche/, 'nach dem Speichern die neue Woche');
+});
+
+test('6-5b1: «Verwerfen» während des Speicherns; späte Antwort und später Fehler ändern ein neu geöffnetes Formular nicht', async () => {
+  const antwort = gesteuert();
+  const t = planMitFeedback(antwort);
+  await warten();
+  const notiz = ausfuellen(t);
+  formularHauptknopf(t).click(); // Stand A läuft
+  notiz.value = 'Erfundene Notiz B';
+  notiz.ausloesen('input');
+  formularHauptknopf(t).click(); // Stand B wartet
+  knopfMitText(t, 'Abbrechen').click();
+  knopfMitText(t, 'Verwerfen').click();
+  assert.equal(imTraining(t, 'formular').length, 0);
+
+  // Neu öffnen und etwas anderes eintragen
+  t.feedbackKnopf().click();
+  imTraining(t, 'skala-wert')[2].click();
+  await warten();
+  antwort.scheitert(); // Stand A scheitert
+  await warten();
+  assert.equal(warnungText(t), null, 'der Fehler des alten Versuchs gehört nicht zum neuen Formular');
+  assert.equal(formularHauptknopf(t).textContent, 'Feedback speichern');
+  await warten();
+  assert.equal(t.geschrieben.length, 1, 'der wartende Stand B ist verworfen und geht nie hinaus');
+});
+
+
+test('6-5b1: wartender Neubau kommt erst nach «Verwerfen», nicht mit der Frage', async () => {
+  const wochenplaene = {
+    'plan/2026-12-28': { schema: 1, einheiten: [{ id: 'erfunden-locker', datum: '2026-12-31', titel: 'Erfunden alte Woche', schritte: [{ text: 'Erfunden', dauerMin: 30 }] }] },
+    'plan/2027-01-04': { schema: 1, einheiten: [{ id: 'erfunden-neu', datum: '2027-01-04', titel: 'Erfunden neue Woche', schritte: [{ text: 'Erfunden', dauerMin: 30 }] }] },
+  };
+  const t = artefakt((schluessel) => schnappschuss(wochenplaene[schluessel] ?? null), { rueckmeldungen: LEER });
+  await warten();
+  ausfuellen(t);
+  t.zeitSetzen(new Date(2027, 0, 4, 7, 0));
+  t.zurueckkehren();
+  await warten();
+  knopfMitText(t, 'Abbrechen').click();
+  assert.equal(frageSatz(t), 'Deine Eingaben sind nicht gespeichert.');
+  assert.match(t.text(), /Erfunden alte Woche/, 'mit der Frage noch die alte Woche');
+  knopfMitText(t, 'Weiter ausfüllen').click();
+  assert.match(t.text(), /Erfunden alte Woche/, 'nach «Weiter ausfüllen» auch');
+  knopfMitText(t, 'Abbrechen').click();
+  knopfMitText(t, 'Verwerfen').click();
+  await warten();
+  assert.equal(imTraining(t, 'formular').length, 0);
+  assert.match(t.text(), /Erfunden neue Woche/, 'nach «Verwerfen» die neue Woche');
+  assert.deepEqual(t.geschrieben, []);
 });

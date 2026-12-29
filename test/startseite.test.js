@@ -964,6 +964,20 @@ function formularAusfuellen(dok) {
   return notiz;
 }
 
+/**
+ * «Abbrechen» mit Eingaben (6-5b): Zuerst steht «Eingaben verwerfen?», das Formular und die
+ * alte Ansicht bleiben, ein wartender Neubau wartet weiter. Dann «Verwerfen».
+ */
+function abbrechenUndVerwerfen(dok) {
+  const vorher = titelIm(dok);
+  knopfMitText(dok, 'Abbrechen').click();
+  const frage = imTraining(dok, 'nachfrage')[0];
+  assert.equal(frage?.hidden, false, 'die Frage steht');
+  assert.equal(formulare(dok).length, 1, 'das Formular bleibt offen');
+  assert.deepEqual(titelIm(dok), vorher, 'der wartende Neubau kommt noch nicht');
+  knopfMitText(dok, 'Verwerfen').click();
+}
+
 test('Spec 006, 6-5a: stilles Neuladen lässt Formular, Eingaben, Fokus und alten Plan stehen; nach «Abbrechen» der neueste', () => {
   const { dok, seite } = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]));
   hauptknopf(dok).click(); // Schritte offen
@@ -979,7 +993,7 @@ test('Spec 006, 6-5a: stilles Neuladen lässt Formular, Eingaben, Fokus und alte
   assert.equal(notiz.value, 'Erfundene Notiz');
   assert.equal(dok.activeElement, notiz, 'Fokus bleibt in der Notiz');
 
-  knopfMitText(dok, 'Abbrechen').click();
+  abbrechenUndVerwerfen(dok); // 6-5b: mit Eingaben fragt «Abbrechen» zuerst
   assert.deepEqual(titelIm(dok), ['Erfunden Neu B'], 'nur der neueste Stand zählt');
   assert.equal(schritteBereich(dok).hidden, false, 'nach stillem Neuladen bleiben die Schritte offen');
   assert.equal(dok.activeElement, feedbackKnoepfe(dok)[0], 'Fokus auf «Feedback geben»');
@@ -990,19 +1004,19 @@ test('Spec 006, 6-5a: zwei Wartezeiten; ein normaler Stand schliesst die Schritt
   hauptknopf(dok).click();
   formularAusfuellen(dok);
   seite.planSetzen({ zustand: 'da', daten: erfundenerPlan(erfundeneEinheit(HEUTE, 'Erfunden Neu A')) });
-  knopfMitText(dok, 'Abbrechen').click();
+  abbrechenUndVerwerfen(dok); // 6-5b: mit Eingaben fragt «Abbrechen» zuerst
   assert.deepEqual(titelIm(dok), ['Erfunden Neu A']);
   assert.equal(schritteBereich(dok).hidden, true, 'nach einem normalen Stand gehen die Schritte zu');
 
   hauptknopf(dok).click();
   formularAusfuellen(dok);
   seite.planSetzen(neuerStand(erfundeneEinheit(HEUTE, 'Erfunden Neu B')));
-  knopfMitText(dok, 'Abbrechen').click();
+  abbrechenUndVerwerfen(dok); // 6-5b: mit Eingaben fragt «Abbrechen» zuerst
   assert.deepEqual(titelIm(dok), ['Erfunden Neu B']);
   assert.equal(schritteBereich(dok).hidden, false, 'die zweite Wartezeit beginnt wieder mit «offen»');
   // Danach wartet nichts mehr: Öffnen und Abbrechen baut denselben Stand
   formularAusfuellen(dok);
-  knopfMitText(dok, 'Abbrechen').click();
+  abbrechenUndVerwerfen(dok); // 6-5b: mit Eingaben fragt «Abbrechen» zuerst
   assert.deepEqual(titelIm(dok), ['Erfunden Neu B']);
 });
 
@@ -1035,7 +1049,7 @@ test('Spec 006, 6-5a: neue Woche bei offenem Formular; die Antwort des Laders ge
   seite.heuteSetzen('2027-01-05'); // gleiche Woche wie der gemerkte Tag: der geladene Plan bleibt
   assert.deepEqual(titelIm(dok), ['Erfunden Alt'], 'bis zum Schliessen die alte Ansicht');
 
-  knopfMitText(dok, 'Abbrechen').click();
+  abbrechenUndVerwerfen(dok); // 6-5b: mit Eingaben fragt «Abbrechen» zuerst
   assert.deepEqual(titelIm(dok), ['Erfunden Dienstag'], 'der neue Plan, nicht «Plan wird geladen»');
   assert.equal(dok.getElementById('woche').children[0].getAttribute('data-datum'), '2027-01-04');
   assert.equal(gewaehlterTagIn(dok), '2027-01-05', 'in der neuen Woche gilt der neue Tag');
@@ -1049,7 +1063,7 @@ test('Spec 006, 6-5a: ein gemerkter Ladefehler zeigt nach dem Schliessen «Plan 
   seite.heuteSetzen('2027-01-04');
   seite.planSetzen({ zustand: 'fehler' });
   assert.deepEqual(titelIm(dok), ['Erfunden Alt']);
-  knopfMitText(dok, 'Abbrechen').click();
+  abbrechenUndVerwerfen(dok); // 6-5b: mit Eingaben fragt «Abbrechen» zuerst
   assert.deepEqual(titelIm(dok), [FEHLER_TITEL]);
   assert.ok(dok.getElementById('training').finden((e) => e.getAttribute('data-fokus') === 'nochmals')[0], '«Nochmals versuchen»');
 });
@@ -1191,7 +1205,7 @@ test('Spec 006, 6-5a: späte Meldung «gespeichert» nach «Abbrechen» und Neub
   formularAusfuellen(dok);
   knopfMitText(dok, 'Feedback speichern').click();
   seite.planSetzen(neuerStand(erfundeneEinheit(HEUTE, 'Erfunden Neu')));
-  knopfMitText(dok, 'Abbrechen').click();
+  abbrechenUndVerwerfen(dok); // 6-5b: mit Eingaben fragt «Abbrechen» zuerst
   assert.deepEqual(titelIm(dok), ['Erfunden Neu']);
   assert.equal(feedbackKnoepfe(dok)[0].textContent, 'Feedback geben');
   seite.speicherMelden({ zustand: 'gespeichert', ...gesendet[0] });
