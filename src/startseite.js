@@ -543,6 +543,8 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
     // «Training schliessen» schliesst auch ein offenes Formular, bei Eingaben erst nach der Nachfrage
     if (!schritte.hidden && wahl.trainingSchliessen?.()) return;
     aufklappen(schritte.hidden);
+    // Zugeklappt: Eine Auswertung, die inzwischen gekommen ist, erscheint jetzt (Spec 007)
+    if (schritte.hidden) wahl.trainingZu?.();
   });
   teile.push(knopf, schritte);
   bereich.replaceChildren(...teile);
@@ -687,6 +689,12 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   let neubauWartet = false;
   let tagWartet = null;
   let wartetOffen = true;
+  // Auswertungen (Spec 007): Stand wie bei den Rückmeldungen. Kommt ein neuer Stand, während das
+  // Formular oder das Training offen ist, wartet er in «auswertungWartet», bis beides zu ist.
+  // «auswertungenOffen»: Schlüssel der aufgeklappten Auswertungen.
+  let auswertungStand = { zustand: 'laden' };
+  let auswertungWartet = null;
+  const auswertungenOffen = new Set();
   const zeile = dokument.getElementById('tageszeile');
   const woche = dokument.getElementById('woche');
   const bereich = dokument.getElementById('training');
@@ -706,6 +714,11 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   // Training und Ansage neu bauen. «offen»: Schritte bleiben aufgeklappt.
   function zeigen(offen) {
     if (formular === null) wunsch = null;
+    // Ein wartender Stand der Auswertungen gilt, sobald Formular und Training zu sind
+    if (auswertungWartet !== null && formular === null && !offen) {
+      auswertungStand = auswertungWartet;
+      auswertungWartet = null;
+    }
     zeile.textContent = ANSAGE[wochenplan.zustand]
       ?? tageszeileBestimmen(wochenplan.einheiten, gewaehlterTag, heuteIso, gewaehlt);
     if (formular) formular.platziert = false;
@@ -722,6 +735,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       feedback: feedback ? feedbackTeile : null,
       formularOffen: () => formular?.platziert === true,
       trainingSchliessen,
+      trainingZu,
     });
     // Gibt es die Einheit des Formulars nicht mehr, ist es zu
     if (formular && !formular.platziert) formularWeg();
@@ -1114,6 +1128,33 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   }
 
   /**
+   * Stand der Auswertungen (Spec 007, Abschnitt 4): { zustand: 'laden' | 'fehler' } oder
+   * { zustand: 'da', daten }. Ist das Formular oder das Training offen, wird er nur gemerkt und gilt
+   * erst nach dem Schliessen (siehe zeigen). Sonst wechselt die Einheit gleich, ohne dass der Fokus
+   * verloren geht. Derselbe Zustand ohne Daten (zum Beispiel wieder ein Ladefehler) baut nichts neu.
+   */
+  function auswertungenSetzen(neu) {
+    const bisher = auswertungWartet ?? auswertungStand;
+    if (neu?.zustand !== 'da' && neu?.zustand === bisher.zustand) return;
+    if (formular !== null || schritteOffen()) {
+      auswertungWartet = neu;
+      return;
+    }
+    const gemerkt = fokusMerken();
+    auswertungStand = neu;
+    auswertungWartet = null;
+    bauen(false);
+    fokusZurueck(gemerkt);
+  }
+
+  /** «Training schliessen»: Wartet ein Stand der Auswertungen, kommt er jetzt, der Fokus bleibt auf dem Knopf. */
+  function trainingZu() {
+    if (auswertungWartet === null || formular !== null) return;
+    zeigen(false);
+    fokusNach('training');
+  }
+
+  /**
    * true, wenn die Meldung des Speicherers zum offenen Formular gehört: gleiche Einheit und, wenn
    * die Meldung eine Kennung («von») hat, dasselbe Formular. Ohne Kennung zählt nur die Einheit.
    */
@@ -1162,7 +1203,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   wocheBauen();
   zeigen(false);
   return {
-    planSetzen, heuteSetzen, rueckmeldungenSetzen, gespeichertMelden, speicherMelden,
+    planSetzen, heuteSetzen, rueckmeldungenSetzen, auswertungenSetzen, gespeichertMelden, speicherMelden,
   };
 }
 
@@ -1180,6 +1221,8 @@ export function startseiteAufbauen(dokument, daten, heuteIso, { feedback = null 
   const seite = startseiteErstellen(dokument, heuteIso, kopfBestimmen(daten?.tagesform), { feedback });
   kartenFuellen(dokument, daten?.karten, heuteIso);
   if (feedback) seite.rueckmeldungenSetzen({ zustand: 'da', daten: daten?.rueckmeldungen ?? [] });
+  // Lokal und in Tests: die erfundenen Auswertungen (Spec 007), ohne sie eine leere Liste
+  seite.auswertungenSetzen({ zustand: 'da', daten: Array.isArray(daten?.auswertungen) ? daten.auswertungen : [] });
   seite.planSetzen({ zustand: 'da', daten: daten?.plan ?? null });
   return seite;
 }

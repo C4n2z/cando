@@ -203,7 +203,8 @@ test('Spec 004: im Artefakt erscheint der Plan aus dem Datenspeicher, lokal blei
   assert.equal(lokal.dokument.getElementById('hinweis').hidden, false);
 });
 
-test('Spec 006, Abschnitt 4: beim Start wird nur aus plan und rueckmeldung gelesen, geschrieben wird nichts', async () => {
+// Seit Spec 007 kommt «auswertung» dazu: Die Auswertungen der Woche werden beim Start gelesen.
+test('Spec 006, Abschnitt 4, und Spec 007: beim Start wird nur aus plan, rueckmeldung und auswertung gelesen, geschrieben wird nichts', async () => {
   const plan = Object.freeze({ schema: 1, einheiten: Object.freeze([]) });
   const planSnap = Object.freeze({ exists: true, metadata: { fromCache: false }, data: () => plan });
   const rueckmeldung = Object.freeze({ schema: 1, datum: '2026-12-22', einheitId: 'erfunden-kraft', anstrengung: 7, notiz: 'Erfundene Notiz' });
@@ -218,7 +219,7 @@ test('Spec 006, Abschnitt 4: beim Start wird nur aus plan und rueckmeldung geles
     const { claude, schreiben, gelesen } = claudeMitSpeicher(planSnap, abfrage);
     const { dokument, fehler } = skriptAusfuehren({ claude });
     await warten();
-    assert.deepEqual([...new Set(gelesen.map(sammlungVon))].sort(), ['plan', 'rueckmeldung'], fall);
+    assert.deepEqual([...new Set(gelesen.map(sammlungVon))].sort(), ['auswertung', 'plan', 'rueckmeldung'], fall);
     assert.deepEqual(schreiben, [], fall);
     assert.deepEqual(fehler, [], fall);
     assert.match(dokument.getElementById('training').textContent, /Ruhetag/, fall);
