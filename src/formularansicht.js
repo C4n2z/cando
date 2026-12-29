@@ -76,8 +76,9 @@ function meldungErstellen(dokument, id, ungueltig, danach = () => {}) {
  * - Kein Ergebnis, Gewicht vom vorausgefüllten Wert geändert (ergebnisFehlt): ERGEBNIS_FEHLT,
  *   Fokus auf den ersten Ergebnisknopf. Das Feld gilt dann nicht als falsch (kein aria-invalid).
  * Die beiden schliessen sich aus und stehen an derselben Stelle über den Ergebnisknöpfen.
+ * geaendert() kommt nach jeder Eingabe (für den Satz der Nachfrage).
  */
-function gewichtZeile(dokument, zeile, eingabe, nummer) {
+function gewichtZeile(dokument, zeile, eingabe, nummer, geaendert = () => {}) {
   const basis = `feedback-uebung-${nummer}`;
   const block = element(dokument, 'div', 'uebung');
   block.setAttribute('role', 'group');
@@ -124,6 +125,7 @@ function gewichtZeile(dokument, zeile, eingabe, nummer) {
       // Nochmals tippen wählt wieder ab
       eingabe.ergebnis = eingabe.ergebnis === wert ? null : wert;
       zeigen();
+      geaendert();
     });
     wahl.append(taste);
     return { wert, taste };
@@ -162,12 +164,14 @@ function gewichtZeile(dokument, zeile, eingabe, nummer) {
     eingabe.kgText = text;
     feld.value = text;
     zeigen();
+    geaendert();
   };
   weniger.addEventListener('click', () => neuerText(kgSchritt(eingabe.kgText, zeile.steigerung, -1)));
   mehr.addEventListener('click', () => neuerText(kgSchritt(eingabe.kgText, zeile.steigerung, 1)));
   feld.addEventListener('input', () => {
     eingabe.kgText = feld.value;
     zeigen();
+    geaendert();
   });
   zeigen();
 
@@ -232,6 +236,7 @@ export function formularErstellen(dokument, {
       eingaben.anstrengung = wert;
       anstrengungMeldung.setzen(null);
       anstrengungZeigen();
+      eingabeGeaendert();
     });
     werte.push(taste);
     skala.append(taste);
@@ -247,7 +252,7 @@ export function formularErstellen(dokument, {
   karte.append(frage, skala, enden, anstrengungMeldung.meldung);
 
   // Gewichte: nur, wenn die Einheit Übungen hat
-  const gewichtZeilen = zeilen.map((zeile, i) => gewichtZeile(dokument, zeile, eingaben.gewichte[zeile.uebung], i + 1));
+  const gewichtZeilen = zeilen.map((zeile, i) => gewichtZeile(dokument, zeile, eingaben.gewichte[zeile.uebung], i + 1, () => eingabeGeaendert()));
   if (gewichtZeilen.length > 0) {
     karte.append(
       element(dokument, 'h4', 'formular-frage', 'Gewichte'),
@@ -275,6 +280,7 @@ export function formularErstellen(dokument, {
   schalter.addEventListener('click', () => {
     eingaben.schmerzen = !eingaben.schmerzen;
     schmerzenZeigen();
+    eingabeGeaendert();
   });
   schmerzenZeigen();
   karte.append(schalter, schmerzenSatz);
@@ -300,6 +306,7 @@ export function formularErstellen(dokument, {
     eingaben.notiz = notiz.value;
     notizMeldung.setzen(notizFehlerText(eingaben.notiz));
     hoeheAnpassen();
+    eingabeGeaendert();
   });
   notizMeldung.setzen(notizFehlerText(eingaben.notiz));
   karte.append(beschriftung, notiz, notizMeldung.meldung);
@@ -348,6 +355,12 @@ export function formularErstellen(dokument, {
       frueherGespeichert: frueherDokument !== null,
     });
     if (nachfrageSatzElement.textContent !== text) nachfrageSatzElement.textContent = text;
+  }
+
+  // Das Formular bleibt während der Frage bedienbar: Jede Eingabe bringt den Satz auf den Stand
+  // (zum Beispiel von «wird gerade gespeichert» zu «letzte Änderungen nicht gespeichert»).
+  function eingabeGeaendert() {
+    if (frageOffen) satzZeigen();
   }
 
   /**

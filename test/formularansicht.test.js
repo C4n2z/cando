@@ -726,3 +726,35 @@ test('Nachfrage: nach «frueher» nötig, solange die Eingaben vom gespeicherten
   tippen(f.notiz(), '');
   assert.equal(f.formular.nachfrageNoetig(), false, 'wieder genau der gespeicherte Stand');
 });
+
+test('Nachfrage: Eingaben während der offenen Frage ändern den Satz sofort (Notiz, Skala, Schalter, Gewicht, Ergebnis)', () => {
+  const wege = [
+    ['Notiz', (f) => tippen(f.notiz(), 'Erfundene Notiz, während der Frage')],
+    ['Skala', (f) => f.werte()[2].click()],
+    ['Schalter', (f) => f.finden('schalter')[0].click()],
+    ['Gewicht +', (f) => f.knopfMit('+').click()],
+    ['Gewicht getippt', (f) => tippen(zeileVon(f, 0).feld, '52,5')],
+    ['Ergebnis', (f) => zeileVon(f, 0).ergebnisse[1].click()],
+  ];
+  for (const [name, aendern] of wege) {
+    const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50)]) });
+    f.werte()[6].click();
+    f.speichern();
+    f.formular.zustandSetzen('speichert');
+    f.formular.fragen();
+    assert.equal(satzVon(f), SATZ_SPEICHERT, name);
+    aendern(f);
+    assert.equal(satzVon(f), SATZ_LETZTE, `${name}: Die Änderung ist nicht unterwegs`);
+    assert.equal(f.formular.frageOffen(), true, `${name}: Frage bleibt`);
+  }
+  // Zurück auf den gesendeten Stand: wieder «wird gerade gespeichert»
+  const g = bauen();
+  g.werte()[6].click();
+  g.speichern();
+  g.formular.zustandSetzen('speichert');
+  g.formular.fragen();
+  tippen(g.notiz(), 'Erfunden');
+  assert.equal(satzVon(g), SATZ_LETZTE);
+  tippen(g.notiz(), '');
+  assert.equal(satzVon(g), SATZ_SPEICHERT);
+});

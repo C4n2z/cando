@@ -1067,7 +1067,6 @@ test('6-5b1: «Verwerfen» während des Speicherns; späte Antwort und später F
   assert.equal(t.geschrieben.length, 1, 'der wartende Stand B ist verworfen und geht nie hinaus');
 });
 
-
 test('6-5b1: wartender Neubau kommt erst nach «Verwerfen», nicht mit der Frage', async () => {
   const wochenplaene = {
     'plan/2026-12-28': { schema: 1, einheiten: [{ id: 'erfunden-locker', datum: '2026-12-31', titel: 'Erfunden alte Woche', schritte: [{ text: 'Erfunden', dauerMin: 30 }] }] },
