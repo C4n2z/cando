@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { BIS, NBSP } from '../src/format.js';
 import { GEWICHT_UNBEKANNT, OHNE_BESCHREIBUNG, startgewichtSatz } from '../src/schritt.js';
 import {
-  FRAGEZEICHEN_SATZ, WDH, gewichtHinweisBestimmen, rahmenBestimmen, schrittAnzeigeBestimmen, zeileBestimmen,
+  FRAGEZEICHEN_SATZ, WDH, gewichtBreiteBestimmen, gewichtHinweisBestimmen, rahmenBestimmen, schrittAnzeigeBestimmen, zeileBestimmen,
 } from '../src/zeile.js';
 
 // Zum Lesen der Erwartungen: Leerzeichen und Strich wie in der Anzeige
@@ -274,4 +274,22 @@ test('Kriterium 9 (Vorbereitung): alle Ausgaben sind reine Texte, Zahlen oder nu
     teile: [{ text: '<img src=x>', wiederholungen: { von: 5 } }],
   }), 'anzeige');
   assert.equal(zeileBestimmen({ text: '<b>Erfunden</b>' }).name, '<b>Erfunden</b>', 'Text bleibt unverändert, die Anzeige setzt ihn mit textContent');
+});
+
+test('gewichtBreiteBestimmen: eine Breite pro Einheit, auch aus Teilen im Rahmen, ohne Gewicht null', () => {
+  const anzeigen = (schritte) => schritte.map(schrittAnzeigeBestimmen);
+  assert.equal(gewichtBreiteBestimmen(anzeigen([{ text: 'Erfunden', dauerMin: 5 }])), null);
+  assert.equal(gewichtBreiteBestimmen(anzeigen([{ text: 'Erfunden', gewicht: { kg: 32 } }])), '66px');
+  assert.equal(gewichtBreiteBestimmen(anzeigen([{ text: 'Erfunden', gewicht: { kg: 22.5 } }])), '66px', '4 Zeichen passen');
+  // «?» zählt als Gewicht: Die Spalte bleibt, damit es untereinander steht
+  assert.equal(gewichtBreiteBestimmen(anzeigen([{ text: 'Erfunden', gewicht: { kg: null } }])), '66px');
+  // Das breiteste Gewicht der Einheit zählt, auch in einem Teil
+  assert.equal(gewichtBreiteBestimmen(anzeigen([
+    { text: 'A', gewicht: { kg: 9 } },
+    { text: 'B', runden: 3, teile: [{ text: 'B1', gewicht: { kg: 102.5 } }] },
+  ])), 'calc(66px + 0.6em)');
+  assert.equal(gewichtBreiteBestimmen(anzeigen([{ text: 'Erfunden', gewicht: { kg: 1102.5 } }])), "calc(66px + 1.8em)");
+  // Kaputtes fällt weg, nichts bricht
+  assert.equal(gewichtBreiteBestimmen(null), null);
+  assert.equal(gewichtBreiteBestimmen([null, 'kaputt', { art: 'rahmen' }]), null);
 });

@@ -1,9 +1,9 @@
 // Anzeige der Startseite. Alle Werte kommen mit textContent auf die Seite,
-// nie als HTML. Gerechnet wird in datum.js, kopf.js, schritt.js und training.js.
+// nie als HTML. Gerechnet wird in datum.js, kopf.js, zeile.js und training.js.
 import { datumLang, wocheBerechnen } from './datum.js';
 import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
 import { kopfBestimmen } from './kopf.js';
-import { GEWICHT_UNBEKANNT, angabenTeilen, startgewichtSatz } from './schritt.js';
+import { gewichtBreiteBestimmen, gewichtHinweisBestimmen } from './zeile.js';
 import {
   FEHLER_SATZ, FEHLER_TITEL, FEHLT_SATZ, IM_CHAT_FRAGEN, LADEN_TITEL, NOCHMALS_KNOPF,
   OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, UNLESBAR_SATZ, UNLESBAR_TITEL, ZU_NEU_SATZ, ZU_NEU_TITEL, ZU_NEU_TUN,
@@ -121,60 +121,100 @@ function liste(dokument, tag, klasse) {
 }
 
 /**
- * Eine grosse Angabe. Stücke brechen nie innen um, und nie hängt ein «·» am
- * Zeilenende oder steht am Zeilenanfang:
- * - Pace und km/h stehen immer auf zwei eigenen Zeilen, ohne «·».
- * - Andere Stücke (zum Beispiel «9 kg» und «Pro») stehen nebeneinander. Den
- *   Punkt dazwischen zeichnet stil.css. Bricht ein Stück in eine neue Zeile,
- *   fällt sein Punkt weg. Vorlesegeräte hören « · » als unsichtbaren Text.
+ * Ruhige Angaben auf einer fliessenden Zeile, zum Beispiel «Pro · Pause 2 min».
+ * Den Punkt zeichnet stil.css vor jedem weiteren Stück. Bricht ein Stück in
+ * eine neue Zeile, fällt sein Punkt weg: Nie hängt ein «·» am Zeilenende.
+ * Vorlesegeräte hören « · » als unsichtbaren Text. null, wenn nichts da ist.
  */
-function hauptAngabe(dokument, angabe) {
-  const unbekannt = angabe.text === GEWICHT_UNBEKANNT;
-  const klasse = unbekannt ? 'angabe-haupt angabe-haupt--leer' : 'angabe-haupt';
-  if (Array.isArray(angabe.zeilen)) {
-    const zeile = element(dokument, 'p', `${klasse} angabe-haupt--zeilen`);
-    angabe.zeilen.forEach((text, i) => {
-      if (i > 0) zeile.append(' ');
-      zeile.append(element(dokument, 'span', i === 0 ? 'angabe-stueck angabe-zeile' : 'angabe-stueck angabe-zeile angabe-zeile--klein', text));
-    });
-    return zeile;
-  }
-  const stuecke = angabe.text.split(' · ');
-  const zeile = element(dokument, 'p', stuecke.length > 1 ? `${klasse} angabe-haupt--stuecke` : klasse);
-  stuecke.forEach((stueck, i) => {
+function ruhigZeile(dokument, texte, klasse = '') {
+  if (texte.length === 0) return null;
+  const zeile = element(dokument, 'p', klasse ? `ruhig ${klasse}` : 'ruhig');
+  texte.forEach((text, i) => {
     if (i > 0) zeile.append(element(dokument, 'span', 'nur-vorlesen', ' · '));
-    zeile.append(element(dokument, 'span', 'angabe-stueck', stueck));
+    zeile.append(element(dokument, 'span', 'ruhig-stueck', text));
   });
   return zeile;
 }
 
+/** Grosse Zahl mit kleiner Einheit daneben, zum Beispiel «20» und «Wdh.». */
+function zahlMitEinheit(dokument, klasse, gross, klein) {
+  const wert = element(dokument, 'span', klasse, gross);
+  if (klein) wert.append(element(dokument, 'span', 'wert-einheit', klein));
+  return wert;
+}
+
 /**
- * Ein Schritt: Name, darunter gross das Wichtigste, ruhig der Rest, eingerückt die Teile.
- * «startgewicht»: hier steht einmal pro Einheit der Satz zum Startgewicht.
+ * Eine Zeile (Spec 005, Abschnitt 1): links Name, km/h und ruhig der Rest,
+ * rechts Menge und Gewicht. Die rechte Spalte ist für Vorlesegeräte versteckt,
+ * sie hören Menge und Gewicht direkt nach dem Namen.
  */
-function schrittElement(dokument, schritt, istTeil, startgewicht) {
-  const punkt = element(dokument, 'li', istTeil ? 'schritt schritt--teil' : 'schritt');
-  punkt.append(element(dokument, 'p', 'schritt-text', schritt.text));
-  const { haupt, rest } = angabenTeilen(schritt.angaben);
-  for (const angabe of haupt) punkt.append(hauptAngabe(dokument, angabe));
-  for (const angabe of rest) punkt.append(element(dokument, 'p', 'angabe', angabe.text));
-  if (schritt.teile.length > 0) {
-    const teile = liste(dokument, 'ul', 'teile');
-    for (const teil of schritt.teile) teile.append(schrittElement(dokument, teil, true, false));
-    punkt.append(teile);
+function zeileElement(dokument, zeile) {
+  const punkt = element(dokument, 'li', 'zeile');
+  const links = element(dokument, 'div', 'zeile-links');
+  const name = element(dokument, 'p', 'zeile-name', zeile.name);
+  const vorlesen = [zeile.menge?.vorlesen, zeile.gewicht?.vorlesen].filter(Boolean);
+  if (vorlesen.length > 0) name.append(element(dokument, 'span', 'nur-vorlesen', `: ${vorlesen.join(', ')}`));
+  links.append(name);
+  if (zeile.tempo) {
+    links.append(element(dokument, 'p', 'zeile-tempo', zeile.tempo.kmh));
+    // Pace und Steigung als eigene Stücke, damit der Punkt dazwischen nie am Zeilenende hängt
+    links.append(ruhigZeile(dokument, zeile.tempo.darunter.split(' · ')));
   }
-  if (startgewicht) punkt.append(infoSatz(dokument, startgewichtSatz(schritt.startgewichtReserve)));
+  const rest = ruhigZeile(dokument, zeile.ruhig);
+  if (rest) links.append(rest);
+
+  const werte = element(dokument, 'div', 'zeile-werte');
+  werte.setAttribute('aria-hidden', 'true');
+  werte.append(zeile.menge ? zahlMitEinheit(dokument, 'zeile-menge', zeile.menge.gross, zeile.menge.klein)
+    : element(dokument, 'span', 'zeile-menge'));
+  const gewicht = element(dokument, 'span', 'zeile-gewicht');
+  if (zeile.gewicht) {
+    const klasse = zeile.gewicht.unbekannt ? 'gewicht-zahl gewicht-zahl--unbekannt' : 'gewicht-zahl';
+    gewicht.append(zahlMitEinheit(dokument, klasse, zeile.gewicht.gross, zeile.gewicht.klein));
+    if (zeile.gewicht.zusatz) gewicht.append(element(dokument, 'span', 'gewicht-zusatz', zeile.gewicht.zusatz));
+  }
+  werte.append(gewicht);
+  punkt.append(links, werte);
   return punkt;
 }
 
-/** Schritte einer Einheit. Der Satz zum Startgewicht steht beim ersten Schritt mit unbekanntem Gewicht. */
-function schritteListe(dokument, schritte) {
+/**
+ * Ein Rahmen um Runden (Spec 005, Abschnitt 2): Kopf mit Rundenzahl und Pause,
+ * ruhig der Name, dann die Teile als Zeilen, unten ruhig Puls, Anstrengung,
+ * Reserve und Hinweis des Schritts.
+ */
+function rahmenElement(dokument, rahmen) {
+  const punkt = element(dokument, 'li', 'rahmen');
+  const kopf = element(dokument, 'div', 'rahmen-kopf');
+  kopf.append(element(dokument, 'p', 'rahmen-titel', rahmen.kopf));
+  if (rahmen.pause) kopf.append(element(dokument, 'p', 'rahmen-pause', rahmen.pause));
+  punkt.append(kopf);
+  const unterKopf = ruhigZeile(dokument, rahmen.unterKopf, 'rahmen-unterkopf');
+  if (unterKopf) punkt.append(unterKopf);
+  const teile = liste(dokument, 'ul', 'rahmen-teile');
+  for (const teil of rahmen.teile) teile.append(zeileElement(dokument, teil));
+  punkt.append(teile);
+  const unten = ruhigZeile(dokument, rahmen.unten, 'rahmen-unten');
+  if (unten) punkt.append(unten);
+  return punkt;
+}
+
+/**
+ * Schritte einer Einheit als Zeilen und Rahmen. Der Satz zum «?» steht einmal
+ * pro Einheit: unter der ersten Zeile oder als Letztes im ersten Rahmen mit
+ * unbekanntem Gewicht.
+ */
+function schritteListe(dokument, anzeigen) {
   const ol = liste(dokument, 'ol', 'schritte-liste');
-  let startgewichtOffen = true;
-  for (const schritt of schritte) {
-    const startgewicht = startgewichtOffen && schritt.gewichtUnbekannt;
-    if (startgewicht) startgewichtOffen = false;
-    ol.append(schrittElement(dokument, schritt, false, startgewicht));
+  const breite = gewichtBreiteBestimmen(anzeigen);
+  if (breite) ol.style.setProperty('--gewicht-breite', breite);
+  else ol.classList.add('schritte-liste--ohne-gewicht');
+  const hinweis = gewichtHinweisBestimmen(anzeigen);
+  const mitHinweis = anzeigen.find((anzeige) => anzeige.gewichtUnbekannt);
+  for (const anzeige of anzeigen) {
+    const punkt = anzeige.art === 'rahmen' ? rahmenElement(dokument, anzeige) : zeileElement(dokument, anzeige);
+    if (hinweis && anzeige === mitHinweis) punkt.append(infoSatz(dokument, hinweis));
+    ol.append(punkt);
   }
   return ol;
 }
@@ -239,7 +279,7 @@ function schritteBlock(dokument, einheiten) {
     if (mehrere) teil.append(element(dokument, 'h4', 'schritte-titel', einheit.titel));
     teil.append(einheit.schritte.length === 0
       ? infoSatz(dokument, einheit.ohneSchritteSatz)
-      : schritteListe(dokument, einheit.schritte));
+      : schritteListe(dokument, einheit.anzeigen));
     if (einheit.warum) teil.append(warumBlock(dokument, einheit.warum, `warum-${i + 1}`, mehrere ? einheit.titel : ''));
     bereich.append(teil);
   });

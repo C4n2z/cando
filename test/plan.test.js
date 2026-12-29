@@ -193,3 +193,21 @@ test('Testdaten: Fälle für Runde mit Teilen, ohne Schritte und zu neuen Plan',
   assert.equal(testdatenErstellen(HEUTE, 'zu-neu').plan.schema, 2);
   assert.equal(planPruefen(testdatenErstellen(HEUTE, 'zu-neu').plan, HEUTE).zustand, 'zu-neu');
 });
+
+test('Spec 005: jede Einheit hat «anzeigen» aus den rohen Schritten, auch das Ausweichtraining', () => {
+  const geprueft = planPruefen({
+    schema: 1,
+    einheiten: [{
+      datum: HEUTE,
+      titel: 'Erfunden',
+      schritte: ['kaputt', { text: 'Erfundene Zeile', dauerMin: 5 }, { text: 'Erfundene Runde', runden: 2, teile: [{ text: 'Teil' }] }],
+      ausweich: { titel: 'Erfundener Ersatz', schritte: [{ text: 'Ersatz', distanzM: 400 }] },
+    }],
+  }, HEUTE);
+  const [einheit] = geprueft.einheiten;
+  assert.deepEqual(einheit.anzeigen.map((a) => a.art), ['zeile', 'rahmen']);
+  assert.equal(einheit.anzeigen.length, einheit.schritte.length, 'gleich viele wie «schritte»');
+  assert.equal(einheit.ausweich.anzeigen[0].name, 'Ersatz');
+  // Ohne Liste von Schritten: leer, nichts bricht
+  assert.deepEqual(planPruefen({ schema: 1, einheiten: [{ datum: HEUTE, schritte: 'kaputt' }] }, HEUTE).einheiten[0].anzeigen, []);
+});

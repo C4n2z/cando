@@ -483,67 +483,91 @@ a:focus-visible {
 
 /* Keine Nummern: Sie würden neben «3 × 9 min» verwirren */
 .schritte-liste,
-.teile,
+.rahmen-teile,
 .quellen {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.schritt {
+/*
+ * Zeilen (Spec 005): links Name und ruhig der Rest, rechts Menge und Gewicht.
+ * Die Breite der Gewichtsspalte setzt startseite.js pro Einheit, damit alle
+ * Gewichte untereinander stehen. Ohne Gewicht in der Einheit fällt sie weg.
+ */
+.schritte-liste {
+  --gewicht-breite: 66px;
+  --werte-abstand: 10px;
+}
+
+.schritte-liste--ohne-gewicht {
+  --gewicht-breite: 0px;
+  --werte-abstand: 0px;
+}
+
+/*
+ * Passen Name und Werte nicht nebeneinander (zum Beispiel ein langes Wort bei
+ * 320 px), rutschen die Werte als Ganzes unter den Namen und bleiben rechts.
+ * Links zählt dafür nur das längste Wort (Grundbreite 0, Mindestbreite ist das
+ * längste Wort). break-word verkleinert sie nicht, bricht aber ein Wort, das
+ * breiter ist als die ganze Zeile.
+ */
+.zeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: 12px;
   padding: 14px 0;
   font-size: 15px;
   line-height: 1.35;
 }
 
-.schritt + .schritt {
+.schritte-liste > .zeile + .zeile {
   border-top: 1px solid var(--linie);
 }
 
-.schritt-text {
+.zeile-links {
+  flex: 1 1 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.zeile-name {
   font-weight: 600;
 }
 
-/*
- * Das Wichtigste gross, aus Armlänge lesbar. 21–26 px liegt bewusst zwischen
- * Zeilen (15 px) und der wichtigsten Aussage der Seite (30–46 px): grösser würde
- * «4 × 8–10 Wiederholungen» bei 320 px Breite sprengen.
- */
-.angabe-haupt {
-  margin-top: 2px;
-  font-size: clamp(21px, 6.4vw, 26px);
+/* km/h gross und rot unter dem Namen, aus Armlänge lesbar */
+.zeile-tempo {
+  margin-top: 3px;
+  font-size: 18px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.25;
+  color: var(--rot-haupt);
 }
 
 /*
- * Ein Stück wie «4:45–4:50/km» bricht nie innen um. Ist ein Stück breiter als
- * die Spalte (zum Beispiel eine lange Stufe aus dem Plan), bricht es innen um,
- * statt die Seite waagrecht scrollen zu lassen.
- */
-.angabe-stueck {
-  display: inline-block;
-  width: max-content;
-  max-width: 100%;
-}
-
-/*
- * Mehrere Stücke wie «9 kg» und «Pro» nebeneinander. Der Punkt sitzt im Abstand
- * vor jedem weiteren Stück. Bricht ein Stück in eine neue Zeile, liegt sein Punkt
+ * Ruhige Angaben auf einer fliessenden Zeile. Der Punkt sitzt im Abstand vor
+ * jedem weiteren Stück. Bricht ein Stück in eine neue Zeile, liegt sein Punkt
  * links ausserhalb und wird weggeschnitten: Nie hängt ein «·» am Zeilenende.
  */
-.angabe-haupt--stuecke {
+.ruhig {
   display: flex;
   flex-wrap: wrap;
   column-gap: 0.9em;
   overflow-x: clip;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nebentext);
 }
 
-.angabe-haupt--stuecke .angabe-stueck {
+.ruhig-stueck {
   position: relative;
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 
-.angabe-haupt--stuecke .angabe-stueck ~ .angabe-stueck::before {
+.ruhig-stueck ~ .ruhig-stueck::before {
   content: '·' / '';
   position: absolute;
   right: 100%;
@@ -551,46 +575,115 @@ a:focus-visible {
   text-align: center;
 }
 
-/* Pace und km/h: immer zwei eigene Zeilen, km/h etwas kleiner */
-.angabe-zeile {
-  display: block;
+/* Menge und Gewicht: gross, rechtsbündig. Zahl und Einheit sind Flex-Stücke und brechen darum nie auseinander */
+.zeile-werte {
+  display: grid;
+  grid-template-columns: auto var(--gewicht-breite);
+  column-gap: var(--werte-abstand);
+  align-items: start;
+  margin-left: auto;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.15;
 }
 
-.angabe-zeile--klein {
-  font-size: clamp(19px, 5.6vw, 22px);
+.zeile-menge,
+.gewicht-zahl {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
 }
 
-.schritt--teil .angabe-zeile--klein {
-  font-size: clamp(17px, 5vw, 19px);
+.zeile-gewicht {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  color: var(--rot-haupt);
 }
 
-/* Fehlender Wert: gross, aber in Nebentextfarbe */
-.angabe-haupt--leer {
+/* «?»: fehlender Wert, kein Messwert, darum in Nebentextfarbe */
+.gewicht-zahl--unbekannt {
   color: var(--nebentext);
 }
 
-.angabe {
-  margin-top: 2px;
+.wert-einheit {
+  margin-left: 3px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--nebentext);
 }
 
-/* Teile einer Runde: eingerückt mit feiner Linie, Werte etwas kleiner */
-.teile {
-  margin-top: 10px;
-  padding-left: 14px;
-  border-left: 2px solid var(--linie);
+.gewicht-zusatz {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--nebentext);
 }
 
-.schritt--teil {
-  padding: 8px 0;
+/* Der Satz zum «?» steht unter der Zeile, über die ganze Breite */
+.zeile > .info {
+  flex-basis: 100%;
 }
 
-.schritt--teil + .schritt--teil {
-  border-top: 0;
+/*
+ * Rahmen um Runden. Zeilen ausserhalb rücken um 14 px ein (2 px Rand + 12 px
+ * Innenabstand), damit die Spalten im Rahmen genau unter denen ausserhalb
+ * stehen. Der Rahmen ragt so nie über seine Spalte hinaus.
+ */
+.schritte-liste > .zeile {
+  padding-inline: 14px;
 }
 
-.schritt--teil .angabe-haupt {
-  font-size: clamp(19px, 5.6vw, 22px);
+.rahmen {
+  margin: 6px 0;
+  padding: 12px 12px 0;
+  border: 2px solid var(--rot-haupt);
+  border-radius: 16px;
+}
+
+.rahmen-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  color: var(--rot-haupt);
+}
+
+.rahmen-titel {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+/* Eine lange Pause bricht rechts innen um, statt ganz unter die Runden zu rutschen */
+.rahmen-pause {
+  flex: 1 1 0;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.rahmen-teile {
+  margin-top: 8px;
+}
+
+.rahmen-teile > .zeile {
+  padding: 12px 0;
+  border-top: 1px solid var(--linie);
+}
+
+.rahmen-unten {
+  margin-top: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--linie);
+}
+
+.rahmen > .info {
+  margin-bottom: 12px;
+}
+
+.rahmen-teile:last-child > .zeile:last-child {
+  padding-bottom: 14px;
 }
 
 /* Ruhiger Hinweis: Strich und «i», keine Fläche, damit er nicht wie ein Knopf wirkt */

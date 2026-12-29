@@ -243,3 +243,22 @@ export function gewichtHinweisBestimmen(anzeigen) {
   if (!erste) return null;
   return `${FRAGEZEICHEN_SATZ} ${startgewichtSatz(erste.startgewichtReserve)}`;
 }
+
+/** Die Grundbreite der Gewichtsspalte reicht für 4 Zeichen wie «22,5». */
+const GEWICHT_ZEICHEN = 4;
+
+/**
+ * Breite der Gewichtsspalte für alle Zeilen einer Einheit, auch im Rahmen,
+ * damit die Gewichte untereinander stehen (Spec 005, Kriterium 2).
+ * 66 px, für jedes weitere Zeichen 0,6 em mehr («102,5» → calc(66px + 0.6em)).
+ * null, wenn keine Zeile der Einheit ein Gewicht hat: Dann fällt die Spalte weg.
+ */
+export function gewichtBreiteBestimmen(anzeigen) {
+  if (!Array.isArray(anzeigen)) return null;
+  const zeilen = anzeigen.filter(istObjekt)
+    .flatMap((anzeige) => (anzeige.art === 'rahmen' && Array.isArray(anzeige.teile) ? anzeige.teile : [anzeige]));
+  const laengen = zeilen.filter((zeile) => istObjekt(zeile?.gewicht)).map((zeile) => String(zeile.gewicht.gross).length);
+  if (laengen.length === 0) return null;
+  const mehr = Math.max(...laengen) - GEWICHT_ZEICHEN;
+  return mehr > 0 ? `calc(66px + ${zahlKurz(mehr * 0.6).replace(',', '.')}em)` : '66px';
+}

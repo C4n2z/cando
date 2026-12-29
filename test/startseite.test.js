@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { STARTGEWICHT_SATZ } from '../src/schritt.js';
 import { startseiteAufbauen } from '../src/startseite.js';
 import { testdatenErstellen } from '../src/testdaten.js';
+import { FRAGEZEICHEN_SATZ } from '../src/zeile.js';
 import { dokumentErstellen, kennungenAus } from './hilfen/mini-dom.js';
 
 const geruest = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
@@ -135,6 +136,34 @@ const imTraining = (dok, klasse) => dok.getElementById('training').finden((e) =>
 const hauptknopf = (dok) => imTraining(dok, 'hauptknopf')[0];
 const schritteBereich = (dok) => imTraining(dok, 'schritte')[0];
 
+/** Sichtbarer Text ohne die Teile nur für Vorlesegeräte. */
+const sichtbarTief = (e) => lesbar(e.kinder.map((k) => {
+  if (!k.classList) return k.textContent;
+  return k.classList.contains('nur-vorlesen') ? '' : sichtbarTief(k);
+}).join(''));
+
+/** Eine Zeile (Spec 005) als einfaches Objekt: Name, Vorlesetext, km/h, ruhige Angaben, Menge, Gewicht. */
+function zeileLesen(li) {
+  const teil = (klasse) => li.finden((e) => e.classList.contains(klasse))[0];
+  // Zahl und kleine Einheit stehen als zwei Stücke da, hier mit Leerzeichen dazwischen
+  const wert = (e) => (e ? lesbar(e.kinder.map((k) => k.textContent).join(' ')) : '');
+  return {
+    name: sichtbarTief(teil('zeile-name')),
+    vorlesen: lesbar(teil('zeile-name').textContent),
+    tempo: teil('zeile-tempo') ? lesbar(teil('zeile-tempo').textContent) : null,
+    ruhig: teil('zeile-links').finden((e) => e.classList.contains('ruhig-stueck')).map((e) => lesbar(e.textContent)),
+    menge: wert(teil('zeile-menge')),
+    gewicht: wert(teil('gewicht-zahl')),
+    zusatz: teil('gewicht-zusatz')?.textContent ?? null,
+  };
+}
+
+/** Ruhige Stücke in einem Element, zum Beispiel unter dem Kopf eines Rahmens. */
+const stueckeIn = (e) => (e ? e.finden((k) => k.classList.contains('ruhig-stueck')).map((k) => lesbar(k.textContent)) : []);
+
+/** Satz zum «?» mit dem Satz zum Startgewicht, wie er einmal pro Einheit steht. */
+const fragezeichenSatz = (startgewicht = STARTGEWICHT_SATZ) => `${FRAGEZEICHEN_SATZ} ${startgewicht}`;
+
 test('Training heute: Tag, Titel, geschätzte Dauer, kein Zustand, Knopf zu', () => {
   const dok = aufbauen();
   assert.equal(imTraining(dok, 'training-tag')[0].textContent, 'Heute');
@@ -156,10 +185,15 @@ test('Training ansehen klappt die Schritte auf und wieder zu', () => {
   assert.equal(hauptknopf(dok).textContent, 'Training schliessen');
   assert.equal(hauptknopf(dok).getAttribute('aria-expanded'), 'true');
   assert.equal(schritteBereich(dok).hidden, false);
-  assert.deepEqual(imTraining(dok, 'schritt-text').map((e) => e.textContent), ['Ruhig laufen, du kannst dabei sprechen']);
-  assert.deepEqual(imTraining(dok, 'angabe-haupt').map((e) => lesbar(e.textContent)),
-    ['45 min', 'ca. 5:40–6:00/km ca. 10,0–10,6 km/h']);
-  assert.deepEqual(imTraining(dok, 'angabe').map((e) => lesbar(e.textContent)), ['Puls 130–145 bpm']);
+  assert.deepEqual(imTraining(dok, 'zeile').map(zeileLesen), [{
+    name: 'Ruhig laufen, du kannst dabei sprechen',
+    vorlesen: 'Ruhig laufen, du kannst dabei sprechen: 45 min',
+    tempo: 'ca. 10,0–10,6 km/h',
+    ruhig: ['ca. 5:40–6:00/km', 'Puls 130–145 bpm'],
+    menge: '45 min',
+    gewicht: '',
+    zusatz: null,
+  }]);
 
   hauptknopf(dok).click();
   assert.equal(hauptknopf(dok).textContent, 'Training ansehen');
@@ -255,7 +289,7 @@ test('Testfall «gemischt»: am Mittwoch Knopf, der Kurs mit Schritten, die Mobi
   hauptknopf(dok).click();
   const einheiten = imTraining(dok, 'schritte-einheit');
   assert.equal(einheiten.length, 2);
-  assert.ok(einheiten[0].finden((k) => k.classList.contains('schritt')).length > 0);
+  assert.ok(einheiten[0].finden((k) => k.classList.contains('zeile')).length > 0);
   assert.equal(einheiten[1].finden((k) => k.classList.contains('info'))[0].textContent,
     'Für diese Einheit sind noch keine Schritte da. Frag Claude im Chat danach.');
 });
@@ -281,21 +315,20 @@ test('Schritte im Detail: Schwellenlauf mit Pace, km/h und Steigung gross (Krite
   const dok = aufbauen();
   tagIn(dok, '2026-12-28').click();
   hauptknopf(dok).click();
-  const schritte = imTraining(dok, 'schritt');
-  assert.equal(schritte.length, 3);
-  const tempo = schritte[1];
-  const haupt = (e) => e.finden((k) => k.classList.contains('angabe-haupt')).map((k) => lesbar(k.textContent));
-  const rest = (e) => e.finden((k) => k.classList.contains('angabe')).map((k) => lesbar(k.textContent));
-  assert.deepEqual(haupt(tempo), ['3 × 3 km', '4:45–4:50/km 12,4–12,6 km/h', '1 % Steigung']);
-  assert.deepEqual(rest(tempo), ['Anstrengung 7–8 von 10', 'Pause 3 min, locker traben']);
-  // Pace und km/h sind zwei Stücke, die je nie innen umbrechen, auf zwei eigenen Zeilen ohne «·»
-  const stuecke = tempo.finden((k) => k.classList.contains('angabe-stueck')).map((k) => lesbar(k.textContent));
-  assert.deepEqual(stuecke, ['3 × 3 km', '4:45–4:50/km', '12,4–12,6 km/h', '1 % Steigung']);
-  assert.ok(stuecke.every((s) => !s.startsWith('·') && !s.endsWith('·')));
-  const zeilen = tempo.finden((k) => k.classList.contains('angabe-zeile'));
-  assert.deepEqual(zeilen.map((k) => lesbar(k.textContent)), ['4:45–4:50/km', '12,4–12,6 km/h']);
-  assert.ok(zeilen[1].classList.contains('angabe-zeile--klein'), 'km/h etwas kleiner');
-  assert.doesNotMatch(lesbar(tempo.textContent), /·/, 'beim Tempo steht kein «·»');
+  const zeilen = imTraining(dok, 'zeile');
+  assert.equal(zeilen.length, 3);
+  const tempo = zeileLesen(zeilen[1]);
+  assert.equal(tempo.menge, '3 × 3 km');
+  // km/h gross unter dem Namen, darunter ruhig Pace und Steigung (Kriterium 3)
+  assert.equal(tempo.tempo, '12,4–12,6 km/h');
+  assert.deepEqual(tempo.ruhig, ['4:45–4:50/km', '1 % Steigung', 'Anstrengung 7–8 von 10', 'Pause 3 min, locker traben']);
+  assert.equal(tempo.vorlesen, 'Schwellentempo: 3 Runden mit 3 km');
+  // Kein Stück beginnt oder endet mit «·», den Punkt zeichnet stil.css
+  assert.ok(tempo.ruhig.every((s) => !s.startsWith('·') && !s.endsWith('·')));
+  assert.doesNotMatch(sichtbarTief(zeilen[1]), /·/);
+  // Zahl und Einheit bleiben zusammen: geschützte Leerzeichen
+  assert.equal(zeilen[1].finden((k) => k.classList.contains('zeile-menge'))[0].textContent, '3 × 3 km');
+  assert.equal(zeilen[1].finden((k) => k.classList.contains('zeile-tempo'))[0].textContent, '12,4⁠–⁠12,6 km/h');
   assert.equal(imTraining(dok, 'schritte-liste')[0].getAttribute('role'), 'list');
 });
 
@@ -303,14 +336,25 @@ test('Kraft: unbekanntes Gewicht ohne Zahl, Startgewicht-Satz genau einmal, «pr
   const dok = aufbauen();
   tagIn(dok, '2026-12-29').click();
   hauptknopf(dok).click();
-  const leer = imTraining(dok, 'angabe-haupt--leer');
-  assert.deepEqual(leer.map((e) => e.textContent), ['Gewicht noch nicht bekannt']);
+  // In der Gewichtsspalte «?», vorgelesen «Gewicht noch nicht bekannt»
+  assert.deepEqual(imTraining(dok, 'gewicht-zahl--unbekannt').map((e) => e.textContent), ['?']);
   assert.doesNotMatch(lesbar(dok.getElementById('training').textContent), /\b0\s?kg/);
+  const zeilen = imTraining(dok, 'zeile');
+  const rudern = zeileLesen(zeilen[1]);
+  assert.equal(rudern.menge, '4 × 8–10 Wdh.');
+  assert.equal(rudern.gewicht, '?');
+  assert.equal(rudern.vorlesen, 'Rudern am Kabel: 4 Runden mit 8 bis 10 Wiederholungen, Gewicht noch nicht bekannt');
   const saetze = imTraining(dok, 'info');
-  assert.deepEqual(saetze.map((e) => e.textContent), [STARTGEWICHT_SATZ]);
-  // Der Satz steht beim Schritt mit dem unbekannten Gewicht
-  assert.match(imTraining(dok, 'schritt')[1].textContent, /^Rudern am Kabel.*Dieses Gewicht ist dein Startwert.$/);
-  assert.match(lesbar(schritteBereich(dok).textContent), /32 kg pro Hand · Pro/);
+  assert.deepEqual(saetze.map((e) => e.textContent), [fragezeichenSatz()]);
+  assert.equal(saetze[0].textContent,
+    '? heisst: Gewicht noch nicht bekannt. Beginne leicht und steigere, bis noch 2 saubere Wiederholungen möglich wären. '
+    + 'Dieses Gewicht ist dein Startwert.');
+  // Der Satz steht bei der Zeile mit dem unbekannten Gewicht
+  assert.ok(zeilen[1].children.some((k) => k.classList.contains('info')));
+  // Zwei Gewichte: «32 kg», darunter ruhig «pro Hand»
+  const carry = zeileLesen(zeilen[3]);
+  assert.deepEqual([carry.menge, carry.gewicht, carry.zusatz, carry.ruhig[0]], ['4 × 40 m', '32 kg', 'pro Hand', 'Pro']);
+  assert.equal(carry.vorlesen, 'Farmer’s Carry: 4 Runden mit 40 m, 32 kg pro Hand');
 });
 
 test('Startgewicht-Satz einmal pro Einheit, auch bei mehreren unbekannten Gewichten und in Teilen', () => {
@@ -321,8 +365,13 @@ test('Startgewicht-Satz einmal pro Einheit, auch bei mehreren unbekannten Gewich
   ]));
   hauptknopf(dok).click();
   assert.equal(imTraining(dok, 'info').length, 2);
-  assert.equal(imTraining(dok, 'schritt').filter((e) => !e.classList.contains('schritt--teil'))
-    .filter((e) => e.children.some((k) => k.classList.contains('info'))).length, 2);
+  // Je Einheit genau ein Schritt mit dem Satz: bei A die erste Zeile, bei B der Rahmen
+  const mitSatz = imTraining(dok, 'schritte-liste')
+    .map((ol) => ol.children.filter((li) => li.children.some((k) => k.classList.contains('info'))));
+  assert.deepEqual(mitSatz.map((lis) => lis.map((li) => li.className)), [['zeile'], ['rahmen']]);
+  assert.equal(zeileLesen(mitSatz[0][0]).name, 'A1');
+  // Im Rahmen steht der Satz als Letztes
+  assert.ok(mitSatz[1][0].children.at(-1).classList.contains('info'));
 });
 
 test('Startgewicht-Satz nimmt den oberen Wert der Reserve (Entscheid von Can)', () => {
@@ -334,39 +383,51 @@ test('Startgewicht-Satz nimmt den oberen Wert der Reserve (Entscheid von Can)', 
   const unbekannt = { gewicht: { kg: null } };
   // Deload: 3–4 in Reserve ergibt «noch 4», passend zur Reserve-Zeile
   assert.deepEqual(satz([{ text: 'Erfunden', ...unbekannt, reserve: { von: 3, bis: 4 } }]),
-    ['Beginne leicht und steigere, bis noch 4 saubere Wiederholungen möglich wären. Dieses Gewicht ist dein Startwert.']);
+    [fragezeichenSatz('Beginne leicht und steigere, bis noch 4 saubere Wiederholungen möglich wären. Dieses Gewicht ist dein Startwert.')]);
   assert.deepEqual(satz([{ text: 'Erfunden', ...unbekannt, reserve: { von: 1 } }]),
-    ['Beginne leicht und steigere, bis noch 1 saubere Wiederholung möglich wäre. Dieses Gewicht ist dein Startwert.']);
-  assert.deepEqual(satz([{ text: 'Erfunden', ...unbekannt }]), [STARTGEWICHT_SATZ], 'ohne Reserve bleibt 2');
+    [fragezeichenSatz('Beginne leicht und steigere, bis noch 1 saubere Wiederholung möglich wäre. Dieses Gewicht ist dein Startwert.')]);
+  assert.deepEqual(satz([{ text: 'Erfunden', ...unbekannt }]), [fragezeichenSatz()], 'ohne Reserve bleibt 2');
   // Gewicht fehlt nur in einem Teil: dessen Reserve, sonst die des Schritts
   assert.match(satz([{ text: 'Runde', runden: 3, teile: [{ text: 'Teil', ...unbekannt, reserve: { von: 3, bis: 4 } }] }])[0], /noch 4 saubere/);
   assert.match(satz([{ text: 'Runde', runden: 3, reserve: { von: 3, bis: 4 }, teile: [{ text: 'Teil', ...unbekannt }] }])[0], /noch 4 saubere/);
 });
 
-test('Runde mit Teilen: Teile eingerückt mit eigenen Werten', () => {
+test('Runde mit Teilen: roter Rahmen, Kopf mit Runden und Pause, Teile als Zeilen', () => {
   const dok = aufbauen(testdatenErstellen(HEUTE, 'runde-mit-teilen'));
   tagIn(dok, '2026-12-30').click();
   assert.equal(imTraining(dok, 'training-titel')[0].textContent, 'Stationen ohne Kurs');
   hauptknopf(dok).click();
-  const [teile] = imTraining(dok, 'teile');
+  const [rahmen] = imTraining(dok, 'rahmen');
+  const teil = (klasse) => rahmen.finden((e) => e.classList.contains(klasse))[0];
+  assert.equal(lesbar(teil('rahmen-titel').textContent), '4 Runden');
+  assert.equal(lesbar(teil('rahmen-pause').textContent), 'Pause 2 min');
+  assert.deepEqual(stueckeIn(teil('rahmen-unterkopf')), ['Runde mit Stationen']);
+  const teile = teil('rahmen-teile');
   assert.equal(teile.tagName, 'UL');
   assert.equal(teile.getAttribute('role'), 'list');
-  assert.deepEqual(teile.children.map((t) => t.children.map((k) => lesbar(k.textContent))), [
-    ['Laufen', '1 km', 'ca. 5:00–5:15/km ca. 11,4–12,0 km/h'],
-    ['Wall Balls', '20 Wiederholungen', '9 kg · Pro'],
-    ['Sandbag Lunges', '20 m', '30 kg · Pro'],
+  assert.deepEqual(teile.children.map((li) => {
+    const z = zeileLesen(li);
+    return [z.name, z.tempo, z.menge, z.gewicht, z.ruhig];
+  }), [
+    ['Laufen', 'ca. 11,4–12,0 km/h', '1 km', '', ['ca. 5:00–5:15/km']],
+    ['Wall Balls', null, '20 Wdh.', '9 kg', ['Pro']],
+    ['Sandbag Lunges', null, '20 m', '30 kg', ['Pro']],
   ]);
-  assert.ok(teile.children.every((t) => t.classList.contains('schritt--teil')));
+  assert.ok(teile.children.every((t) => t.classList.contains('zeile')));
+  // Anstrengung des Schritts steht ruhig unten im Rahmen
+  assert.deepEqual(stueckeIn(teil('rahmen-unten')), ['Anstrengung 7 von 10']);
 });
 
 test('Testfall «lange-stufe»: lange Stufe als eigenes Stück, unbekanntes Gewicht im Teil, Satz einmal', () => {
   const dok = aufbauen(testdatenErstellen(HEUTE, 'lange-stufe'));
   tagIn(dok, '2026-12-30').click();
   hauptknopf(dok).click();
-  const stuecke = imTraining(dok, 'angabe-stueck').map((e) => lesbar(e.textContent));
+  const stuecke = imTraining(dok, 'ruhig-stueck').map((e) => lesbar(e.textContent));
   assert.ok(stuecke.includes('Erfunden: Pro, alternativ Open mit leichterem Ball'));
-  assert.deepEqual(imTraining(dok, 'angabe-haupt--leer').map((e) => e.textContent), ['Gewicht noch nicht bekannt']);
-  assert.deepEqual(imTraining(dok, 'info').map((e) => e.textContent), [STARTGEWICHT_SATZ]);
+  assert.deepEqual(imTraining(dok, 'gewicht-zahl--unbekannt').map((e) => e.textContent), ['?']);
+  assert.deepEqual(imTraining(dok, 'info').map((e) => e.textContent), [fragezeichenSatz()]);
+  // Der Satz steht als Letztes im Rahmen
+  assert.ok(imTraining(dok, 'rahmen')[0].children.at(-1).classList.contains('info'));
 });
 
 test('«Warum?»: zu, auf, Satz, sichere Links, Herkunft; Tageswechsel klappt es zu', () => {
@@ -446,8 +507,10 @@ test('Kriterium 8: Titel und Schritte im Training bleiben Text', () => {
   }]));
   hauptknopf(dok).click();
   assert.equal(imTraining(dok, 'training-titel')[0].textContent, boese);
-  assert.deepEqual(imTraining(dok, 'schritt-text').map((e) => e.textContent), [boese, boese]);
-  assert.equal(imTraining(dok, 'angabe')[0].textContent, boese);
+  // Schritt mit Teil ohne Runden: der Name steht gross im Kopf des Rahmens
+  assert.equal(imTraining(dok, 'rahmen-titel')[0].textContent, boese);
+  assert.deepEqual(imTraining(dok, 'zeile-name').map((e) => e.textContent), [boese]);
+  assert.deepEqual(stueckeIn(imTraining(dok, 'rahmen-unten')[0]), [boese]);
 });
 
 test('Startseite liest den geprüften Plan: ungültige Werte fallen weg, der Rest erscheint (Kriterium 6)', () => {
@@ -458,7 +521,8 @@ test('Startseite liest den geprüften Plan: ungültige Werte fallen weg, der Res
   ]));
   assert.deepEqual(imTraining(dok, 'training-titel').map((e) => e.textContent), ['Erfundener Lauf']);
   hauptknopf(dok).click();
-  assert.deepEqual(imTraining(dok, 'angabe-haupt').map((e) => lesbar(e.textContent)), ['4:45–4:50/km 12,4–12,6 km/h']);
+  const [zeile] = imTraining(dok, 'zeile').map(zeileLesen);
+  assert.deepEqual([zeile.tempo, zeile.ruhig, zeile.menge], ['12,4–12,6 km/h', ['4:45–4:50/km'], '']);
 });
 
 /** Die Karten als einfache Liste: Kennung, Name, Wert, Balken, Satz, Stand. */
@@ -594,8 +658,8 @@ test('Kurs fällt aus: offene Schritte bleiben offen und zeigen das Ausweichtrai
   assert.equal(schritteBereich(dok).hidden, false);
   assert.equal(hauptknopf(dok).textContent, 'Training schliessen');
   assert.equal(hauptknopf(dok).getAttribute('aria-expanded'), 'true');
-  assert.ok(imTraining(dok, 'teile').length === 1, 'Runde mit Teilen ist da');
-  assert.ok(imTraining(dok, 'schritt-text').some((e) => e.textContent === 'Runde mit Stationen'));
+  assert.ok(imTraining(dok, 'rahmen-teile').length === 1, 'Runde mit Teilen ist da');
+  assert.deepEqual(stueckeIn(imTraining(dok, 'rahmen-unterkopf')[0]), ['Runde mit Stationen']);
   // Zugeklappt bleibt zugeklappt
   hauptknopf(dok).click();
   ausweichKnoepfe(dok)[0].click();
@@ -648,16 +712,65 @@ test('Kurs ohne Schritte: Satz vor dem Knopf, nach dem Wechsel erscheint «Train
     ['Training nach Anleitung im Kurs.', 'Für diese Einheit sind noch keine Schritte da. Frag Claude im Chat danach.']);
 });
 
-test('Grosse Angabe mit mehreren Stücken: kein «·» als Text, Vorlesegeräte hören die Trennung', () => {
-  const dok = aufbauen(mitPlan([{ datum: HEUTE, titel: 'Erfunden', schritte: [{ text: 'Erfunden', gewicht: { kg: 9, stufe: 'Pro' } }] }]));
+test('Ruhige Angaben mit mehreren Stücken: kein «·» als Text, Vorlesegeräte hören die Trennung', () => {
+  const dok = aufbauen(mitPlan([{
+    datum: HEUTE,
+    titel: 'Erfunden',
+    schritte: [{ text: 'Erfunden', gewicht: { kg: 9, stufe: 'Pro' }, puls: { von: 130, bis: 145 }, pause: { sek: 120 } }],
+  }]));
   hauptknopf(dok).click();
-  const [zeile] = imTraining(dok, 'angabe-haupt');
-  assert.ok(zeile.classList.contains('angabe-haupt--stuecke'));
-  const stuecke = zeile.children.filter((k) => k.classList.contains('angabe-stueck')).map((k) => lesbar(k.textContent));
-  assert.deepEqual(stuecke, ['9 kg', 'Pro']);
+  const [zeile] = imTraining(dok, 'ruhig');
+  const stuecke = zeile.children.filter((k) => k.classList.contains('ruhig-stueck')).map((k) => lesbar(k.textContent));
+  assert.deepEqual(stuecke, ['Pro', 'Puls 130–145 bpm', 'Pause 2 min']);
   assert.ok(stuecke.every((s) => !s.includes('·')), 'der Punkt kommt aus stil.css');
-  assert.equal(lesbar(zeile.textContent), '9 kg · Pro');
+  assert.equal(lesbar(zeile.textContent), 'Pro · Puls 130–145 bpm · Pause 2 min');
+  assert.equal(sichtbarTief(zeile), 'ProPuls 130–145 bpmPause 2 min');
   const css = readFileSync(new URL('../src/stil.css', import.meta.url), 'utf8');
-  assert.match(css, /\.angabe-haupt--stuecke \{[^}]*overflow-x: clip/, 'Punkt am Zeilenanfang wird weggeschnitten');
-  assert.match(css, /\.angabe-stueck ~ \.angabe-stueck::before \{[^}]*content: '·' \/ ''/);
+  assert.match(css, /\.ruhig \{[^}]*overflow-x: clip/, 'Punkt am Zeilenanfang wird weggeschnitten');
+  assert.match(css, /\.ruhig-stueck ~ \.ruhig-stueck::before \{[^}]*content: '·' \/ ''/);
+});
+
+test('Zeilen: Werte rechts für Vorlesegeräte versteckt, dafür hinter dem Namen (Spec 005, Abschnitt 1)', () => {
+  const dok = aufbauen();
+  tagIn(dok, '2026-12-29').click();
+  hauptknopf(dok).click();
+  const werte = imTraining(dok, 'zeile-werte');
+  assert.equal(werte.length, 5);
+  assert.ok(werte.every((e) => e.getAttribute('aria-hidden') === 'true'));
+  // Wiederholungen: Zahl gross, «Wdh.» klein daneben
+  const [menge] = imTraining(dok, 'zeile').filter((li) => zeileLesen(li).name === 'Klimmzüge')
+    .map((li) => li.finden((k) => k.classList.contains('zeile-menge'))[0]);
+  assert.equal(lesbar(menge.kinder[0].textContent), '4 × 5–6');
+  assert.equal(menge.children[0].className, 'wert-einheit');
+  assert.equal(menge.children[0].textContent, 'Wdh.');
+});
+
+test('Gewichtsspalte: gleiche Breite für alle Zeilen einer Einheit, ohne Gewicht fällt sie weg (Kriterium 2)', () => {
+  const dok = aufbauen(mitPlan([
+    { datum: HEUTE, titel: 'Erfunden A', schritte: [{ text: 'A1', dauerMin: 5 }, { text: 'A2', gewicht: { kg: 102.5 } }] },
+    { datum: HEUTE, titel: 'Erfunden B', schritte: [{ text: 'B1', dauerMin: 5 }] },
+  ]));
+  hauptknopf(dok).click();
+  const [a, b] = imTraining(dok, 'schritte-liste');
+  assert.equal(a.style.getPropertyValue('--gewicht-breite'), 'calc(66px + 0.6em)');
+  assert.ok(!a.classList.contains('schritte-liste--ohne-gewicht'));
+  assert.equal(b.style.getPropertyValue('--gewicht-breite'), '');
+  assert.ok(b.classList.contains('schritte-liste--ohne-gewicht'));
+});
+
+test('Testfall «lange-namen»: lange Pause im Rahmen, langer Name mit «?» und «pro Hand», einzelnes geschätztes Tempo', () => {
+  const dok = aufbauen(testdatenErstellen(HEUTE, 'lange-namen'));
+  tagIn(dok, '2026-12-30').click();
+  hauptknopf(dok).click();
+  assert.equal(lesbar(imTraining(dok, 'rahmen-pause')[0].textContent), 'Pause 1:30 min, nach jeder Runde');
+  const zeilen = imTraining(dok, 'zeile').map(zeileLesen);
+  const lang = zeilen.filter((z) => z.name === 'Schulterdrücken mit Kurzhanteln');
+  assert.deepEqual(lang.map((z) => [z.menge, z.gewicht, z.zusatz]), [
+    ['3 × 8–10 Wdh.', '?', 'pro Hand'],
+    ['8–10 Wdh.', '?', 'pro Hand'],
+  ]);
+  assert.equal(lang[0].vorlesen,
+    'Schulterdrücken mit Kurzhanteln: 3 Runden mit 8 bis 10 Wiederholungen, Gewicht noch nicht bekannt, pro Hand');
+  assert.ok(zeilen.some((z) => z.tempo === 'ca. 12,0 km/h (geschätzt)'));
+  assert.equal(imTraining(dok, 'info').length, 1, 'Satz zum «?» einmal pro Einheit');
 });

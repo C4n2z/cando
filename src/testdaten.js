@@ -191,16 +191,46 @@ function langeStufe(schritt) {
   };
 }
 
-/** Ändert eine Einheit für die Fälle «runde-mit-teilen», «lange-stufe», «ohne-schritte», «gemischt» und «kurs-ohne-schritte». */
+/**
+ * Erfundene Schritte für die Breite bei 320 px (Spec 005): lange Pause im Kopf
+ * des Rahmens, langer Name mit «?» und «pro Hand», einzelnes geschätztes Tempo
+ * und ein breites Gewicht für die Gewichtsspalte.
+ */
+const LANGE_NAMEN = [
+  { text: 'Aufwärmen', dauerMin: 10 },
+  {
+    text: 'Schulterdrücken mit Kurzhanteln',
+    runden: 3,
+    wiederholungen: bereich(8, 10),
+    gewicht: { kg: null, anzahl: 2 },
+    reserve: bereich(1, 2),
+    pause: pause(90),
+  },
+  { text: 'Kreuzheben mit Langhantel', runden: 3, wiederholungen: bereich(5), gewicht: { kg: 102.5 }, pause: pause(120) },
+  {
+    text: 'Runde mit Stationen',
+    runden: 3,
+    pause: pause(90, 'nach jeder Runde'),
+    teile: [
+      { text: 'Laufband', distanzM: 1000, pace: { vonSek: 300, geschaetzt: true }, steigungProzent: 1 },
+      { text: 'Schulterdrücken mit Kurzhanteln', wiederholungen: bereich(8, 10), gewicht: { kg: null, anzahl: 2 } },
+      { text: 'Wall Balls', wiederholungen: bereich(20), gewicht: { kg: 9, stufe: 'Pro' } },
+    ],
+  },
+  { text: 'Auslaufen und Dehnen', dauerMin: 10 },
+];
+
+/** Ändert eine Einheit für die Fälle «runde-mit-teilen», «lange-stufe», «lange-namen», «ohne-schritte», «gemischt» und «kurs-ohne-schritte». */
 function fallAnwenden(einheit, fall) {
   if (fall === 'kurs-ohne-schritte' && einheit.ausweich) {
     const { schritte, warum, quellen, herkunft, ...rest } = einheit;
     return rest;
   }
-  if ((fall === 'runde-mit-teilen' || fall === 'lange-stufe') && einheit.ausweich) {
+  if ((fall === 'runde-mit-teilen' || fall === 'lange-stufe' || fall === 'lange-namen') && einheit.ausweich) {
     // Nichts vom Kurs übernehmen, was das Ausweichtraining nicht selbst hat (Regel 7)
     const { ausweich, warum, quellen, herkunft, ...kurs } = einheit;
     const statt = { ...kurs, ...ausweich };
+    if (fall === 'lange-namen') return { ...statt, schritte: LANGE_NAMEN };
     return fall === 'lange-stufe' ? { ...statt, schritte: statt.schritte.map(langeStufe) } : statt;
   }
   if (fall === 'ohne-schritte' || (fall === 'gemischt' && einheit.id === 'erfunden-mobilitaet')) {
@@ -213,13 +243,14 @@ function fallAnwenden(einheit, fall) {
 /**
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'
- *   | 'runde-mit-teilen' | 'lange-stufe' | 'ohne-schritte' | 'gemischt' | 'kurs-ohne-schritte' | 'zu-neu'} [fall]
+ *   | 'runde-mit-teilen' | 'lange-stufe' | 'lange-namen' | 'ohne-schritte' | 'gemischt' | 'kurs-ohne-schritte' | 'zu-neu'} [fall]
  *   für Tests und Screenshots.
  *   «ohne-zustand»: bei keiner Einheit steht, ob sie erledigt wurde.
  *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
  *   «runde-mit-teilen»: am Mittwoch steht das Ausweichtraining fest an Stelle des Kurses,
  *   auch wenn der Tag vorbei ist (ohne «Kurs fällt aus?»), zum Prüfen der Teile.
  *   «lange-stufe»: wie «runde-mit-teilen», dazu eine lange Stufe und ein unbekanntes Gewicht in einem Teil.
+ *   «lange-namen»: wie «runde-mit-teilen», mit den Schritten aus LANGE_NAMEN.
  *   «ohne-schritte»: keine Einheit hat Schritte oder «Warum?».
  *   «gemischt»: am Mittwoch hat der Kurs Schritte, die Mobilität keine und kein «Warum?».
  *   «kurs-ohne-schritte»: am Mittwoch nur der Kurs, ohne Schritte und «Warum?», mit Ausweichtraining.

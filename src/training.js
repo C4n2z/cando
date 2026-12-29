@@ -151,6 +151,7 @@ function inhaltBestimmen(einheit, art) {
     titel: textOder(einheit.titel, 'Einheit ohne Titel'),
     dauer: dauerGeschaetztText(einheit.dauerMin),
     schritte: Array.isArray(einheit.schritte) ? einheit.schritte : [],
+    anzeigen: Array.isArray(einheit.anzeigen) ? einheit.anzeigen : [],
     warum: warumBestimmen(einheit),
     ohneSchritteSatz: art === 'kurs' ? KURS_OHNE_SCHRITTE_SATZ : OHNE_SCHRITTE_SATZ,
   };

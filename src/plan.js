@@ -5,6 +5,7 @@ import { istDatum, wocheBerechnen } from './datum.js';
 import {
   istObjekt, istZahl, schrittBestimmen, textVon,
 } from './schritt.js';
+import { schrittAnzeigeBestimmen } from './zeile.js';
 
 export const PLAN_SCHEMA = 1;
 export const ARTEN = ['lauf', 'kraft', 'kurs', 'geraet', 'ruhe'];
@@ -52,6 +53,10 @@ function einheitPruefen(einheit, datum, mitAusweich) {
   const schritte = Array.isArray(einheit.schritte)
     ? einheit.schritte.map((schritt) => schrittBestimmen(schritt)).filter(Boolean)
     : [];
+  // Für die kompakte Ansicht (Spec 005): jeder Schritt als Zeile oder Rahmen, aus dem rohen Schritt
+  const anzeigen = Array.isArray(einheit.schritte)
+    ? einheit.schritte.map(schrittAnzeigeBestimmen).filter(Boolean)
+    : [];
   return {
     id: mitAusweich ? textVon(einheit.id) || null : null,
     datum,
@@ -64,6 +69,7 @@ function einheitPruefen(einheit, datum, mitAusweich) {
     warum: textVon(einheit.warum) || null,
     quellen: quellenPruefen(einheit.quellen),
     schritte,
+    anzeigen,
     gewichtUnbekannt: schritte.some((schritt) => schritt.gewichtUnbekannt),
     ausweich: mitAusweich && istObjekt(einheit.ausweich) ? einheitPruefen(einheit.ausweich, datum, false) : null,
   };
