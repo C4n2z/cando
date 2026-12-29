@@ -76,6 +76,7 @@ const ANSICHTEN = [
   { name: 'training-offen-kraft', schritt: aufklappen('2026-12-29') },
   { name: 'training-runde-mit-teilen', fall: 'runde-mit-teilen', schritt: aufklappen('2026-12-30') },
   { name: 'training-lange-stufe', fall: 'lange-stufe', schritt: aufklappen('2026-12-30') },
+  { name: 'training-lange-namen', fall: 'lange-namen', schritt: aufklappen('2026-12-30') },
   {
     name: 'training-warum-offen',
     schritt: async (tab) => {
@@ -173,6 +174,27 @@ function seitePruefen() {
     if (r.left < -0.5 || r.right > breite + 0.5) probleme.push(`${name} ragt über den Rand`);
     if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') {
       probleme.push(`${name} ist abgeschnitten («${e.textContent}»)`);
+    }
+  }
+  // Spec 005, Kriterium 2: Mengen und Gewichte einer Einheit stehen untereinander, auch im Rahmen
+  for (const [nummer, liste] of [...document.querySelectorAll('.schritte-liste')].entries()) {
+    if (liste.getClientRects().length === 0) continue;
+    for (const [klasse, kante] of [['zeile-menge', 'right'], ['zeile-gewicht', 'left'], ['zeile-gewicht', 'right']]) {
+      const kanten = [...liste.querySelectorAll(`.${klasse}`)].map((e) => e.getBoundingClientRect()[kante]);
+      if (kanten.length > 1 && Math.max(...kanten) - Math.min(...kanten) > 1) {
+        probleme.push(`Einheit ${nummer + 1}: .${klasse} steht nicht untereinander (${kante})`);
+      }
+    }
+  }
+  // Spec 005, Abschnitt 1: Menge und Gewicht stehen neben oder direkt unter dem Namen,
+  // nie unter km/h oder den ruhigen Angaben
+  for (const zeile of document.querySelectorAll('.zeile')) {
+    const werte = zeile.querySelector(':scope > .zeile-werte');
+    const unten = zeile.querySelector(':scope > .zeile-unten');
+    if (!werte || !unten || zeile.getClientRects().length === 0) continue;
+    if (werte.getBoundingClientRect().bottom > unten.getBoundingClientRect().top + 0.5) {
+      const name = zeile.querySelector('.zeile-name').firstChild.textContent;
+      probleme.push(`Zeile «${name}»: Menge steht neben oder unter den ruhigen Angaben`);
     }
   }
   return probleme;

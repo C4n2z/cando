@@ -14,7 +14,7 @@ import { umgebungErkennen } from './umgebung.js';
 // Unbekannte Werte gelten als «normal». Im Artefakt zählt es nie.
 const FAELLE = [
   'normal', 'ohne-tagesform', 'ohne-empfehlung', 'ohne-plan', 'ohne-zustand', 'ohne-kartenwerte',
-  'runde-mit-teilen', 'lange-stufe', 'ohne-schritte', 'gemischt', 'kurs-ohne-schritte', 'zu-neu',
+  'runde-mit-teilen', 'lange-stufe', 'lange-namen', 'ohne-schritte', 'gemischt', 'kurs-ohne-schritte', 'zu-neu',
 ];
 
 /** Karten und Hinweis auf Testdaten: nur lokal sichtbar. */

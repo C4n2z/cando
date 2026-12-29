@@ -24,7 +24,12 @@ class Element {
     this.hidden = false;
     this.type = '';
     this.dataset = {};
-    this.style = {};
+    // Nur CSS-Variablen, wie style.setProperty('--name', wert)
+    const stile = new Map();
+    this.style = {
+      setProperty: (name, wert) => stile.set(name, String(wert)),
+      getPropertyValue: (name) => stile.get(name) ?? '',
+    };
     const klassen = new Set();
     this.klassen = klassen;
     this.classList = {
