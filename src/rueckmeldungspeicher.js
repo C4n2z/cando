@@ -83,9 +83,10 @@ function inhaltText(schluessel, dokument) {
  * danach der Reihe nach hinaus. Wartet für eine Einheit schon ein neuerer Stand, meldet
  * ein älterer Versuch dieser Einheit kein «fehler» mehr: Dann zählt die Uhr des neueren.
  * Ist ein Versuch gelungen und der vorgemerkte Stand derselben Einheit inhaltlich gleich
- * (ohne «gespeichert»), wird er nicht nochmals geschickt: Doppeltes Tippen speichert einmal.
- * Ist er anders, meldet er beim Losschicken wieder «speichert», mit neuer Uhr, und danach
- * «gespeichert» oder «fehler», auch wenn er vorher schon «fehler» gemeldet hatte.
+ * (ohne «gespeichert»), wird er nicht nochmals geschickt: Doppeltes Tippen speichert einmal,
+ * auch wenn andere Einheiten dazwischen warten. Ist er anders, meldet er gleich nach
+ * «gespeichert» wieder «speichert», mit neuer Uhr ab dann, und später «gespeichert» oder
+ * «fehler», auch wenn er vorher schon «fehler» gemeldet hatte.
  *
  * @param {{ schreiben: (schluessel: string, dokument: object) => Promise<void>,
  *   melden: (zustand: object) => void, wartezeitMs?: number,
@@ -131,8 +132,20 @@ export function rueckmeldungSpeichererErstellen({
    */
   function neuMelden(versuch) {
     versuch.fehlerGemeldet = false;
+    uhrStellen(versuch); // vor «melden»: ersetzt ein speichern() daraus ihn, stoppt es diese Uhr
     melden({ zustand: 'speichert', schluessel: versuch.schluessel });
-    uhrStellen(versuch);
+  }
+
+  /** Nach einem gelungenen Versuch: den wartenden Stand derselben Einheit weglassen oder neu melden. */
+  function wartendenNachErfolg(versuch) {
+    const naechster = vorgemerkt.get(versuch.schluessel);
+    if (naechster === undefined) return;
+    if (gleicherInhalt(versuch, naechster)) {
+      vorgemerkt.delete(versuch.schluessel);
+      uhrStoppen(naechster); // gleicher Inhalt ist schon gespeichert
+      return;
+    }
+    neuMelden(naechster);
   }
 
   function senden(versuch) {
@@ -146,22 +159,18 @@ export function rueckmeldungSpeichererErstellen({
     uhrStoppen(versuch);
     // «laufend» bleibt gesetzt, bis klar ist, was als Nächstes kommt. So wird ein
     // speichern() direkt aus «melden» vorgemerkt und läuft nicht neben dem nächsten.
-    if (gelungen) melden({ zustand: 'gespeichert', schluessel: versuch.schluessel, dokument: versuch.dokument });
-    else fehlerMelden(versuch);
-    laufend = null;
-    for (const [schluessel, naechster] of vorgemerkt) {
-      vorgemerkt.delete(schluessel);
-      if (gelungen && gleicherInhalt(versuch, naechster)) {
-        uhrStoppen(naechster); // gleicher Inhalt ist schon gespeichert
-        continue;
-      }
-      if (gelungen && naechster.schluessel === versuch.schluessel) {
-        laufend = naechster; // ein speichern() aus «melden» wird so vorgemerkt
-        neuMelden(naechster);
-      }
-      senden(naechster);
-      return;
+    if (gelungen) {
+      melden({ zustand: 'gespeichert', schluessel: versuch.schluessel, dokument: versuch.dokument });
+      wartendenNachErfolg(versuch);
+    } else {
+      fehlerMelden(versuch);
     }
+    laufend = null;
+    const erster = vorgemerkt.entries().next();
+    if (erster.done) return;
+    const [schluessel, naechster] = erster.value;
+    vorgemerkt.delete(schluessel);
+    senden(naechster);
   }
 
   function speichern(schluessel, dokument) {

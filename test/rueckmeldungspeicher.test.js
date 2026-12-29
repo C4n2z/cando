@@ -426,3 +426,56 @@ test('Speichern: speichern() direkt in der erneuten «speichert»-Meldung schrei
   await warten();
   assert.deepEqual(versuche.map((v) => v.schluessel), [S, S, S2]);
 });
+
+test('Speichern: wartet eine andere Einheit dazwischen, meldet der neuere Stand trotzdem wieder', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  uhrAblaufen(t, 1);
+  t.speicherer.speichern(S2, dokument(5));
+  t.speicherer.speichern(S, dokument(8));
+  uhrAblaufen(t, 3);
+  t.versuche[0].gelingen();
+  await warten();
+  await warten();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'speichert', schluessel: S }, 'direkt nach «gespeichert» von Stand 7');
+  t.versuche[1].gelingen(); // S2
+  await warten();
+  await warten();
+  assert.equal(t.versuche[2].dokument.anstrengung, 8);
+  t.versuche[2].scheitern(new Error('weg'));
+  await warten();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'fehler', schluessel: S });
+});
+
+test('Speichern: «gespeichert» einer anderen Einheit lässt einen Stand mit «fehler» in Ruhe', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.speicherer.speichern(S2, dokument(5));
+  uhrAblaufen(t, 2);
+  uhrAblaufen(t, 1);
+  assert.deepEqual(t.meldungen.filter((m) => m.schluessel === S2).map((m) => m.zustand), ['speichert', 'fehler']);
+  t.versuche[0].gelingen();
+  await warten();
+  await warten();
+  assert.deepEqual(t.meldungen.filter((m) => m.schluessel === S2).map((m) => m.zustand), ['speichert', 'fehler'],
+    'kein neues «speichert» für S2');
+  assert.equal(t.uhren.size, 0, 'keine neue Uhr für S2');
+});
+
+test('Speichern: gleicher Stand mit einer anderen Einheit dazwischen wird nur einmal geschrieben', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.speicherer.speichern(S2, dokument(5));
+  t.speicherer.speichern(S, dokument(7, '2026-12-29T18:30:01.000Z'));
+  t.versuche[0].gelingen();
+  await warten();
+  await warten();
+  t.versuche[1].gelingen();
+  await warten();
+  await warten();
+  assert.deepEqual(t.versuche.map((v) => v.schluessel), [S, S2]);
+  assert.equal(t.uhren.size, 0);
+});
