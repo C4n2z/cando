@@ -26,10 +26,13 @@ Can prüft jede Änderung selbst, bevor sie in main kommt.
 
 ## Arbeitsweise
 - Nie auf main arbeiten. Für jede Aufgabe einen eigenen Branch: feature/, fix/, docs/ oder chore/.
-- Kleine Schritte: ein Pull Request pro Aufgabe, in 10 bis 15 Minuten prüfbar.
-  Wird eine Aufgabe grösser als etwa 500 Zeilen (Code und Tests), teile sie
-  selbst in mehrere PRs auf, ohne zu fragen. Den nächsten Teil erst beginnen,
-  wenn Can den vorherigen gemergt hat.
+- Ein Pull Request pro Auftrag, auch wenn er mehrere Teile hat. Er enthält eine
+  ganze Funktion, die Can ausprobieren kann, nicht nur Grundlagen dafür.
+  Richtwert: bis etwa 1500 Zeilen (Code und Tests). Wird er grösser, teile ihn
+  selbst in möglichst wenige PRs auf, ohne zu fragen. Den nächsten Teil erst
+  beginnen, wenn Can den vorherigen gemergt hat.
+- Im PR pro Teil ein eigener Commit, damit sich Fehler leicht finden lassen.
+- Kleine Fixes am Rand kommen als eigener Commit in denselben PR.
 - Commit-Nachrichten: kurz, auf Deutsch, als Befehl formuliert.
 - Pull-Request-Beschreibung immer nach `.github/pull_request_template.md`.
 - Änderungen so erklären, dass ein Einsteiger sie versteht.

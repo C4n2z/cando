@@ -44,6 +44,12 @@ Spec, im Code und in der Sammlung `rueckmeldung` bleibt es bei «Rückmeldung».
     0,5 bis 500 kg ein.», gespeichert wird nicht, der Fokus geht dorthin. Hat die Zahl
     mehr als eine Stelle nach dem Komma («50,25»), steht dort «Gib höchstens eine
     Stelle nach dem Komma ein.»
+  - Gewicht geändert, aber kein Ergebnis gewählt: Bei der Übung steht ruhig «Tippe
+    noch an, wie es ging, oder leere das Feld.», gespeichert wird nicht, der Fokus geht
+    zum ersten Ergebnisknopf dieser Übung. Geändert heisst: nicht leer und anders als
+    der vorausgefüllte Wert («50» und «50,0» sind gleich). Die Meldung verschwindet,
+    sobald ein Ergebnis gewählt, das Feld geleert oder der alte Wert zurück ist. Ein
+    leeres Feld oder ein unverändertes Gewicht ohne Ergebnis fällt still weg.
 - **Schmerzen oder krank:** Schalter, am Anfang aus. Eingeschaltet steht darunter:
   «Mach Pause oder nur Lockeres. Wird es nicht besser, lass es abklären.»
 - **Notiz:** freiwillig, tippen oder sprechen. Das Feld wächst mit dem Text und hat
@@ -144,7 +150,7 @@ selben Tag die später gespeicherte.
   und schickt ihn danach.
 - Kommt die Antwort später doch noch: Ohne Änderung seither klappt das Formular zu
   und gilt als gespeichert. Mit Änderung bleibt es offen, ruhig steht «Der frühere
-  Stand ist gespeichert.»
+  Stand ist gespeichert.» Auch ein geändertes Gewicht ohne Ergebnis zählt als Änderung.
 - Gelesen werden die Rückmeldungen der letzten 60 Tage, einmal beim Start und beim
   Zurückkehren zusammen mit dem stillen Neuladen des Plans. Lassen sie sich nicht
   laden, erscheint das Training trotzdem, mit «?» und dem ruhigen Satz «Deine
@@ -158,7 +164,18 @@ selben Tag die später gespeicherte.
   den Bereich erst neu, wenn es gespeichert oder abgebrochen ist. Wählt Can einen
   anderen Tag, schliesst er das Training, wechselt er mit «Kurs fällt aus?» oder
   öffnet er ein anderes Formular, fragt die Seite bei geänderten Eingaben selbst
-  (kein Browser-Dialog): «Eingaben verwerfen?»
+  (kein Browser-Dialog): «Eingaben verwerfen?» Das gilt auch für «Abbrechen».
+  - Die Frage steht im Formular an der Stelle von «Feedback speichern» und
+    «Abbrechen», mit «Weiter ausfüllen» (Hauptknopf) und «Verwerfen». Ohne geänderte
+    Eingaben kommt sie nicht.
+  - Darunter steht «Deine Eingaben sind nicht gespeichert.» Läuft das Speichern genau
+    dieser Eingaben noch: «Dein Feedback wird gerade gespeichert. Verwerfen schliesst nur
+    das Formular.» Ist ein früherer Stand gespeichert oder unterwegs: «Deine letzten
+    Änderungen sind nicht gespeichert.»
+  - Kommt die Antwort, während die Frage steht: Ohne Änderung seither schliesst das
+    Formular, und der Wunsch wird ausgeführt. Sonst bleibt die Frage.
+  - Ein neuer Plan oder Tag erscheint erst, wenn das Formular zu ist. Gibt es den
+    gewünschten Tag in einer neuen Woche nicht, gilt heute.
 - Inhalte von Rückmeldungen kommen nie in die Konsole. Lesen und schreiben darf im
   Datenspeicher nur Can.
 - **Lokal:** nur im Arbeitsspeicher, mit erfundenen Rückmeldungen als Testdaten.
@@ -254,11 +271,11 @@ rueckmeldung/<datum>_<id>:
 - Keine neuen Pakete. Rechnen, Speichern und Anzeige getrennt, zum Beispiel
   `src/rueckmeldung.js`, `src/vorschlag.js`, `src/rueckmeldungspeicher.js`.
 - Das heutige Datum und die Uhr werden übergeben.
-- Sieben kleine PRs: 6-1 Daten prüfen, 6-2 Vorschlag rechnen, 6-3 Laden und
+- Sieben Teile: 6-1 Daten prüfen, 6-2 Vorschlag rechnen, 6-3 Laden und
   Speichern, 6-4 Formular, 6-5 Offenes Formular schützen, 6-6 Vorschlag und Hinweis
   anzeigen, 6-7 Notiz sprechen. Bis 6-3 ändert sich an der Oberfläche nichts. Mit 6-4
   muss das stille Neuladen ein offenes Formular schon in Ruhe lassen, 6-5 bringt die
-  Nachfrage und die übrigen Fälle.
+  Nachfrage und die übrigen Fälle. Mehrere Teile dürfen in einen PR.
 
 ## Vorlage
 Alle Werte sind erfunden. Zum Ansehen als HTML-Datei speichern. Die Masse sind
