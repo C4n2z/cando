@@ -1,6 +1,6 @@
 // Startet CanDo: lokal mit erfundenen Testdaten, im Artefakt mit dem Plan aus dem
 // Datenspeicher (Spec 004, Abschnitte 1 und 2). Im Artefakt nie Testdaten.
-// Neuer Tag und Neuladen beim Zurückkehren auf die Seite folgen in einem eigenen Teil.
+// Kehrt man auf die Seite zurück, springt sie auf einen neuen Tag und lädt den Plan still neu.
 // Fenster, Dokument und Uhr werden übergeben, damit Tests sie nachbauen können.
 import { isoAusDatum } from './datum.js';
 import { kopfOhneLiveDaten } from './kopf.js';
@@ -29,37 +29,64 @@ function erfundenesZeigen(dokument, sichtbar) {
 export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   const umgebung = umgebungErkennen(fenster);
   dokument.documentElement.dataset.umgebung = umgebung;
-  const heute = isoAusDatum(jetzt());
+  let heute = isoAusDatum(jetzt());
+
+  /** Ruft «tun» mit dem heutigen Tag auf, wenn die Seite wieder sichtbar ist. Nie in einer Schleife. */
+  const beimZurueckkehren = (tun) => dokument.addEventListener('visibilitychange', () => {
+    if (dokument.visibilityState === 'visible') tun(isoAusDatum(jetzt()));
+  });
 
   if (umgebung === 'lokal') {
     const fall = FAELLE.includes(fenster?.candoTestfall) ? fenster.candoTestfall : 'normal';
     erfundenesZeigen(dokument, true);
     startseiteAufbauen(dokument, testdatenErstellen(heute, fall), heute);
+    // Neuer Tag: alles neu, auch Kopf und Karten, denn die Testdaten hängen am Datum.
+    beimZurueckkehren((neu) => {
+      if (neu === heute) return;
+      heute = neu;
+      startseiteAufbauen(dokument, testdatenErstellen(heute, fall), heute);
+    });
     return;
   }
 
   erfundenesZeigen(dokument, false);
-  const schluessel = planSchluessel(heute);
+  const schluessel = () => planSchluessel(heute);
   let lader = null;
   const seite = startseiteErstellen(dokument, heute, kopfOhneLiveDaten(), {
-    nochmals: () => lader.laden(schluessel),
+    nochmals: () => lader.laden(schluessel()),
   });
 
   // Ein Fehler beim Anzeigen darf die Seite nicht leer lassen: Dann gilt der Plan als fehlerhaft.
-  function melden(stand) {
-    if (stand.schluessel !== schluessel) return;
+  function sicherAnzeigen(anzeigen) {
     try {
-      seite.planSetzen(stand);
+      anzeigen();
     } catch (fehler) {
       console.error('CanDo: Plan lässt sich nicht anzeigen', fehler);
       seite.planSetzen({ zustand: 'unlesbar' });
     }
   }
 
+  function melden(stand) {
+    if (stand.schluessel !== schluessel()) return;
+    sicherAnzeigen(() => seite.planSetzen(stand));
+  }
+
   lader = planLaderErstellen({
     lesen: (s) => planLesen(fenster.claude, s),
     melden,
     zeitgeber: fenster,
+    zeit: () => jetzt().getTime(),
   });
-  lader.laden(schluessel);
+  lader.laden(schluessel());
+
+  // Neuer Tag: Tag wechseln. In einer neuen Woche (oder nach einem Ladefehler) lädt laden() den Plan.
+  // Sonst lädt auffrischen() still neu, wenn die letzte Antwort älter als 5 Minuten ist.
+  beimZurueckkehren((neu) => {
+    if (neu !== heute) {
+      heute = neu;
+      sicherAnzeigen(() => seite.heuteSetzen(neu));
+      if (lader.laden(schluessel())) return;
+    }
+    lader.auffrischen(schluessel());
+  });
 }

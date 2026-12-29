@@ -7,7 +7,7 @@ import { GEWICHT_UNBEKANNT, angabenTeilen, startgewichtSatz } from './schritt.js
 import {
   FEHLER_SATZ, FEHLER_TITEL, FEHLT_SATZ, IM_CHAT_FRAGEN, LADEN_TITEL, NOCHMALS_KNOPF,
   OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, UNLESBAR_SATZ, UNLESBAR_TITEL, ZU_NEU_SATZ, ZU_NEU_TITEL, ZU_NEU_TUN,
-  tagWort, tageszeileBestimmen, trainingBestimmen, wochenplanBestimmen,
+  einheitSchluessel, tagWort, tageszeileBestimmen, trainingBestimmen, trainingsDesTags, wochenplanBestimmen,
 } from './training.js';
 
 /** Neues Element mit Klasse und Text. */
@@ -206,6 +206,7 @@ function warumBlock(dokument, warum, kennung, titel) {
   if (titel) knopf.append(element(dokument, 'span', 'nur-vorlesen', ` ${titel}`));
   knopf.setAttribute('aria-expanded', 'false');
   knopf.setAttribute('aria-controls', kennung);
+  knopf.setAttribute('data-fokus', kennung);
 
   const inhalt = element(dokument, 'div', 'warum-inhalt');
   inhalt.id = kennung;
@@ -296,7 +297,7 @@ function ohnePlanZeigen(dokument, bereich, zustand, nochmals) {
  * «wahl»: { gewaehlt, offen, umschalten, nochmals }. gewaehlt sind die Einheiten mit
  * «Kurs fällt aus?», offen heisst: die Schritte stehen aufgeklappt da (nach
  * «Kurs fällt aus?»). umschalten wird mit dem Schlüssel der Einheit gerufen.
- * Knöpfe tragen «data-fokus», damit der Fokus nach dem Neubau zurückfindet.
+ * Bedienelemente tragen «data-fokus», damit der Fokus nach dem Neubau zurückfindet.
  */
 function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
   if (ohnePlanZeigen(dokument, bereich, wochenplan.zustand, wahl.nochmals)) return;
@@ -336,6 +337,7 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
   teile.push(...training.einheiten.map((einheit) => einheitBlock(dokument, einheit, blockOptionen(einheit))));
   const knopf = hauptknopf(dokument, '');
   knopf.setAttribute('aria-controls', 'schritte');
+  knopf.setAttribute('data-fokus', 'training');
   const schritte = schritteBlock(dokument, training.einheiten);
   const aufklappen = (offen) => {
     schritte.hidden = !offen;
@@ -422,21 +424,44 @@ const ANSAGE = {
   'zu-neu': ZU_NEU_SATZ,
 };
 
+/** Schlüssel aller Einheiten der Woche, die ein Ausweichtraining haben. */
+function ausweichSchluessel(einheiten, heuteIso) {
+  const schluessel = new Set();
+  for (const tag of wocheBerechnen(heuteIso)) {
+    trainingsDesTags(einheiten, tag.iso).forEach((einheit, position) => {
+      if (einheit.ausweich) schluessel.add(einheitSchluessel(einheit, tag.iso, position));
+    });
+  }
+  return schluessel;
+}
+
+/** Montag der Woche um «iso», um zu erkennen, ob ein neuer Tag in einer neuen Woche liegt. */
+const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
+
 /**
- * Startseite, die später den Plan bekommt. Am Anfang steht im Trainingsbereich «Plan wird geladen».
+ * Startseite, die sich später ändern lässt: neuer Plan, neuer Tag.
+ * Am Anfang steht im Trainingsbereich «Plan wird geladen».
  * @param {Document} dokument
- * @param {string} heuteIso zum Beispiel «2026-12-31»
+ * @param {string} heuteStart zum Beispiel «2026-12-31»
  * @param {object} kopf aus kopfBestimmen oder kopfOhneLiveDaten (kopf.js)
  * @param {{ nochmals?: () => void }} [optionen] «nochmals» lädt nach «Nochmals versuchen» neu.
- * @returns {{ planSetzen: (stand: object) => void }} planSetzen bekommt den Zustand vom Lader.
+ * @returns {{ planSetzen: (stand: object) => void, heuteSetzen: (iso: string) => void }}
+ *   planSetzen bekommt den Zustand vom Lader. Mit «hintergrund: true» (stilles Neuladen)
+ *   bleiben auch offene Schritte offen. Gewählter Tag, «Kurs fällt aus?» und Fokus bleiben immer,
+ *   solange es sie im Neubau noch gibt. heuteSetzen wechselt auf einen neuen Tag.
  */
-export function startseiteErstellen(dokument, heuteIso, kopf, { nochmals = () => {} } = {}) {
-  let wochenplan = wochenplanAus({ zustand: 'laden' }, heuteIso);
+export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () => {} } = {}) {
+  let heuteIso = heuteStart;
+  let stand = { zustand: 'laden' };
+  let wochenplan = wochenplanAus(stand, heuteIso);
   // «Kurs fällt aus?» gilt nur, bis die Seite geschlossen wird. Gespeichert wird nichts.
   const gewaehlt = new Set();
   let gewaehlterTag = heuteIso;
   // Nach «Nochmals versuchen» folgt der Fokus dem Laden, bis eine Antwort da ist.
   let fokusFolgen = false;
+  // Ging der Fokus beim Neubau verloren, während der Plan lädt (zum Beispiel neue Woche):
+  // das Element, das ihn hatte. Mit der Antwort bekommt er genau einmal ein neues Ziel.
+  let fokusOffen = null;
   let knoepfe = [];
   const zeile = dokument.getElementById('tageszeile');
   const woche = dokument.getElementById('woche');
@@ -445,6 +470,8 @@ export function startseiteErstellen(dokument, heuteIso, kopf, { nochmals = () =>
   function wocheBauen() {
     knoepfe = wocheBerechnen(heuteIso).map((tag) => {
       const knopf = tagKnopf(dokument, tag, tagWort(wochenplan.einheiten, tag.iso), OFFEN[wochenplan.zustand]);
+      // Am Datum, nicht am Wochentag: So steht der Fokus nie auf einem Knopf, der nur gleich heisst.
+      knopf.setAttribute('data-fokus', `tag:${tag.iso}`);
       knopf.setAttribute('aria-pressed', String(tag.iso === gewaehlterTag));
       knopf.addEventListener('click', () => waehlen(tag.iso));
       return { iso: tag.iso, knopf };
@@ -469,8 +496,48 @@ export function startseiteErstellen(dokument, heuteIso, kopf, { nochmals = () =>
     erste.focus();
   }
 
+  /** Nach einer Antwort: bei «Plan nicht geladen» auf «Nochmals versuchen», sonst auf die erste Zeile. */
+  function antwortFokussieren(zustand) {
+    if (zustand === 'fehler') fokusSuchen(bereich, 'nochmals')?.focus();
+    else ersteZeileFokussieren();
+  }
+
+  /**
+   * Wo der Fokus vor einem Neubau liegt: { element, kennung } oder null, wenn er nicht
+   * in Woche oder Training liegt. «kennung» ist leer, wenn das Element kein «data-fokus» hat.
+   */
+  function fokusMerken() {
+    const aktiv = dokument.activeElement;
+    if (!aktiv || !(woche.contains(aktiv) || bereich.contains(aktiv))) return null;
+    return { element: aktiv, kennung: aktiv.getAttribute('data-fokus') ?? '' };
+  }
+
+  /**
+   * Fokus nach dem Neubau auf dasselbe Bedienelement. Gibt es das nicht mehr oder ist es versteckt:
+   * auf die erste Zeile im Training. Lädt der Plan gerade, wartet der Fokus auf die Antwort,
+   * damit er nicht zweimal springt («Plan wird geladen», dann der Plan).
+   */
+  function fokusZurueck(gemerkt) {
+    if (gemerkt === null) return;
+    const ziel = gemerkt.kennung ? fokusSuchen(woche, gemerkt.kennung) ?? fokusSuchen(bereich, gemerkt.kennung) : null;
+    if (ziel && !ziel.closest?.('[hidden]')) ziel.focus();
+    else if (wochenplan.zustand === 'laden') fokusOffen = gemerkt.element;
+    else ersteZeileFokussieren();
+  }
+
+  /** Woche und Training aus «stand» neu bauen. «offen»: Schritte bleiben aufgeklappt. */
+  function neuBauen(offen) {
+    wochenplan = wochenplanAus(stand, heuteIso);
+    // Die Wahl «Kurs fällt aus?» bleibt nur für Einheiten, die noch ein Ausweichtraining haben.
+    const moeglich = ausweichSchluessel(wochenplan.einheiten, heuteIso);
+    for (const schluessel of [...gewaehlt]) if (!moeglich.has(schluessel)) gewaehlt.delete(schluessel);
+    wocheBauen();
+    zeigen(offen);
+  }
+
   function nochmalsVersuchen() {
     fokusFolgen = true;
+    fokusOffen = null;
     nochmals();
   }
 
@@ -491,19 +558,47 @@ export function startseiteErstellen(dokument, heuteIso, kopf, { nochmals = () =>
   }
 
   function planSetzen(neu) {
-    wochenplan = wochenplanAus(neu, heuteIso);
-    wocheBauen();
-    zeigen(false);
-    if (!fokusFolgen) return;
-    if (neu.zustand === 'fehler') fokusSuchen(bereich, 'nochmals')?.focus();
-    else ersteZeileFokussieren();
-    if (neu.zustand !== 'laden') fokusFolgen = false;
+    const gemerkt = fokusMerken();
+    const offen = neu.hintergrund === true && dokument.getElementById('schritte')?.hidden === false;
+    stand = neu;
+    neuBauen(offen);
+    if (fokusFolgen) {
+      if (neu.zustand === 'fehler') antwortFokussieren('fehler');
+      else ersteZeileFokussieren();
+      if (neu.zustand !== 'laden') fokusFolgen = false;
+      return;
+    }
+    // Wartet der Fokus auf diese Antwort, und hat ihn inzwischen nichts anderes bekommen?
+    if (fokusOffen !== null && gemerkt === null) {
+      const aktiv = dokument.activeElement;
+      if (aktiv !== fokusOffen && aktiv !== null && aktiv !== dokument.body) fokusOffen = null;
+      else if (neu.zustand !== 'laden') {
+        fokusOffen = null;
+        antwortFokussieren(neu.zustand);
+      }
+      return;
+    }
+    fokusOffen = null;
+    fokusZurueck(gemerkt);
+  }
+
+  // Neuer Tag (zum Beispiel nach Mitternacht): Datum, Woche und Training auf den neuen Tag.
+  // In einer neuen Woche gilt der alte Plan nicht mehr: Dann steht «Plan wird geladen».
+  function heuteSetzen(iso) {
+    if (iso === heuteIso) return;
+    const gemerkt = fokusMerken();
+    if (montagVon(iso) !== montagVon(heuteIso)) stand = { zustand: 'laden' };
+    heuteIso = iso;
+    gewaehlterTag = iso;
+    dokument.getElementById('datum').textContent = datumLang(iso);
+    neuBauen(false);
+    fokusZurueck(gemerkt);
   }
 
   kopfFuellen(dokument, kopf, heuteIso);
   wocheBauen();
   zeigen(false);
-  return { planSetzen };
+  return { planSetzen, heuteSetzen };
 }
 
 /**

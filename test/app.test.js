@@ -1,11 +1,11 @@
-// Tests für den Start der App (Spec 004, Abschnitte 1 und 2) mit der DOM-Nachbildung.
-// claude.use("db") und die Uhr sind nachgebaut. Alle Daten sind erfunden.
+// Tests für den Start der App (Spec 004, Abschnitte 1 und 2) und das Zurückkehren auf die Seite
+// mit der DOM-Nachbildung. claude.use("db") und die Uhr sind nachgebaut. Alle Daten sind erfunden.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { appStarten } from '../src/app.js';
 import { LIVE_DATEN_SATZ } from '../src/kopf.js';
-import { WARTEZEIT_MS } from '../src/planspeicher.js';
+import { AUFFRISCHEN_NACH_MS, WARTEZEIT_MS } from '../src/planspeicher.js';
 import { testdatenErstellen } from '../src/testdaten.js';
 import { dokumentErstellen, kennungenAus } from './hilfen/mini-dom.js';
 
@@ -47,9 +47,24 @@ function artefakt(antwort, { start = new Date(2026, 11, 31, 9, 0), speicher } = 
       zeit += ms;
       for (const [id, uhr] of [...uhren]) if (uhr.bis <= zeit) { uhren.delete(id); uhr.f(); }
     },
+    /** Uhr auf einen festen Zeitpunkt, ohne Zeitgeber auszulösen (die Seite war versteckt). */
+    zeitSetzen(datum) {
+      zeit = datum.getTime();
+      uhren.clear();
+    },
+    verstecken() {
+      dokument.visibilityState = 'hidden';
+      dokument.ausloesen('visibilitychange');
+    },
+    zurueckkehren() {
+      dokument.visibilityState = 'visible';
+      dokument.ausloesen('visibilitychange');
+    },
   };
   return t;
 }
+
+const MINUTE = 60 * 1000;
 
 test('Artefakt: «Plan wird geladen», dann der Plan; Kopf ohne Tagesform, keine Karten, kein Hinweis', async () => {
   const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')));
@@ -152,6 +167,231 @@ test('Kriterium 1: am Sonntag über den Jahreswechsel gilt der Plan der Woche mi
   assert.deepEqual(t.gelesen, ['plan/2026-12-28']);
   assert.equal(t.tag('2027-01-03').getAttribute('aria-current'), 'date');
   assert.match(t.text(), /^Heute/);
+});
+
+test('Zurückkehren nach über 5 Minuten: neuer Plan ersetzt den alten still, Tag, Schritte und Fokus bleiben', async () => {
+  const neu = erfundenerPlan('2026-12-31');
+  neu.einheiten.find((e) => e.id === 'erfunden-mobilitaet').titel = 'Erfundene neue Mobilität';
+  let aktuell = erfundenerPlan('2026-12-31');
+  const t = artefakt(() => schnappschuss(aktuell));
+  await warten();
+  t.tag('2026-12-30').click();
+  t.hauptknopf().click();
+  t.hauptknopf().focus();
+  const alterKnopf = t.hauptknopf();
+
+  t.vorspulen(AUFFRISCHEN_NACH_MS - MINUTE);
+  t.zurueckkehren();
+  await warten();
+  assert.equal(t.gelesen.length, 1, 'nach 4 Minuten wird nicht neu geladen');
+
+  t.vorspulen(2 * MINUTE);
+  aktuell = neu;
+  t.zurueckkehren();
+  assert.doesNotMatch(t.text(), /Plan wird geladen/, 'der alte Plan bleibt stehen, nichts blinkt');
+  await warten();
+  assert.equal(t.gelesen.length, 2);
+  assert.match(t.text(), /Erfundene neue Mobilität/);
+  assert.equal(t.tag('2026-12-30').getAttribute('aria-pressed'), 'true', 'der gewählte Tag bleibt');
+  assert.equal(t.hauptknopf().getAttribute('aria-expanded'), 'true', 'offene Schritte bleiben offen');
+  assert.notEqual(t.hauptknopf(), alterKnopf);
+  assert.equal(t.dokument.activeElement, t.hauptknopf(), 'der neue Hauptknopf hat den Fokus');
+});
+
+test('Zurückkehren: gleicher Inhalt baut nichts neu, ein Fehler lässt den alten Plan stehen', async () => {
+  let fehler = false;
+  const t = artefakt(() => {
+    if (fehler) throw new Error('erfundener Fehler');
+    return schnappschuss(erfundenerPlan('2026-12-31'));
+  });
+  await warten();
+  const vorher = t.training().children[0];
+  t.vorspulen(AUFFRISCHEN_NACH_MS + MINUTE);
+  t.zurueckkehren();
+  await warten();
+  assert.equal(t.gelesen.length, 2);
+  assert.equal(t.training().children[0], vorher, 'gleicher Inhalt: nichts neu gebaut');
+
+  fehler = true;
+  t.vorspulen(AUFFRISCHEN_NACH_MS + MINUTE);
+  t.zurueckkehren();
+  await warten();
+  assert.equal(t.gelesen.length, 3);
+  assert.equal(t.training().children[0], vorher, 'Fehler: der alte Plan bleibt');
+  assert.match(t.text(), /^Heute/);
+});
+
+test('Zurückkehren: Ausweichtraining gibt es nicht mehr → die Wahl fällt weg, Fokus auf die erste Zeile', async () => {
+  const neu = erfundenerPlan('2026-12-30');
+  delete neu.einheiten.find((e) => e.id === 'erfunden-kurs').ausweich;
+  let aktuell = erfundenerPlan('2026-12-30');
+  const t = artefakt(() => schnappschuss(aktuell), { start: new Date(2026, 11, 30, 9, 0) });
+  await warten();
+  const ausweich = () => t.training().finden((e) => e.classList.contains('ausweich-knopf'))[0];
+  ausweich().click();
+  assert.match(t.text(), /Statt HYROX-Kurs/);
+  assert.equal(t.dokument.activeElement, ausweich());
+
+  aktuell = neu;
+  t.vorspulen(AUFFRISCHEN_NACH_MS + MINUTE);
+  t.zurueckkehren();
+  await warten();
+  assert.doesNotMatch(t.text(), /Statt HYROX-Kurs|Zurück zum Kurs|Kurs fällt aus/);
+  assert.match(t.text(), /HYROX-Kurs/);
+  assert.equal(t.dokument.activeElement, t.training().children[0]);
+});
+
+test('Versteckte Seite: nichts wird geprüft oder geladen, auch nach Mitternacht', async () => {
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')));
+  await warten();
+  t.zeitSetzen(new Date(2027, 0, 4, 6, 0));
+  t.verstecken();
+  await warten();
+  assert.equal(t.gelesen.length, 1);
+  assert.equal(t.dokument.getElementById('datum').textContent, 'Donnerstag, 31. Dezember');
+});
+
+test('Kriterium 1: nach Mitternacht derselbe Plan, am Montag die neue Woche, über den Jahreswechsel', async () => {
+  const t = artefakt((s) => schnappschuss(erfundenerPlan(s.slice(5))), { start: new Date(2026, 11, 31, 23, 50) });
+  await warten();
+  assert.deepEqual(t.gelesen, ['plan/2026-12-28']);
+
+  // Freitag, 1. Januar: dieselbe Woche, der Plan bleibt stehen
+  t.zeitSetzen(new Date(2027, 0, 1, 7, 0));
+  t.zurueckkehren();
+  assert.equal(t.dokument.getElementById('datum').textContent, 'Freitag, 1. Januar');
+  assert.equal(t.tag('2027-01-01').getAttribute('aria-current'), 'date');
+  assert.equal(t.tag('2026-12-31').getAttribute('aria-current'), null);
+  assert.equal(t.tag('2027-01-01').getAttribute('aria-pressed'), 'true');
+  assert.match(t.text(), /^Heute/, 'kein «Plan wird geladen»');
+  await warten();
+  assert.equal(t.gelesen.length, 2, 'über 5 Minuten: still neu geladen, aber dieselbe Woche');
+  assert.deepEqual([...new Set(t.gelesen)], ['plan/2026-12-28']);
+
+  // Sonntag, 3. Januar: noch immer dieselbe Woche
+  t.zeitSetzen(new Date(2027, 0, 3, 8, 0));
+  t.zurueckkehren();
+  await warten();
+  assert.deepEqual([...new Set(t.gelesen)], ['plan/2026-12-28']);
+
+  // Montag, 4. Januar: neue Woche, sofort «Plan wird geladen», nie der alte Plan
+  t.zeitSetzen(new Date(2027, 0, 4, 6, 0));
+  t.zurueckkehren();
+  assert.equal(t.text(), 'Plan wird geladen');
+  assert.match(t.tag('2027-01-04').textContent, /Montag, heute, Plan wird geladen$/);
+  await warten();
+  assert.equal(t.gelesen.at(-1), 'plan/2027-01-04');
+  assert.match(t.text(), /^Heute/);
+});
+
+test('Neuer Tag nach einem Ladefehler in derselben Woche: die App versucht es von selbst noch einmal', async () => {
+  let versuche = 0;
+  const t = artefakt(() => {
+    versuche += 1;
+    if (versuche === 1) throw new Error('erfundener Fehler');
+    return schnappschuss(erfundenerPlan('2026-12-31'));
+  });
+  await warten();
+  assert.match(t.text(), /^Plan nicht geladen/);
+  t.zeitSetzen(new Date(2027, 0, 1, 7, 0));
+  t.zurueckkehren();
+  await warten();
+  assert.equal(versuche, 2);
+  assert.match(t.text(), /^Heute/);
+});
+
+test('Wochenwechsel mit Fokus auf einem Tag: der Fokus springt erst mit dem Plan, genau einmal', async () => {
+  const t = artefakt((s) => schnappschuss(erfundenerPlan(s.slice(5))), { start: new Date(2027, 0, 3, 20, 0) });
+  await warten();
+  t.tag('2027-01-02').focus();
+  const vorher = t.dokument.activeElement;
+
+  t.zeitSetzen(new Date(2027, 0, 4, 6, 0));
+  t.zurueckkehren();
+  assert.equal(t.text(), 'Plan wird geladen');
+  assert.equal(t.dokument.activeElement, vorher, 'während «Plan wird geladen» wird der Fokus nicht verschoben');
+  assert.equal(t.training().children[0].getAttribute('tabindex'), null);
+
+  await warten();
+  assert.match(t.text(), /^Heute/);
+  const erste = t.training().children[0];
+  assert.equal(t.dokument.activeElement, erste, 'mit dem Plan: Fokus auf die erste Zeile');
+
+  // Eine weitere stille Antwort mit neuem Inhalt verschiebt den Fokus nicht noch einmal.
+  t.tag('2027-01-05').focus();
+  t.vorspulen(AUFFRISCHEN_NACH_MS + MINUTE);
+  t.zurueckkehren();
+  await warten();
+  assert.equal(t.dokument.activeElement, t.tag('2027-01-05'));
+});
+
+test('Wochenwechsel mit Fokus auf einem Tag: kommt keine Antwort, landet der Fokus einmal auf «Nochmals versuchen»', async () => {
+  let haengen = false;
+  const t = artefakt((s) => (haengen ? new Promise(() => {}) : schnappschuss(erfundenerPlan(s.slice(5)))), {
+    start: new Date(2027, 0, 3, 20, 0),
+  });
+  await warten();
+  t.tag('2027-01-03').focus();
+  haengen = true;
+  t.zeitSetzen(new Date(2027, 0, 4, 6, 0));
+  t.zurueckkehren();
+  await warten();
+  assert.equal(t.text(), 'Plan wird geladen');
+  t.vorspulen(WARTEZEIT_MS);
+  assert.match(t.text(), /^Plan nicht geladen/);
+  assert.equal(t.dokument.activeElement, t.hauptknopf(), 'Fokus auf «Nochmals versuchen»');
+});
+
+test('Erstes Laden mit Fokus auf einem Tag: der Fokus bleibt auf dem Knopf desselben Datums', async () => {
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')));
+  t.tag('2026-12-30').focus();
+  const alt = t.tag('2026-12-30');
+  await warten();
+  assert.notEqual(t.tag('2026-12-30'), alt, 'die Woche ist neu gebaut');
+  assert.equal(t.dokument.activeElement, t.tag('2026-12-30'));
+});
+
+test('Fokus auf «Warum?»: stilles Neuladen behält ihn, am neuen Tag sind die Schritte zu → erste Zeile', async () => {
+  const neu = erfundenerPlan('2027-01-01');
+  neu.stand = '2027-01-01';
+  let aktuell = erfundenerPlan('2027-01-01');
+  const t = artefakt(() => schnappschuss(aktuell), { start: new Date(2027, 0, 1, 7, 0) });
+  await warten();
+  t.hauptknopf().click();
+  const warum = () => t.training().finden((e) => e.classList.contains('warum-knopf'))[0];
+  assert.ok(warum(), 'die erfundenen Intervalle am Freitag haben «Warum?»');
+  warum().focus();
+
+  aktuell = neu;
+  t.vorspulen(AUFFRISCHEN_NACH_MS + MINUTE);
+  t.zurueckkehren();
+  await warten();
+  assert.equal(t.dokument.activeElement, warum(), 'anderer Inhalt, Schritte offen: Fokus wieder auf «Warum?»');
+
+  t.zeitSetzen(new Date(2027, 0, 2, 7, 0));
+  t.zurueckkehren();
+  assert.equal(t.dokument.activeElement, t.training().children[0]);
+});
+
+test('Lokal: nach Mitternacht neuer Tag, Kopf und Karten mit dem neuen Datum', () => {
+  const dokument = dokumentErstellen(kennungenAus(geruest));
+  let zeit = new Date(2026, 11, 31, 23, 50);
+  appStarten({ dokument, fenster: {}, jetzt: () => zeit });
+  const schlaf = () => dokument.getElementById('karten').finden((e) => e.getAttribute('data-karte') === 'schlaf')[0];
+  const stand = () => schlaf().finden((e) => e.classList.contains('karte-stand'))[0].textContent;
+  const vorher = schlaf();
+  assert.equal(stand(), 'Stand: heute');
+
+  zeit = new Date(2027, 0, 1, 7, 0);
+  dokument.ausloesen('visibilitychange');
+  assert.equal(dokument.getElementById('datum').textContent, 'Freitag, 1. Januar');
+  const woche = dokument.getElementById('woche').children;
+  assert.equal(woche.find((k) => k.getAttribute('aria-current') === 'date').getAttribute('data-datum'), '2027-01-01');
+  // Die erfundenen Werte tragen das Datum des neuen Tags, darum stimmt «Stand: heute» wieder.
+  assert.notEqual(schlaf(), vorher, 'Karten mit dem neuen Datum neu gebaut');
+  assert.equal(stand(), 'Stand: heute');
+  assert.equal(dokument.getElementById('karten-bereich').hidden, false);
+  assert.equal(dokument.getElementById('hinweis').hidden, false);
 });
 
 test('Lokal: Testdaten mit Karten und Hinweis', () => {

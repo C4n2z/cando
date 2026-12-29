@@ -77,7 +77,11 @@ class Element {
   }
 
   append(...knoten) {
-    for (const k of knoten) this.kinder.push(typeof k === 'string' ? new TextKnoten(k) : k);
+    for (const k of knoten) {
+      const neu = typeof k === 'string' ? new TextKnoten(k) : k;
+      neu.eltern = this;
+      this.kinder.push(neu);
+    }
   }
 
   replaceChildren(...knoten) {
@@ -110,6 +114,18 @@ class Element {
     fokussiert = this;
   }
 
+  /** true, wenn «knoten» dieses Element selbst ist oder darin steht. */
+  contains(knoten) {
+    return knoten === this || this.finden((e) => e === knoten).length > 0;
+  }
+
+  /** Nächstes Element ab diesem nach oben, das passt. Kann nur «[hidden]». */
+  closest(auswahl) {
+    if (auswahl !== '[hidden]') throw new Error(`closest kann nur [hidden], nicht ${auswahl}`);
+    for (let e = this; e instanceof Element; e = e.eltern) if (e.hidden) return e;
+    return null;
+  }
+
   /** Alle Nachfahren, die die Bedingung erfüllen (für Tests). */
   finden(bedingung) {
     const treffer = [];
@@ -133,9 +149,19 @@ export function dokumentErstellen(kennungen) {
     e.id = kennung;
     body.append(e);
   }
+  const zuhoerer = new Map();
   return {
     body,
     documentElement: { dataset: {} },
+    visibilityState: 'visible',
+    addEventListener(art, funktion) {
+      if (!zuhoerer.has(art)) zuhoerer.set(art, []);
+      zuhoerer.get(art).push(funktion);
+    },
+    /** Löst ein Ereignis am Dokument aus, zum Beispiel «visibilitychange» (für Tests). */
+    ausloesen(art) {
+      for (const f of zuhoerer.get(art) ?? []) f({ type: art });
+    },
     createElement: (tag) => new Element(tag),
     getElementById: (kennung) => body.finden((e) => e.id === kennung)[0] ?? null,
     get activeElement() {
