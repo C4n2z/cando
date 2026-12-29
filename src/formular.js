@@ -1,0 +1,232 @@
+// Regeln für das Formular «Feedback» nach dem Training (Spec 006, Abschnitte 1 und 4).
+// Reine Funktionen, ohne Oberfläche und ohne Datenspeicher. Angezeigt wird ab 6-4b.
+//
+// Vorausgefüllt wird nur, was es schon gibt: eine gespeicherte Rückmeldung, das Gewicht
+// aus dem Plan oder der Vorschlag aus vorschlag.js. Ein Ergebnis kommt nur aus einer
+// gespeicherten Rückmeldung. So wird ein vorausgefülltes Gewicht allein nie gespeichert.
+import { zahlKurz } from './format.js';
+import {
+  KG_FEHLER, NOTIZ_HOECHSTENS, ergebnisPasst, kgLesen, rueckmeldungPruefen, rueckmeldungSchluessel,
+} from './rueckmeldung.js';
+import { istObjekt } from './schritt.js';
+import { kennungPruefen } from './uebung.js';
+import { uebungVorschlagen } from './vorschlag.js';
+
+export const FEEDBACK_GEBEN = 'Feedback geben';
+export const FEEDBACK_AENDERN = 'Feedback ändern';
+export const GESPERRT_LADEN = 'Dein Feedback wird geladen.';
+/** Eigene Auslegung: Die Spec nennt für den Ladefehler keinen Satz beim Knopf. */
+export const GESPERRT_FEHLER = 'Dein früheres Feedback lässt sich gerade nicht laden.';
+export const GESPERRT_ZU_NEU = 'Dieses Feedback braucht eine neuere Version der App.';
+export const KOMMA_FEHLER = 'Gib höchstens eine Stelle nach dem Komma ein.';
+export const ERLEDIGT_WORT = 'Erledigt';
+
+/** Mitte einer Spanne: 6 bis 8 → «6 bis 7», 8 bis 9 → «8». */
+const mitteText = (von, bis) => (bis - 1 === von ? `${von}` : `${von} bis ${bis - 1}`);
+
+/**
+ * Ergebnisse zum Antippen, gemeint ist der schwächste Satz.
+ * Mit Spanne (bis ist eine Zahl): unten, mitte, oben. Ohne Spanne: nicht, geschafft.
+ */
+export function ergebnisWahl(von, bis) {
+  if (Number.isInteger(von) && Number.isInteger(bis) && von < bis) {
+    return [
+      { wert: 'unten', text: `unter ${von}` },
+      { wert: 'mitte', text: mitteText(von, bis) },
+      { wert: 'oben', text: `alle Sätze ${bis}` },
+    ];
+  }
+  return [{ wert: 'nicht', text: 'nicht geschafft' }, { wert: 'geschafft', text: 'geschafft' }];
+}
+
+/** Ids, die an einem Tag mehr als einmal vorkommen. Dort gibt es keinen Knopf. */
+export function doppelteIds(einheitenDesTags) {
+  const gesehen = new Set();
+  const doppelt = new Set();
+  for (const einheit of Array.isArray(einheitenDesTags) ? einheitenDesTags : []) {
+    const id = kennungPruefen(einheit?.id);
+    if (id === null) continue;
+    if (gesehen.has(id)) doppelt.add(id);
+    gesehen.add(id);
+  }
+  return doppelt;
+}
+
+/**
+ * Die gespeicherte Rückmeldung zu «schluessel» im Stand der Seite.
+ * { zustand: 'keine' | 'zu-neu' | 'ok', rueckmeldung? }. Unlesbares zählt wie keine
+ * (eigene Auslegung: sonst liesse es sich nie mehr reparieren). Passen Datum oder
+ * einheitId nicht zum Schlüssel, gilt es als unlesbar.
+ */
+function bestehendeSuchen(daten, schluessel) {
+  const eintrag = (Array.isArray(daten) ? daten : []).filter((e) => istObjekt(e) && e.schluessel === schluessel).at(-1);
+  if (eintrag === undefined) return { zustand: 'keine' };
+  const geprueft = rueckmeldungPruefen(eintrag.daten);
+  if (geprueft.zustand === 'zu-neu') return { zustand: 'zu-neu' };
+  if (geprueft.zustand !== 'ok') return { zustand: 'keine' };
+  const { datum, einheitId } = geprueft.rueckmeldung;
+  if (rueckmeldungSchluessel(datum, einheitId) !== schluessel) return { zustand: 'keine' };
+  return { zustand: 'ok', rueckmeldung: geprueft.rueckmeldung };
+}
+
+/**
+ * Knopf «Feedback geben» bei einer Einheit, oder null, wenn es keinen gibt:
+ * an kommenden Tagen, bei «Ruhe», ohne gültige id und wenn die id am Tag doppelt ist.
+ * - einheit: geprüft aus planPruefen (plan.js)
+ * - stand: Stand der Rückmeldungen, { zustand: 'laden' | 'fehler' } oder { zustand: 'da', daten }
+ * Ergebnis: { schluessel, text, gesperrt: null | Satz, bestehend: Rückmeldung | null }.
+ * Gesperrt ist er, solange geladen wird, nach einem Ladefehler und bei höherem schema.
+ */
+export function feedbackKnopfBestimmen({ einheit, tagIso, heuteIso, doppelt = new Set(), stand }) {
+  if (!istObjekt(einheit) || typeof tagIso !== 'string' || tagIso > heuteIso) return null;
+  if (einheit.art === 'ruhe') return null;
+  const id = kennungPruefen(einheit.id);
+  if (id === null || doppelt.has(id)) return null;
+  const schluessel = rueckmeldungSchluessel(tagIso, id);
+  if (schluessel === null) return null;
+  const knopf = (text, gesperrt, bestehend = null) => ({ schluessel, text, gesperrt, bestehend });
+  if (stand?.zustand !== 'da') return knopf(FEEDBACK_GEBEN, stand?.zustand === 'laden' ? GESPERRT_LADEN : GESPERRT_FEHLER);
+  const bestehend = bestehendeSuchen(stand.daten, schluessel);
+  if (bestehend.zustand === 'zu-neu') return knopf(FEEDBACK_AENDERN, GESPERRT_ZU_NEU);
+  if (bestehend.zustand === 'ok') return knopf(FEEDBACK_AENDERN, null, bestehend.rueckmeldung);
+  return knopf(FEEDBACK_GEBEN, null);
+}
+
+/**
+ * Was bei einer Einheit mit gespeicherter Rückmeldung steht: das Wort «Erledigt» und ruhig
+ * zum Beispiel «Ausweichtraining» und «Anstrengung 7 von 10». Gilt vor «erledigt» aus dem Plan.
+ */
+export function erledigtBestimmen(bestehend) {
+  if (!istObjekt(bestehend)) return null;
+  const ruhig = [];
+  if (bestehend.ausweich === true) ruhig.push('Ausweichtraining');
+  if (Number.isInteger(bestehend.anstrengung)) ruhig.push(`Anstrengung ${bestehend.anstrengung} von 10`);
+  return { wort: ERLEDIGT_WORT, ruhig };
+}
+
+/**
+ * Kurs oder Ausweichtraining? Gibt es eine gespeicherte Rückmeldung, entscheidet ihr «ausweich»,
+ * auch an vergangenen Tagen. Sonst die Wahl bei «Kurs fällt aus?». Ohne Ausweichtraining im Plan
+ * gilt immer der Kurs. Ergebnis: { ausweich, quelle }, quelle ist die Einheit mit den Übungen.
+ */
+export function formularQuelleBestimmen({ einheit, bestehend = null, gewaehlt = false }) {
+  const hatAusweich = istObjekt(einheit?.ausweich);
+  const ausweich = hatAusweich && (istObjekt(bestehend) ? bestehend.ausweich === true : gewaehlt === true);
+  return { ausweich, quelle: ausweich ? einheit.ausweich : einheit };
+}
+
+/** Name der Ergebnisgruppe für Vorlesegeräte, mit der Einheit «Wiederholungen». */
+const gruppenName = (uebung) => (uebung.bis !== null
+  ? `Wiederholungen im schwächsten Satz, ${uebung.name}` : `Geschafft?, ${uebung.name}`);
+
+/** Gewicht vorausfüllen: gespeicherte Rückmeldung, sonst Plan, sonst Vorschlag, sonst leer. */
+function gewichtStart(uebung, gespeichert, { liste, datum }) {
+  if (gespeichert !== undefined) {
+    const ergebnis = ergebnisPasst(gespeichert.ergebnis, uebung.bis !== null) ? gespeichert.ergebnis : null;
+    return { kgText: zahlKurz(gespeichert.kg), ergebnis, herkunft: 'rueckmeldung', grund: null };
+  }
+  if (uebung.kg !== null) return { kgText: zahlKurz(uebung.kg), ergebnis: null, herkunft: 'plan', grund: null };
+  const vorschlag = uebungVorschlagen({ uebung, planKg: null, einheitDatum: datum, liste });
+  if (vorschlag?.art === 'vorschlag') {
+    return { kgText: zahlKurz(vorschlag.kg), ergebnis: null, herkunft: 'vorschlag', grund: vorschlag.grund };
+  }
+  return { kgText: '', ergebnis: null, herkunft: null, grund: null };
+}
+
+/**
+ * Startwerte des Formulars.
+ * - quelle: Kurs oder Ausweichtraining aus formularQuelleBestimmen, mit «uebungen»
+ * - bestehend: gespeicherte Rückmeldung oder null
+ * - liste: geordnete Rückmeldungen aus rueckmeldungenOrdnen, für den Vorschlag
+ * - datum: Tag der Einheit
+ * Ergebnis: { eingaben, zeilen }. eingaben passt zu rueckmeldungErstellen. Pro Zeile:
+ * uebung, name, proHand, steigerung, ergebnisse, gruppe (Name für Vorlesegeräte),
+ * herkunft ('rueckmeldung' | 'plan' | 'vorschlag' | null) und grund beim Vorschlag.
+ */
+export function formularStartwerte({ quelle, bestehend = null, liste = [], datum }) {
+  const alt = istObjekt(bestehend) ? bestehend : null;
+  const uebungen = Array.isArray(quelle?.uebungen) ? quelle.uebungen : [];
+  const gewichte = {};
+  const zeilen = uebungen.map((uebung) => {
+    const gespeichert = alt?.uebungen.filter((u) => u.uebung === uebung.uebung).at(-1);
+    const start = gewichtStart(uebung, gespeichert, { liste, datum });
+    gewichte[uebung.uebung] = { kgText: start.kgText, ergebnis: start.ergebnis };
+    return {
+      uebung: uebung.uebung,
+      name: uebung.name,
+      proHand: uebung.anzahl === 2,
+      steigerung: uebung.steigerung,
+      ergebnisse: ergebnisWahl(uebung.von, uebung.bis),
+      gruppe: gruppenName(uebung),
+      herkunft: start.herkunft,
+      grund: start.grund,
+      startKgText: start.kgText,
+    };
+  });
+  return {
+    eingaben: {
+      anstrengung: alt?.anstrengung ?? null,
+      schmerzen: alt?.schmerzen === true,
+      notiz: alt?.notiz ?? '',
+      gewichte,
+    },
+    zeilen,
+  };
+}
+
+/**
+ * «Vorschlag» und Grund unter dem Feld: { grund } nur, solange im Feld genau das vorgeschlagene
+ * Gewicht steht («52,5» und «52.5» sind gleich). Nach «−», «+» oder einem anderen Wert null,
+ * denn der Grund passt immer zum gezeigten Gewicht.
+ */
+export function vorschlagZeigen(zeile, kgText) {
+  if (!istObjekt(zeile) || zeile.herkunft !== 'vorschlag') return null;
+  const jetzt = kgLesen(kgText);
+  return jetzt !== null && jetzt === kgLesen(zeile.startKgText) ? { grund: zeile.grund } : null;
+}
+
+const HOECHSTENS_ZEHNTEL = 5000;
+const MINDESTENS_ZEHNTEL = 5;
+
+/**
+ * «−» oder «+» (richtung -1 oder 1): neuer Text im Feld, oder null, wenn sich nichts ändert.
+ * Stufe ist «steigerung», sonst 1 kg. Leeres Feld und «+»: eine Stufe. Leeres Feld und «−»
+ * und ungültiger Text: null, damit nichts Getipptes still verschwindet. Immer 0,5 bis 500 kg.
+ */
+export function kgSchritt(kgText, steigerung, richtung) {
+  const stufe10 = Math.round((typeof steigerung === 'number' && steigerung > 0 ? steigerung : 1) * 10);
+  const leer = typeof kgText !== 'string' || kgText.trim() === '';
+  let neu;
+  if (leer) {
+    if (richtung !== 1) return null;
+    neu = stufe10;
+  } else {
+    const kg = kgLesen(kgText);
+    if (kg === null) return null;
+    const alt = Math.round(kg * 10);
+    neu = alt + (richtung === 1 ? stufe10 : -stufe10);
+    neu = Math.min(HOECHSTENS_ZEHNTEL, Math.max(MINDESTENS_ZEHNTEL, neu));
+    if (neu === alt) return null;
+  }
+  return zahlKurz(neu / 10);
+}
+
+/** Meldung beim Gewicht oder null, wenn es gültig ist. «50,25» bekommt einen eigenen Satz. */
+export function kgFehlerText(kgText) {
+  if (kgLesen(kgText) !== null) return null;
+  if (typeof kgText === 'string' && /^\s*\d+[.,]\d{2,}\s*(kg)?\s*$/i.test(kgText)) return KOMMA_FEHLER;
+  return KG_FEHLER;
+}
+
+/** Meldung bei der Notiz oder null. Gezählt in Zeichen, wie rueckmeldungErstellen. */
+export function notizFehlerText(notiz) {
+  const zuViel = (typeof notiz === 'string' ? [...notiz].length : 0) - NOTIZ_HOECHSTENS;
+  return zuViel > 0 ? `${zuViel} Zeichen zu viel. Kürze die Notiz.` : null;
+}
+
+/** true, wenn zwei Dokumente bis auf «gespeichert» gleich sind («Der frühere Stand ist gespeichert.»). */
+export function gleicherStand(a, b) {
+  if (!istObjekt(a) || !istObjekt(b)) return false;
+  const ohneZeit = ({ gespeichert: _zeit, ...rest }) => JSON.stringify(rest);
+  return ohneZeit(a) === ohneZeit(b);
+}
