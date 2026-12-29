@@ -8,12 +8,15 @@ Gewichte er genommen hat. Beim nächsten Mal steht bei jeder Kraftübung ein
 passender Gewichtsvorschlag mit Grund statt «?». Der Coach liest die Rückmeldung
 und plant damit die nächste Woche.
 
+**Wort:** Auf der Seite heisst es überall «Feedback», auch für Vorlesegeräte. In dieser
+Spec, im Code und in der Sammlung `rueckmeldung` bleibt es bei «Rückmeldung».
+
 ## Umfang
 
 ### 1. Rückmeldung geben
 - Bei Einheiten von heute und von vergangenen Tagen der Woche steht unter der
-  Einheit der zurückhaltende Knopf «Rückmeldung geben». Gibt es schon eine, heisst
-  er «Rückmeldung ändern» und öffnet sie ausgefüllt. Bei kommenden Tagen, bei
+  Einheit der zurückhaltende Knopf «Feedback geben». Gibt es schon eine, heisst
+  er «Feedback ändern» und öffnet sie ausgefüllt. Bei kommenden Tagen, bei
   «Ruhe» und bei Einheiten ohne gültige `id` gibt es ihn nicht. Haben zwei
   Einheiten am selben Tag dieselbe `id`, fehlt er bei beiden.
 - Der Knopf steht auch bei zugeklapptem Training, vor «Kurs fällt aus?».
@@ -38,17 +41,21 @@ und plant damit die nächste Woche.
   - Gespeichert wird eine Übung nur mit gültigem Gewicht **und** Ergebnis. Ein
     vorausgefülltes Gewicht allein zählt nie als gemacht.
   - Ergebnis gewählt, aber Gewicht leer oder ungültig: Beim Feld steht ruhig «Gib
-    0,5 bis 500 kg ein.», gespeichert wird nicht, der Fokus geht dorthin.
+    0,5 bis 500 kg ein.», gespeichert wird nicht, der Fokus geht dorthin. Hat die Zahl
+    mehr als eine Stelle nach dem Komma («50,25»), steht dort «Gib höchstens eine
+    Stelle nach dem Komma ein.»
 - **Schmerzen oder krank:** Schalter, am Anfang aus. Eingeschaltet steht darunter:
   «Mach Pause oder nur Lockeres. Wird es nicht besser, lass es abklären.»
-- **Notiz:** freiwillig, höchstens 2000 Zeichen, tippen oder sprechen. Das Feld
-  wächst mit dem Text. Einzelheiten zum Sprechen in Abschnitt 5.
-- Hauptknopf «Rückmeldung speichern», daneben «Abbrechen». Fehlt die Anstrengung,
+- **Notiz:** freiwillig, tippen oder sprechen. Das Feld wächst mit dem Text und hat
+  keine feste Sperre, damit nichts verloren geht. Gespeichert werden höchstens 2000
+  Zeichen: Ist der Text länger, steht beim Feld ruhig «40 Zeichen zu viel. Kürze
+  die Notiz.», und gespeichert wird erst, wenn er passt. Einzelheiten zum Sprechen in Abschnitt 5.
+- Hauptknopf «Feedback speichern», daneben «Abbrechen». Fehlt die Anstrengung,
   steht das ruhig beim Feld, und der Fokus geht dorthin.
 - Hat «Kurs fällt aus?» das Ausweichtraining gewählt, gilt die Rückmeldung dafür
   und merkt sich `ausweich: true`, mit dem Titel des Ausweichtrainings und der `art`
   des Kurses. Nach dem Neuladen zeigt die Einheit wieder den Kurs, dazu ruhig
-  «Erledigt · Ausweichtraining». «Rückmeldung ändern» öffnet das Formular mit den
+  «Erledigt · Ausweichtraining». «Feedback ändern» öffnet das Formular mit den
   Übungen des Ausweichtrainings, auch an vergangenen Tagen.
 - Nach dem Speichern klappt das Formular zu. Bei der Einheit steht «Erledigt» und
   ruhig «Anstrengung 7 von 10». Das gilt vor `erledigt` aus dem Plan.
@@ -70,8 +77,10 @@ selben Tag die später gespeicherte.
 | ohne Spanne, zweimal nacheinander «nicht geschafft» mit demselben Gewicht | gleich, der Coach passt den Plan an | «Zweimal nicht geschafft mit 32 kg. Darum nicht mehr.» |
 
 - «Zweimal nacheinander» heisst: die zwei neuesten Rückmeldungen zu dieser Übung.
-- «5 % weniger» wird auf ein Vielfaches von `steigerung` gerundet und ist
-  mindestens eine Stufe tiefer. Beispiele mit 2,5: 50 → 47,5, 60 → 57,5. Fehlt
+- «5 % weniger» wird auf das nächste Vielfache von `steigerung` gerundet und ist
+  immer tiefer als das letzte Gewicht: Wäre es das nicht, gilt das grösste Vielfache
+  darunter. Genau halb wird aufgerundet. Beispiele mit 2,5: 50 → 47,5, 60 → 57,5,
+  47 → 45, 25 → 22,5, 5 → 2,5. Fehlt
   `steigerung`, gilt 1 kg als Stufe. Wäre das Ergebnis kleiner als eine Stufe, bleibt
   es beim gleichen Gewicht, mit dem Grund «Darum nochmals gleich viel.»
 - Nie ein Vorschlag über 500 kg.
@@ -82,8 +91,17 @@ selben Tag die später gespeicherte.
     abgerundet),
   - in der neuesten Rückmeldung überhaupt, egal zu welcher Einheit und wie alt,
     «Schmerzen oder krank» steht. Hier zählen auch Rückmeldungen **am Tag** der
-    Einheit, zum Beispiel vom Morgen. Dann steht: «Letztes Mal 50 kg. Du hast Schmerzen oder krank gemeldet, darum nicht
+    Einheit, zum Beispiel vom Morgen. Dann steht: «Letztes Mal 50 kg. Du hast Schmerzen
+    oder krank gemeldet, darum nicht
     mehr.»
+- **Reihenfolge am selben Tag:** Eine Rückmeldung mit gültigem Zeitpunkt gilt als neuer
+  als eine ohne. Bleibt die Reihenfolge unklar und meldet eine davon Schmerzen, zählen
+  die Schmerzen. Nur ein klares Nein in einer neueren Rückmeldung beendet sie.
+- Ist unklar, ob noch Schmerzen da sind, oder lässt sich eine neuere Rückmeldung nicht
+  lesen, gibt es auch nie mehr. Dann steht: «Letztes Mal 50 kg. Ob du noch Schmerzen hast
+  oder krank bist, ist unklar, darum nicht mehr.» oder «Letztes Mal 50 kg. Ein neueres
+  Feedback lässt sich nicht lesen, darum nicht mehr.» Beide kommen in der Reihenfolge der
+  Gründe direkt nach «Schmerzen oder krank».
 - Hat sich die Spanne im Plan geändert (vorher 6 bis 8, jetzt 8 bis 10), gilt
   höchstens gleich viel. Grund: «Letztes Mal 50 kg mit 6 bis 8 Wiederholungen.»
 - **Reihenfolge:** Zuerst das Gewicht nach der Tabelle, dann die Regel «nie mehr».
@@ -116,7 +134,7 @@ selben Tag die später gespeicherte.
 - Ein Dokument pro Einheit: `db.doc("rueckmeldung/<datum>_<id>")`. Die App
   schreibt **nur** in diese Sammlung, nie in `plan`. Spec 004, Kriterium 3 gilt
   weiter für den Plan.
-- Geschrieben wird nur nach «Rückmeldung speichern», nie beim Laden und nie vor
+- Geschrieben wird nur nach «Feedback speichern», nie beim Laden und nie vor
   der ersten Antwort aus dem Datenspeicher. Immer nur ein Schreibvorgang
   gleichzeitig, ein doppeltes Tippen speichert einmal.
 - Während des Speicherns: «Wird gespeichert». Fehler oder 10 Sekunden ohne
@@ -130,11 +148,11 @@ selben Tag die später gespeicherte.
 - Gelesen werden die Rückmeldungen der letzten 60 Tage, einmal beim Start und beim
   Zurückkehren zusammen mit dem stillen Neuladen des Plans. Lassen sie sich nicht
   laden, erscheint das Training trotzdem, mit «?» und dem ruhigen Satz «Deine
-  letzten Gewichte lassen sich gerade nicht laden.» «Rückmeldung geben» ist dann
+  letzten Gewichte lassen sich gerade nicht laden.» «Feedback geben» ist dann
   gesperrt und sagt warum, damit nichts überschrieben wird. Dasselbe gilt, wenn die
   Abfrage leer ist und nur aus dem Zwischenspeicher kommt (`metadata.fromCache`).
-- Gesperrt ist der Knopf auch, solange die Rückmeldungen laden («Deine Rückmeldungen
-  werden geladen.»), und bei höherem `schema` («Diese Rückmeldung braucht eine neuere
+- Gesperrt ist der Knopf auch, solange die Rückmeldungen laden («Dein Feedback
+  wird geladen.»), und bei höherem `schema` («Dieses Feedback braucht eine neuere
   Version der App.»). Er bleibt mit der Tastatur erreichbar (`aria-disabled`).
 - **Ein offenes Formular geht nie verloren:** Stilles Neuladen und neuer Tag bauen
   den Bereich erst neu, wenn es gespeichert oder abgebrochen ist. Wählt Can einen
@@ -159,7 +177,8 @@ gespeichert, nie eine Tonaufnahme.
     `onPartial` steht ruhig und als vorläufig erkennbar unter dem Feld.
   - Speichern, Abbrechen oder Schliessen beendet das Zuhören. Gespeichert wird erst,
     wenn `stop()` die letzten Worte geliefert hat, höchstens nach 5 Sekunden.
-  - Lehnt Can das Mikrofon ab (`not_granted`), verschwindet der Knopf und es wird
+  - Lehnt Can das Mikrofon ab (`not_granted`) oder geht es hier gar nicht
+    (`unavailable`), verschwindet der Knopf und es wird
     nicht nochmals gefragt. Bei anderen Fehlern steht «Sprechen geht gerade nicht. Du
     kannst tippen.» Der Text bisher bleibt.
 - **Ohne Knopf:** In der Claude-App auf dem Handy, in Safari und in Firefox gibt es
@@ -169,7 +188,7 @@ gespeichert, nie eine Tonaufnahme.
   Text, der dabei auf einmal eingesetzt oder ersetzt wird, geht nie verloren.
 - `claude.use("dictation")` kann über 60 Sekunden brauchen. Das Formular wartet nie
   darauf, der Knopf kommt dazu, ohne dass etwas springt oder der Fokus wandert.
-- Bei 2000 Zeichen hört das Zuhören auf, und das steht beim Feld. Nichts wird still
+- Bei 2000 Zeichen hört das Zuhören auf. Beim Feld steht ruhig «Die Notiz ist voll.» Nichts wird still
   abgeschnitten.
 - Die App deutet die Notiz nicht. Sie erkennt darin keine Schmerzen und keine
   Gewichte. Der Coach liest sie.
@@ -279,7 +298,7 @@ h2{font-size:22px;line-height:1.2}.s{font-size:13px;color:#4A5568;line-height:1.
 <h3>Notiz (freiwillig)</h3>
 <div class=feld>Zum Beispiel: Schultern noch müde</div>
 <div class=sprechen><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#B3121F" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Notiz sprechen</div>
-<div class=haupt>Rückmeldung speichern</div>
+<div class=haupt>Feedback speichern</div>
 <div class=zwei>Abbrechen</div>
 ```
 
