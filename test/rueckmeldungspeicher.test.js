@@ -502,3 +502,82 @@ test('Speichern: ersetzt ein speichern() aus der erneuten «speichert»-Meldung 
   assert.equal(t.uhren.size, 0);
   assert.equal(t.zustaende().includes('fehler'), false);
 });
+
+// Spec 006, Teil 6-5b1: Kennung des Formulars («von») und «verwerfen»
+test('Speichern: «von» steht in jeder Meldung des Versuchs, ohne «von» bleibt die Meldung wie bisher', async () => {
+  const t = speichererErfinden();
+  const formular = { erfunden: 'Formular A' };
+  t.speicherer.speichern(S, dokument(7), formular);
+  assert.deepEqual(t.meldungen, [{ zustand: 'speichert', schluessel: S, von: formular }]);
+  await warten();
+  t.versuche[0].gelingen();
+  await warten();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'gespeichert', schluessel: S, dokument: dokument(7), von: formular });
+
+  t.speicherer.speichern(S, dokument(8), formular);
+  t.zeitlimit();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'fehler', schluessel: S, von: formular });
+  t.speicherer.speichern(S2, dokument(5));
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'speichert', schluessel: S2 }, 'ohne «von» kein Feld «von»');
+});
+
+test('Speichern: der neuere Stand meldet nach «gespeichert» des älteren mit seinem eigenen «von»', async () => {
+  const t = speichererErfinden();
+  const alt = { erfunden: 'altes Formular' };
+  const neu = { erfunden: 'neues Formular' };
+  t.speicherer.speichern(S, dokument(7), alt);
+  await warten();
+  t.speicherer.speichern(S, dokument(8), neu);
+  t.versuche[0].gelingen();
+  await warten();
+  const nachher = t.meldungen.slice(-2);
+  assert.deepEqual(nachher, [
+    { zustand: 'gespeichert', schluessel: S, dokument: dokument(7), von: alt },
+    { zustand: 'speichert', schluessel: S, von: neu },
+  ]);
+});
+
+test('verwerfen: entfernt nur den wartenden Stand dieser Einheit, seine Uhr meldet nichts', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S2, dokument(5));
+  await warten();
+  t.speicherer.speichern(S, dokument(8));
+  t.speicherer.speichern(S3, dokument(6));
+  t.speicherer.verwerfen(S);
+  assert.equal(t.uhren.size, 2, 'die Uhr des verworfenen Stands ist gestoppt');
+  t.zeitlimit();
+  assert.deepEqual(t.meldungen.filter((m) => m.zustand === 'fehler').map((m) => m.schluessel), [S2, S3]);
+  for (let i = 0; i < 2; i += 1) {
+    t.versuche[i].gelingen();
+    await warten();
+    await warten();
+  }
+  assert.deepEqual(t.versuche.map((v) => v.schluessel), [S2, S3], 'der verworfene Stand geht nie hinaus');
+});
+
+test('verwerfen: der laufende Versuch lässt sich nicht aufhalten und meldet weiter', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.speicherer.speichern(S, dokument(8));
+  t.speicherer.verwerfen(S);
+  t.versuche[0].gelingen();
+  await warten();
+  await warten();
+  assert.equal(t.versuche.length, 1, 'Stand 8 war vorgemerkt und ist verworfen');
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'gespeichert', schluessel: S, dokument: dokument(7) });
+
+  // Scheitert der laufende Versuch nach dem Verwerfen, meldet er «fehler» (nichts Neueres wartet)
+  t.speicherer.speichern(S, dokument(9));
+  await warten();
+  t.speicherer.verwerfen(S);
+  t.versuche[1].scheitern(new Error('erfunden'));
+  await warten();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'fehler', schluessel: S });
+});
+
+test('verwerfen: ohne wartenden Stand passiert nichts', () => {
+  const t = speichererErfinden();
+  t.speicherer.verwerfen(S);
+  assert.deepEqual(t.meldungen, []);
+});

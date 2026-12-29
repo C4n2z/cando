@@ -318,3 +318,44 @@ export function gleicherStand(a, b) {
   const ohneZeit = ({ gespeichert: _zeit, ...rest }) => JSON.stringify(rest);
   return ohneZeit(a) === ohneZeit(b);
 }
+
+// Spec 006, Abschnitt 4 (Teil 6-5b): Nachfrage, bevor offene Eingaben verloren gehen
+export const NACHFRAGE_FRAGE = 'Eingaben verwerfen?';
+const NACHFRAGE_SAETZE = Object.freeze({
+  normal: 'Deine Eingaben sind nicht gespeichert.',
+  speichert: 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.',
+  letzte: 'Deine letzten Änderungen sind nicht gespeichert.',
+});
+
+/**
+ * true, wenn Can seit dem Öffnen etwas geändert hat: Anstrengung, Schmerzen, Notiz oder bei einer
+ * Übung Ergebnis oder Gewicht. «50» und «50,0» sind dasselbe Gewicht (gleichesGewicht). Wer eine
+ * Eingabe zurück auf den Startwert stellt, hat nichts geändert. Fehlt etwas, gilt es als geändert.
+ * - start: die Eingaben beim Öffnen (eine Kopie, siehe formularStartwerte)
+ * - eingaben: die Eingaben jetzt
+ * - zeilen: die Zeilen «Gewichte» aus formularStartwerte
+ */
+export function eingabenGeaendert({ start, eingaben, zeilen = [] }) {
+  if (!istObjekt(start) || !istObjekt(eingaben)) return true;
+  if (start.anstrengung !== eingaben.anstrengung || start.schmerzen !== eingaben.schmerzen
+    || start.notiz !== eingaben.notiz) return true;
+  return zeilen.some((zeile) => {
+    const vorher = start.gewichte?.[zeile.uebung];
+    const jetzt = eingaben.gewichte?.[zeile.uebung];
+    if (!istObjekt(vorher) || !istObjekt(jetzt)) return true;
+    return vorher.ergebnis !== jetzt.ergebnis || !gleichesGewicht(vorher.kgText, jetzt.kgText);
+  });
+}
+
+/**
+ * Satz unter «Eingaben verwerfen?» (Wortlaut von Can):
+ * - Speichern läuft mit genau diesen Eingaben: «Dein Feedback wird gerade gespeichert. …»
+ * - Speichern läuft und seit dem Senden geändert, oder es läuft nichts, aber ein älterer Stand
+ *   ist gespeichert («Der frühere Stand ist gespeichert.»): «Deine letzten Änderungen sind
+ *   nicht gespeichert.»
+ * - sonst: «Deine Eingaben sind nicht gespeichert.»
+ */
+export function nachfrageSatz({ speichert = false, geaendertSeitSenden = false, frueherGespeichert = false } = {}) {
+  if (speichert) return geaendertSeitSenden ? NACHFRAGE_SAETZE.letzte : NACHFRAGE_SAETZE.speichert;
+  return frueherGespeichert ? NACHFRAGE_SAETZE.letzte : NACHFRAGE_SAETZE.normal;
+}

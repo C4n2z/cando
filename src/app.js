@@ -24,6 +24,12 @@ const FAELLE = [
 /** Zeitgeber fürs Speichern: der des Fensters, sonst der von JavaScript (lokale Tests). */
 const zeitgeberVon = (fenster) => (typeof fenster?.setTimeout === 'function' ? fenster : globalThis);
 
+/** Was das Formular «Feedback» von der App braucht: Uhr und speichern mit der Kennung des Formulars. */
+const feedbackVon = (speicherer, jetzt) => ({
+  jetzt,
+  speichern: (schluessel, dokumentNeu, von) => speicherer.speichern(schluessel, dokumentNeu, von),
+});
+
 /** Karten und Hinweis auf Testdaten: nur lokal sichtbar. */
 function erfundenesZeigen(dokument, sichtbar) {
   for (const id of ['karten-bereich', 'hinweis']) dokument.getElementById(id).hidden = !sichtbar;
@@ -57,7 +63,7 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
       melden: (meldung) => seite.speicherMelden(meldung),
       zeitgeber: zeitgeberVon(fenster),
     });
-    const feedback = { jetzt, speichern: (schluessel, dokumentNeu) => speicherer.speichern(schluessel, dokumentNeu) };
+    const feedback = feedbackVon(speicherer, jetzt);
     const aufbauen = () => {
       const daten = testdatenErstellen(heute, fall);
       rueckmeldungen ??= daten.rueckmeldungen;
@@ -85,7 +91,7 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   });
   seite = startseiteErstellen(dokument, heute, kopfOhneLiveDaten(), {
     nochmals: () => lader.laden(schluessel()),
-    feedback: { jetzt, speichern: (s, dokumentNeu) => speicherer.speichern(s, dokumentNeu) },
+    feedback: feedbackVon(speicherer, jetzt),
   });
 
   // Ein Fehler beim Anzeigen darf die Seite nicht leer lassen: Dann gilt der Plan als fehlerhaft.

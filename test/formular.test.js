@@ -5,7 +5,7 @@ import {
   ERGEBNIS_FEHLT, FEEDBACK_AENDERN, FEEDBACK_GEBEN, GESPERRT_FEHLER, GESPERRT_LADEN, GESPERRT_ZU_NEU, KOMMA_FEHLER,
   doppelteIds, ergebnisFehlt, ergebnisWahl, erledigtBestimmen, feedbackKnopfBestimmen, formularQuelleBestimmen,
   formularStartwerte, gespeichertText, gleicherStand, kgFehlerText, kgSchritt, notizFehlerText, uebungWieGespeichert,
-  gleichesGewicht, uebungenZumSpeichern, vorschlagZeigen,
+  gleichesGewicht, uebungenZumSpeichern, vorschlagZeigen, eingabenGeaendert, nachfrageSatz, NACHFRAGE_FRAGE,
 } from '../src/formular.js';
 import { NBSP as NB } from '../src/format.js';
 import { planPruefen } from '../src/plan.js';
@@ -405,4 +405,54 @@ test('ergebnisFehlt: nur geändertes Gewicht ohne Ergebnis; leer, unverändert o
   assert.equal(ergebnisFehlt({ startKgText: '' }, { kgText: '40', ergebnis: null }), true, 'ohne Vorausfüllung getippt');
   assert.equal(ergebnisFehlt(null, { kgText: '40', ergebnis: null }), false);
   assert.equal(ERGEBNIS_FEHLT, 'Tippe noch an, wie es ging, oder leere das Feld.');
+});
+
+// Spec 006, Teil 6-5b1: Nachfrage «Eingaben verwerfen?». Alle Werte sind erfunden.
+const startEingaben = () => ({
+  anstrengung: 6, schmerzen: false, notiz: 'Erfundene Notiz', gewichte: { 'erfunden-druecken': { kgText: '50', ergebnis: null } },
+});
+const startZeilen = [{ uebung: 'erfunden-druecken', startKgText: '50' }];
+
+test('eingabenGeaendert: unverändert false, jede Eingabe einzeln true', () => {
+  const geaendert = (aendern) => {
+    const eingaben = startEingaben();
+    aendern(eingaben);
+    return eingabenGeaendert({ start: startEingaben(), eingaben, zeilen: startZeilen });
+  };
+  assert.equal(geaendert(() => {}), false, 'unverändert');
+  assert.equal(geaendert((e) => { e.anstrengung = 7; }), true, 'Anstrengung');
+  assert.equal(geaendert((e) => { e.anstrengung = null; }), true, 'Anstrengung abgewählt');
+  assert.equal(geaendert((e) => { e.schmerzen = true; }), true, 'Schmerzen');
+  assert.equal(geaendert((e) => { e.notiz = 'Erfundene Notiz, länger'; }), true, 'Notiz');
+  assert.equal(geaendert((e) => { e.gewichte['erfunden-druecken'].ergebnis = 'oben'; }), true, 'Ergebnis');
+  assert.equal(geaendert((e) => { e.gewichte['erfunden-druecken'].kgText = '52,5'; }), true, 'Gewicht ohne Ergebnis (ergebnisFehlt)');
+  assert.equal(geaendert((e) => { e.gewichte['erfunden-druecken'].kgText = ''; }), true, 'Gewicht geleert');
+});
+
+test('eingabenGeaendert: «50,0» gilt wie «50»; zurück zum Startwert ist keine Änderung', () => {
+  const eingaben = startEingaben();
+  eingaben.gewichte['erfunden-druecken'].kgText = '50,0';
+  assert.equal(eingabenGeaendert({ start: startEingaben(), eingaben, zeilen: startZeilen }), false);
+  eingaben.anstrengung = 8;
+  eingaben.anstrengung = 6;
+  assert.equal(eingabenGeaendert({ start: startEingaben(), eingaben, zeilen: startZeilen }), false);
+});
+
+test('eingabenGeaendert: fehlende Werte gelten als geändert, wirft nie', () => {
+  assert.equal(eingabenGeaendert({ start: startEingaben(), eingaben: null, zeilen: startZeilen }), true);
+  const ohneGewicht = startEingaben();
+  delete ohneGewicht.gewichte['erfunden-druecken'];
+  assert.equal(eingabenGeaendert({ start: startEingaben(), eingaben: ohneGewicht, zeilen: startZeilen }), true);
+});
+
+test('nachfrageSatz: die drei Sätze von Can', () => {
+  assert.equal(NACHFRAGE_FRAGE, 'Eingaben verwerfen?');
+  assert.equal(nachfrageSatz({}), 'Deine Eingaben sind nicht gespeichert.');
+  assert.equal(nachfrageSatz({ speichert: true }), 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.');
+  assert.equal(nachfrageSatz({ speichert: true, geaendertSeitSenden: true }), 'Deine letzten Änderungen sind nicht gespeichert.');
+  assert.equal(nachfrageSatz({ frueherGespeichert: true }), 'Deine letzten Änderungen sind nicht gespeichert.');
+  assert.equal(nachfrageSatz({ speichert: true, frueherGespeichert: true }),
+    'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.', 'älterer Stand gespeichert, jetzt läuft genau dieser');
+  assert.equal(nachfrageSatz({ speichert: true, geaendertSeitSenden: true, frueherGespeichert: true }),
+    'Deine letzten Änderungen sind nicht gespeichert.');
 });

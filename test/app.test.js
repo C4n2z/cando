@@ -779,3 +779,53 @@ test('Spec 006, 6-5a: Formular offen, Zurückkehren in neuer Woche, Lader antwor
   assert.doesNotMatch(t.text(), /Plan wird geladen/);
   assert.equal(t.tag('2027-01-04').getAttribute('aria-pressed'), 'true');
 });
+
+// Spec 006, Teil 6-5b1a: Jedes Formular hat eine eigene Kennung. Alle Eingaben sind erfunden.
+test('6-5b1a: «Abbrechen» während des Speicherns, neu geöffnet: ein später Fehler des alten Versuchs ändert das neue Formular nicht', async () => {
+  const antwort = gesteuert();
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
+  await warten();
+  ausfuellen(t);
+  formularHauptknopf(t).click();
+  knopfMitText(t, 'Abbrechen').click();
+  t.feedbackKnopf().click();
+  imTraining(t, 'skala-wert')[2].click();
+  await warten();
+  antwort.scheitert();
+  await warten();
+  assert.equal(warnungText(t), null, 'keine Warnung im neuen Formular');
+  assert.equal(formularHauptknopf(t).textContent, 'Feedback speichern');
+  assert.equal(imTraining(t, 'skala-wert')[2].getAttribute('aria-pressed'), 'true', 'Eingaben bleiben');
+});
+
+test('6-5b1a: späte Antwort des alten Versuchs kommt in den Stand, das neue Formular bleibt ohne «Der frühere Stand ist gespeichert.»', async () => {
+  const antwort = gesteuert();
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
+  await warten();
+  ausfuellen(t);
+  formularHauptknopf(t).click();
+  knopfMitText(t, 'Abbrechen').click();
+  t.feedbackKnopf().click();
+  imTraining(t, 'skala-wert')[2].click();
+  await warten();
+  antwort.gelingt();
+  await warten();
+  assert.equal(imTraining(t, 'formular').length, 1, 'das neue Formular bleibt offen');
+  assert.equal(statusText(t), '');
+  assert.equal(imTraining(t, 'skala-wert')[2].getAttribute('aria-pressed'), 'true');
+  knopfMitText(t, 'Abbrechen').click();
+  assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern', 'der alte Stand ist gespeichert');
+});
+
+test('6-5b1a: Meldungen des eigenen Formulars gelten weiter, auch mit Kennung', async () => {
+  const antwort = gesteuert();
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
+  await warten();
+  ausfuellen(t);
+  formularHauptknopf(t).click();
+  assert.equal(formularHauptknopf(t).textContent, 'Wird gespeichert');
+  await warten();
+  antwort.scheitert();
+  await warten();
+  assert.equal(warnungText(t), 'Nicht gespeichert. Prüfe die Verbindung.');
+});

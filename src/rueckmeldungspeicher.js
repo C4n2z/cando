@@ -69,6 +69,13 @@ function inhaltText(schluessel, dokument) {
   }
 }
 
+/** Meldung eines Versuchs. «von» (die Kennung des Formulars) nur, wenn es eine gibt. */
+function meldung(versuch, zustand, mehr = {}) {
+  const neu = { zustand, schluessel: versuch.schluessel, ...mehr };
+  if (versuch.von !== undefined) neu.von = versuch.von;
+  return neu;
+}
+
 /**
  * Speichert Rückmeldungen, immer nur eine gleichzeitig. «melden» bekommt jeden neuen Zustand:
  * - { zustand: 'speichert', schluessel }: ein Versuch läuft oder ist vorgemerkt.
@@ -87,6 +94,11 @@ function inhaltText(schluessel, dokument) {
  * auch wenn andere Einheiten dazwischen warten. Ist er anders, meldet er gleich nach
  * «gespeichert» wieder «speichert», mit neuer Uhr ab dann, und später «gespeichert» oder
  * «fehler», auch wenn er vorher schon «fehler» gemeldet hatte.
+ *
+ * speichern(schluessel, dokument, von): «von» ist eine beliebige Kennung, zum Beispiel des Formulars.
+ * Sie steht in jeder Meldung dieses Versuchs, damit die Oberfläche Meldungen eines verworfenen
+ * Formulars erkennt. Ohne «von» haben die Meldungen kein solches Feld. verwerfen(schluessel) lässt
+ * den wartenden Stand einer Einheit weg (siehe dort).
  *
  * @param {{ schreiben: (schluessel: string, dokument: object) => Promise<void>,
  *   melden: (zustand: object) => void, wartezeitMs?: number,
@@ -108,7 +120,7 @@ export function rueckmeldungSpeichererErstellen({
     const neuester = vorgemerkt.get(versuch.schluessel);
     if (neuester !== undefined && neuester !== versuch) return; // dessen Uhr meldet selbst
     versuch.fehlerGemeldet = true;
-    melden({ zustand: 'fehler', schluessel: versuch.schluessel });
+    melden(meldung(versuch, 'fehler'));
   }
 
   function gleicherInhalt(a, b) {
@@ -133,7 +145,7 @@ export function rueckmeldungSpeichererErstellen({
   function neuMelden(versuch) {
     versuch.fehlerGemeldet = false;
     uhrStellen(versuch); // vor «melden»: ersetzt ein speichern() daraus ihn, stoppt es diese Uhr
-    melden({ zustand: 'speichert', schluessel: versuch.schluessel });
+    melden(meldung(versuch, 'speichert'));
   }
 
   /** Nach einem gelungenen Versuch: den wartenden Stand derselben Einheit weglassen oder neu melden. */
@@ -160,7 +172,7 @@ export function rueckmeldungSpeichererErstellen({
     // «laufend» bleibt gesetzt, bis klar ist, was als Nächstes kommt. So wird ein
     // speichern() direkt aus «melden» vorgemerkt und läuft nicht neben dem nächsten.
     if (gelungen) {
-      melden({ zustand: 'gespeichert', schluessel: versuch.schluessel, dokument: versuch.dokument });
+      melden(meldung(versuch, 'gespeichert', { dokument: versuch.dokument }));
       wartendenNachErfolg(versuch);
     } else {
       fehlerMelden(versuch);
@@ -173,11 +185,11 @@ export function rueckmeldungSpeichererErstellen({
     senden(naechster);
   }
 
-  function speichern(schluessel, dokument) {
-    const versuch = { schluessel, dokument, uhr: null, fehlerGemeldet: false };
+  function speichern(schluessel, dokument, von) {
+    const versuch = { schluessel, dokument, von, uhr: null, fehlerGemeldet: false };
     const alt = vorgemerkt.get(schluessel);
     if (alt !== undefined) uhrStoppen(alt); // wird gleich durch den neuesten Stand ersetzt
-    melden({ zustand: 'speichert', schluessel });
+    melden(meldung(versuch, 'speichert'));
     uhrStellen(versuch);
     if (laufend !== null) {
       vorgemerkt.set(schluessel, versuch);
@@ -186,5 +198,17 @@ export function rueckmeldungSpeichererErstellen({
     senden(versuch);
   }
 
-  return { speichern };
+  /**
+   * Den wartenden (vorgemerkten) Stand dieser Einheit weglassen, zum Beispiel nach «Verwerfen».
+   * Er geht nie hinaus, und seine Uhr meldet nichts. Ein laufender Versuch lässt sich nicht
+   * aufhalten: Er meldet weiter «gespeichert» oder «fehler». Andere Einheiten bleiben, wie sie sind.
+   */
+  function verwerfen(schluessel) {
+    const wartend = vorgemerkt.get(schluessel);
+    if (wartend === undefined) return;
+    uhrStoppen(wartend);
+    vorgemerkt.delete(schluessel);
+  }
+
+  return { speichern, verwerfen };
 }
