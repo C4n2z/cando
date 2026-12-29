@@ -57,7 +57,9 @@ test('Gewicht: Zahl und «kg» getrennt, «pro Hand» bei 2, «3 Stück» ab 3, 
   const eins = zeileBestimmen({ gewicht: { kg: 9, stufe: 'Pro' } });
   assert.deepEqual(
     { ...eins.gewicht },
-    { gross: '9', klein: 'kg', zusatz: null, vorlesen: '9 kg', unbekannt: false },
+    {
+      gross: '9', klein: 'kg', zusatz: null, vorlesen: '9 kg', unbekannt: false, kg: 9,
+    },
   );
   assert.deepEqual(eins.ruhig, ['Pro']);
   const zwei = zeileBestimmen({ gewicht: { kg: 32, anzahl: 2 } }).gewicht;
@@ -67,6 +69,31 @@ test('Gewicht: Zahl und «kg» getrennt, «pro Hand» bei 2, «3 Stück» ab 3, 
   assert.equal(drei.gross, '22,5');
   assert.equal(lesbar(drei.zusatz), '3 Stück');
   assert.equal(drei.vorlesen, '3 Stück, je 22,5 kg');
+});
+
+test('Gewicht: «kg» ist die Zahl, wie sie dasteht, sonst null (für den Vorschlag, Spec 006)', () => {
+  const kg = (wert) => zeileBestimmen({ gewicht: { kg: wert } }).gewicht.kg;
+  assert.equal(kg(6.04), 6, 'auf 0,1 kg wie die Anzeige');
+  assert.equal(kg(52.5), 52.5);
+  for (const wert of [0, -5, null, undefined, '50', Number.NaN]) assert.equal(kg(wert), null, String(wert));
+  assert.equal(zeileBestimmen({ gewicht: { kg: 0 } }).gewicht.gross, '?');
+});
+
+test('Zeile und Rahmen tragen die Übung für den Vorschlag, der Grund ist noch leer', () => {
+  const zeile = zeileBestimmen({
+    text: 'Erfundenes Drücken', uebung: 'druecken', wiederholungen: { von: 6, bis: 8 }, gewicht: { kg: null }, steigerung: 2.5,
+  });
+  assert.equal(zeile.uebung.uebung, 'druecken');
+  assert.equal(zeile.uebung.steigerung, 2.5);
+  assert.equal(zeile.grund, null);
+  assert.equal(zeileBestimmen({ text: 'Ohne Kennung', gewicht: { kg: 20 } }).uebung, null);
+  assert.equal(zeileBestimmen({ text: 'Ohne Gewicht', uebung: 'lauf' }).uebung, null);
+  const rahmen = rahmenBestimmen({
+    text: 'Erfundene Kombi', uebung: 'kombi', runden: 3, gewicht: { kg: null }, teile: [{ text: 'Teil A', wiederholungen: { von: 10 } }],
+  });
+  assert.equal(rahmen.uebung.uebung, 'kombi');
+  assert.equal(rahmen.gewichtStelle, 1, 'nach dem Namen im Unterkopf');
+  assert.equal(rahmen.eigenesUnbekannt, true);
 });
 
 test('Wiederholungen: Zahl gross, «Wdh.» klein, Spanne und Vorlesetext', () => {

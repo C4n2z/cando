@@ -29,11 +29,14 @@ const aufklappen = (iso) => async (tab) => {
 // laden: keine Antwort, fehler: kein Datenspeicher, fehlt: kein Dokument, plan: Plan da.
 // Spec 006, 6-4c: feedback-laden und feedback-ladefehler betreffen die Rückmeldungen, speichern-…
 // das Schreiben (set). Bei speichern-spaet kommt die Antwort erst mit globalThis.candoAntwort().
-const TESTPLAN = JSON.stringify(testdatenErstellen('2026-12-31').plan).replace(/</g, '\\u003c');
+const planText = (fall) => JSON.stringify(testdatenErstellen('2026-12-31', fall).plan).replace(/</g, '\\u003c');
+const TESTPLAN = planText('normal');
+// Spec 006, 6-6: Krafteinheit mit Übungen, damit der Ladefehler der Rückmeldungen bei den Gewichten steht
+const KRAFTPLAN = planText('kraft-uebungen');
 /** Datenspeicher mit Plan. «abfrage» liefert die Rückmeldungen (leer), «setzen» ist set(). */
-function mitPlan({ abfrage = 'async () => ({ docs: [], metadata: { fromCache: false } })', setzen = 'async () => {}' } = {}) {
+function mitPlan({ abfrage = 'async () => ({ docs: [], metadata: { fromCache: false } })', setzen = 'async () => {}', plan = TESTPLAN } = {}) {
   return `async () => ({
-    doc: () => ({ get: async () => ({ exists: true, data: () => Object.freeze(${TESTPLAN}) }), set: ${setzen} }),
+    doc: () => ({ get: async () => ({ exists: true, data: () => Object.freeze(${plan}) }), set: ${setzen} }),
     collection: () => { const a = { where: () => a, get: ${abfrage} }; return a; },
   })`;
 }
@@ -46,6 +49,7 @@ const DATENSPEICHER = {
   'feedback-ladefehler': mitPlan({ abfrage: "async () => { throw new Error('erfunden'); }" }),
   'speichern-laeuft': mitPlan({ setzen: '() => new Promise(() => {})' }),
   'speichern-fehler': mitPlan({ setzen: "async () => { throw new Error('erfunden'); }" }),
+  'gewichte-ladefehler': mitPlan({ plan: KRAFTPLAN, abfrage: "async () => { throw new Error('erfunden'); }" }),
   'speichern-spaet': mitPlan({ setzen: '() => new Promise((ja) => { globalThis.candoAntwort = ja; })' }),
 };
 const artefaktSkript = (art) => `<script>globalThis.claude = { use: ${DATENSPEICHER[art]} };</script>`;
@@ -83,6 +87,7 @@ const fokusPruefen = async (tab, auswahl, meldung) => {
 // «schritt» klickt oder tippt nach dem Laden, zum Beispiel auf einen Tag.
 // «uhr» stellt ein anderes Datum als FESTE_ZEIT ein.
 // «artefakt» lässt die Seite wie im Artefakt laufen, mit DATENSPEICHER[artefakt].
+// «sichtfenster» fotografiert nur den sichtbaren Ausschnitt statt der ganzen Seite.
 // «hoeheMax» misst bei 390 px Breite vom Körperbild bis zur letzten Zeile (Spec 005, Kriterium 1).
 const ANSICHTEN = [
   { name: 'startseite' },
@@ -361,7 +366,7 @@ const ANSICHTEN = [
       await artefaktAusfuellen(tab);
       await feedbackSpeichern(tab);
       await abbrechenKlicken(tab);
-      await satzPruefen(tab, 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.');
+      await satzPruefen(tab, 'Dein Feedback wird gerade gespeichert. Verwerfen schliesst nur das Formular.');
     },
   },
   {
@@ -391,6 +396,66 @@ const ANSICHTEN = [
       // :focus-visible allein reicht nicht: Eine stärkere Regel kann den Ring trotzdem ausschalten
       const ring = await tab.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
       if (ring === 'none') throw new Error('nachfrage-fokus: Die Frage hat den Fokus, aber keinen sichtbaren Ring');
+    },
+  },
+  // Spec 006, Teil 6-5b2: anderer Tag mit Eingaben. Donnerstag bleibt gewählt, die Frage steht mittig.
+  // Das Bild zeigt nur den sichtbaren Ausschnitt, also die Stelle, an die die Seite gescrollt hat.
+  {
+    name: 'nachfrage-anderer-tag',
+    sichtfenster: true,
+    schritt: async (tab) => {
+      await feedbackOeffnen(tab);
+      await anstrengungWaehlen(7)(tab);
+      await tab.fill('.notiz', 'Erfundene Notiz: Beine noch etwas müde, sonst gut.');
+      await tagWaehlen('2026-12-30')(tab);
+      await satzPruefen(tab, 'Deine Eingaben sind nicht gespeichert.');
+      await fokusPruefen(tab, '.nachfrage', 'nachfrage-anderer-tag: Fokus liegt nicht auf der Frage');
+      const gewaehlt = await tab.evaluate(() => document.querySelector('.tag[aria-pressed="true"]')?.dataset.datum);
+      if (gewaehlt !== '2026-12-31') throw new Error(`nachfrage-anderer-tag: gewählt ist ${gewaehlt} statt Donnerstag`);
+      await tab.waitForTimeout(800); // weiches Scrollen abwarten
+      const mitte = await tab.evaluate(() => {
+        const r = document.querySelector('.nachfrage').getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight;
+      });
+      if (!mitte) throw new Error('nachfrage-anderer-tag: die Frage steht nicht ganz im Bild');
+    },
+  },
+  // Spec 006, Teil 6-6: Vorschlag mit Grund, Hinweis nach Schmerzen, Ladefehler bei den Gewichten
+  { name: 'training-vorschlag', fall: 'kraft-vorschlag', schritt: aufklappen('2026-12-29') },
+  {
+    name: 'schmerzen-hinweis',
+    fall: 'kraft-schmerzen',
+    schritt: async (tab) => {
+      await tab.waitForSelector('.schmerz-hinweis');
+      // Wo endet «Training ansehen» mit und ohne Hinweis? Ist der Knopf ohne Hinweis ohne Scrollen
+      // sichtbar, muss er es auch mit Hinweis bleiben. Die Masse stehen in der Ausgabe.
+      // Bei 320 × 640 px steht der Knopf schon ohne Hinweis am unteren Rand: Dort reicht der Platz
+      // über dem Training nicht (Spec 006, Abschnitt 3), darum wird dort nur gemessen.
+      const mass = await tab.evaluate(() => {
+        const knopf = document.querySelector('#training .hauptknopf');
+        const hinweis = document.querySelector('.schmerz-hinweis');
+        const mit = knopf.getBoundingClientRect().bottom;
+        hinweis.style.display = 'none';
+        const ohne = knopf.getBoundingClientRect().bottom;
+        hinweis.style.display = '';
+        return {
+          mit: Math.round(mit), ohne: Math.round(ohne), hoehe: innerHeight, breite: innerWidth,
+        };
+      });
+      console.log(`schmerzen-hinweis bei ${mass.breite} × ${mass.hoehe} px: «Training ansehen» endet bei ${mass.mit} px (ohne Hinweis ${mass.ohne} px)`);
+      if (mass.breite >= 360 && mass.ohne <= mass.hoehe && mass.mit > mass.hoehe) {
+        throw new Error(`schmerzen-hinweis: der Hinweis schiebt «Training ansehen» aus dem Bild (${mass.mit} px, sichtbar ${mass.hoehe} px)`);
+      }
+    },
+  },
+  { name: 'training-vorschlag-schmerzen', fall: 'kraft-schmerzen', schritt: aufklappen('2026-12-29') },
+  {
+    name: 'artefakt-gewichte-ladefehler',
+    artefakt: 'gewichte-ladefehler',
+    schritt: async (tab) => {
+      await tab.waitForSelector('.feedback-grund');
+      await aufklappen('2026-12-29')(tab);
+      await tab.waitForSelector('.gewichte-fehler');
     },
   },
   // Tastatur: Nach «Abbrechen» ist «Feedback geben» wieder da und hat den Fokus
@@ -462,6 +527,14 @@ function seitePruefen({ hoeheMax = null } = {}) {
     if (r.left < -0.5 || r.right > breite + 0.5) probleme.push(`${name} ragt über den Rand`);
     if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') {
       probleme.push(`${name} ist abgeschnitten («${e.textContent}»)`);
+    }
+  }
+  // Spec 006, 6-6: «pro Hand» und «Vorschlag» bleiben in der Gewichtsspalte, ragen nie in die Menge
+  for (const spalte of document.querySelectorAll('.zeile-gewicht')) {
+    if (spalte.getClientRects().length === 0) continue;
+    const links = spalte.getBoundingClientRect().left;
+    for (const zusatz of spalte.querySelectorAll('.gewicht-zusatz')) {
+      if (zusatz.getBoundingClientRect().left < links - 0.5) probleme.push(`«${zusatz.textContent}» ragt aus der Gewichtsspalte`);
     }
   }
   // Spec 005, Kriterium 2: Mengen und Gewichte einer Einheit stehen untereinander, auch im Rahmen
@@ -562,7 +635,7 @@ try {
       for (const problem of geprueft.probleme) probleme.push(`${name}: ${problem}`);
       for (const mass of geprueft.masse) console.log(`${name}: ${mass}`);
 
-      await tab.screenshot({ path: `${ordner}${name}.png`, fullPage: true });
+      await tab.screenshot({ path: `${ordner}${name}.png`, fullPage: !ansicht.sichtfenster });
       console.log(`Bild: screenshots/${name}.png`);
       await kontext.close();
     }

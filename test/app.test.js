@@ -765,6 +765,7 @@ test('Spec 006, 6-4c: Meldungen einer anderen Einheit ändern das offene Formula
   formularHauptknopf(t).click();
   await warten();
   knopfMitText(t, 'Abbrechen').click();
+  knopfMitText(t, 'Verwerfen').click(); // 6-5b: Speichern läuft, darum zuerst die Frage
   // Montag öffnen, während der Versuch von heute noch läuft
   t.tag('2026-12-28').click();
   t.feedbackKnopf().click();
@@ -970,7 +971,7 @@ test('6-5b1: Speichern läuft → Frage mit «wird gerade gespeichert»; gelingt
   ausfuellen(t);
   formularHauptknopf(t).click();
   knopfMitText(t, 'Abbrechen').click();
-  assert.equal(frageSatz(t), 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.');
+  assert.equal(frageSatz(t), 'Dein Feedback wird gerade gespeichert. Verwerfen schliesst nur das Formular.');
   await warten();
   antwort.gelingt();
   await warten();
@@ -1089,4 +1090,31 @@ test('6-5b1: wartender Neubau kommt erst nach «Verwerfen», nicht mit der Frage
   assert.equal(imTraining(t, 'formular').length, 0);
   assert.match(t.text(), /Erfunden neue Woche/, 'nach «Verwerfen» die neue Woche');
   assert.deepEqual(t.geschrieben, []);
+});
+
+// Spec 006, Teil 6-6: im Artefakt rechnet das Training mit den Rückmeldungen aus dem Datenspeicher.
+test('6-6: im Artefakt erscheint der Vorschlag mit Grund; bei Ladefehler «?» und der Satz', async () => {
+  const frueher = {
+    schema: 1,
+    datum: '2026-12-24',
+    einheitId: 'erfunden-frueher',
+    anstrengung: 7,
+    schmerzen: false,
+    uebungen: [{ uebung: 'latzug', name: 'Erfundener Latzug', kg: 45, von: 8, bis: 10, ergebnis: 'oben' }],
+    gespeichert: '2026-12-24T18:00:00.000Z',
+  };
+  const t = artefakt(() => schnappschuss(planMitLatzug(null)), {
+    rueckmeldungen: () => ({ docs: [{ id: '2026-12-24_erfunden-frueher', exists: true, data: () => frueher }], metadata: { fromCache: false } }),
+  });
+  await warten();
+  imTraining(t, 'hauptknopf')[0].click();
+  const grund = imTraining(t, 'zeile-grund').map((e) => e.textContent.replaceAll(' ', ' '));
+  assert.deepEqual(grund, ['Letztes Mal 45 kg, alle Sätze 10. Darum 2,5 kg mehr.']);
+  assert.equal(imTraining(t, 'gewicht-zahl')[0].kinder[0].textContent, '47,5');
+
+  const fehler = artefakt(() => schnappschuss(planMitLatzug(null)), { rueckmeldungen: () => { throw new Error('erfunden'); } });
+  await warten();
+  imTraining(fehler, 'hauptknopf')[0].click();
+  assert.equal(imTraining(fehler, 'gewicht-zahl--unbekannt').length, 1);
+  assert.equal(imTraining(fehler, 'gewichte-fehler').length, 1);
 });

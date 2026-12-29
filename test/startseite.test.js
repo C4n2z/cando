@@ -978,6 +978,16 @@ function abbrechenUndVerwerfen(dok) {
   knopfMitText(dok, 'Verwerfen').click();
 }
 
+/**
+ * Nach einem Auslöser mit Eingaben (6-5b2: anderer Tag, «Training schliessen», «Kurs fällt aus?»,
+ * anderes Formular): Die Frage steht, das Formular bleibt offen. Dann «Verwerfen».
+ */
+function frageUndVerwerfen(dok) {
+  assert.equal(imTraining(dok, 'nachfrage')[0]?.hidden, false, 'die Frage steht');
+  assert.equal(formulare(dok).length, 1, 'das Formular bleibt offen');
+  knopfMitText(dok, 'Verwerfen').click();
+}
+
 test('Spec 006, 6-5a: stilles Neuladen lässt Formular, Eingaben, Fokus und alten Plan stehen; nach «Abbrechen» der neueste', () => {
   const { dok, seite } = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]));
   hauptknopf(dok).click(); // Schritte offen
@@ -1107,6 +1117,7 @@ test('Spec 006, 6-5a: «Training schliessen» und Tag wählen holen den wartende
   formularAusfuellen(zu.dok);
   zu.seite.planSetzen(neuerStand(erfundeneEinheit(HEUTE, 'Erfunden Neu')));
   knopfMitText(zu.dok, 'Training schliessen').click();
+  frageUndVerwerfen(zu.dok); // 6-5b2: mit Eingaben zuerst die Frage
   assert.deepEqual(titelIm(zu.dok), ['Erfunden Neu']);
   assert.equal(formulare(zu.dok).length, 0);
   assert.equal(schritteBereich(zu.dok).hidden, true);
@@ -1119,6 +1130,7 @@ test('Spec 006, 6-5a: «Training schliessen» und Tag wählen holen den wartende
   const mittwoch = tagIn(tag.dok, '2026-12-30');
   mittwoch.focus();
   mittwoch.click();
+  frageUndVerwerfen(tag.dok);
   assert.deepEqual(titelIm(tag.dok), ['Erfunden Mittwoch neu']);
   assert.equal(gewaehlterTagIn(tag.dok), '2026-12-30');
   assert.notEqual(tagIn(tag.dok, '2026-12-30'), mittwoch, 'die Woche ist neu gebaut');
@@ -1132,6 +1144,7 @@ test('Spec 006, 6-5a: «Training schliessen» und Tag wählen holen den wartende
   const alterTag = tagIn(neu.dok, '2026-12-30');
   alterTag.focus();
   alterTag.click();
+  frageUndVerwerfen(neu.dok);
   assert.equal(gewaehlterTagIn(neu.dok), '2027-01-04');
   assert.deepEqual(titelIm(neu.dok), ['Erfunden Montag']);
   assert.equal(neu.dok.activeElement, ersteZeile(neu.dok));
@@ -1148,6 +1161,7 @@ test('Spec 006, 6-5a: «Kurs fällt aus?» holt den wartenden Stand nach und sch
   kurs.ausweich.titel = 'Erfundenes Ausweichtraining neu';
   seite.planSetzen({ zustand: 'da', daten: neuerPlan, hintergrund: true });
   ausweichKnoepfe(dok)[0].click();
+  frageUndVerwerfen(dok); // 6-5b2: mit Eingaben zuerst die Frage
   assert.equal(formulare(dok).length, 0);
   assert.ok(titelIm(dok).includes('Erfundenes Ausweichtraining neu'), 'der neue Stand, schon umgeschaltet');
   assert.equal(dok.activeElement, ausweichKnoepfe(dok)[0], 'Fokus auf «Zurück zum Kurs»');
@@ -1161,6 +1175,7 @@ test('Spec 006, 6-5a: ein anderes Formular bei wartendem Stand öffnet mit den n
   formularAusfuellen(da.dok);
   da.seite.planSetzen(neuerStand(a, { ...b, titel: 'Erfunden B neu' }));
   feedbackKnoepfe(da.dok)[0].click(); // der Knopf von B aus der alten Ansicht
+  frageUndVerwerfen(da.dok); // 6-5b2: mit Eingaben in A zuerst die Frage
   assert.equal(formulare(da.dok).length, 1);
   assert.equal(imTraining(da.dok, 'formular-einheit')[0].textContent, 'Erfunden B neu');
   assert.equal(da.dok.activeElement, imTraining(da.dok, 'formular-titel')[0]);
@@ -1170,6 +1185,7 @@ test('Spec 006, 6-5a: ein anderes Formular bei wartendem Stand öffnet mit den n
   formularAusfuellen(weg.dok);
   weg.seite.planSetzen(neuerStand(a));
   feedbackKnoepfe(weg.dok)[0].click();
+  frageUndVerwerfen(weg.dok);
   assert.equal(formulare(weg.dok).length, 0);
   assert.equal(weg.dok.activeElement, ersteZeile(weg.dok));
 
@@ -1180,6 +1196,7 @@ test('Spec 006, 6-5a: ein anderes Formular bei wartendem Stand öffnet mit den n
   gesperrt.seite.planSetzen(neuerStand(a, b));
   gesperrt.seite.rueckmeldungenSetzen({ zustand: 'laden' });
   alterKnopf.click();
+  frageUndVerwerfen(gesperrt.dok);
   assert.equal(formulare(gesperrt.dok).length, 0);
   const knopfB = feedbackKnoepfe(gesperrt.dok).find((k) => k.getAttribute('data-fokus') === 'feedback:rueckmeldung/2026-12-31_erfunden-b');
   assert.equal(knopfB.getAttribute('aria-disabled'), 'true');
@@ -1211,4 +1228,301 @@ test('Spec 006, 6-5a: späte Meldung «gespeichert» nach «Abbrechen» und Neub
   seite.speicherMelden({ zustand: 'gespeichert', ...gesendet[0] });
   assert.equal(feedbackKnoepfe(dok)[0].textContent, 'Feedback ändern');
   assert.deepEqual(titelIm(dok), ['Erfunden Neu']);
+});
+
+// Spec 006, Teil 6-5b2: die übrigen Auslöser der Nachfrage, der neueste Wunsch und der Tag in einer
+// neuen Woche. Alle Daten sind erfunden.
+const frage = (dok) => imTraining(dok, 'nachfrage')[0];
+const frageSteht = (dok) => frage(dok)?.hidden === false;
+
+/** Die Frage steht, das Formular ist offen, der Fokus liegt auf der Frage, gescrollt wird mittig. */
+function frageGestellt(dok, wofuer) {
+  assert.ok(frageSteht(dok), `${wofuer}: die Frage steht`);
+  assert.equal(formulare(dok).length, 1, `${wofuer}: das Formular bleibt offen`);
+  assert.equal(dok.activeElement, frage(dok), `${wofuer}: Fokus auf der Frage`);
+  assert.deepEqual(frage(dok).gescrollt.at(-1), { block: 'center', behavior: 'auto' }, `${wofuer}: mittig, ohne Animation`);
+}
+
+test('6-5b2: anderer Tag mit Eingaben fragt; der Tag bleibt gewählt; «Weiter ausfüllen», dann «Verwerfen» wechselt mit Fokus auf den Tag', () => {
+  const { dok, gespeichert } = mitFeedback();
+  const notiz = formularAusfuellen(dok);
+  tagIn(dok, '2026-12-30').click();
+  frageGestellt(dok, 'anderer Tag');
+  assert.equal(gewaehlterTagIn(dok), HEUTE, 'Donnerstag bleibt gewählt');
+  assert.equal(tagIn(dok, '2026-12-30').getAttribute('aria-pressed'), 'false');
+
+  knopfMitText(dok, 'Weiter ausfüllen').click();
+  assert.equal(frageSteht(dok), false);
+  assert.equal(gewaehlterTagIn(dok), HEUTE, 'nach «Weiter ausfüllen» passiert nichts');
+  assert.equal(imTraining(dok, 'notiz')[0], notiz);
+  assert.equal(dok.activeElement, knopfMitText(dok, 'Feedback speichern'));
+
+  tagIn(dok, '2026-12-30').click();
+  frageGestellt(dok, 'nochmals');
+  knopfMitText(dok, 'Verwerfen').click();
+  assert.equal(gewaehlterTagIn(dok), '2026-12-30');
+  assert.equal(formulare(dok).length, 0);
+  assert.equal(dok.activeElement, tagIn(dok, '2026-12-30'), 'Fokus auf dem Mittwoch');
+  assert.equal(gespeichert.length, 0, 'nichts geschrieben');
+});
+
+test('6-5b2: ohne Eingaben schliesst ein anderer Tag sofort; der schon gewählte Tag ändert nichts', () => {
+  const ohne = mitFeedback().dok;
+  feedbackKnoepfe(ohne)[0].click();
+  tagIn(ohne, '2026-12-30').click();
+  assert.equal(formulare(ohne).length, 0);
+  assert.equal(gewaehlterTagIn(ohne), '2026-12-30');
+
+  const gleich = mitFeedback().dok;
+  const notiz = formularAusfuellen(gleich);
+  tagIn(gleich, HEUTE).click();
+  assert.equal(frageSteht(gleich), false, 'keine Frage');
+  assert.equal(imTraining(gleich, 'notiz')[0], notiz, 'das Formular bleibt, mit Eingaben');
+  assert.equal(notiz.value, 'Erfundene Notiz');
+});
+
+test('6-5b2: «Training schliessen» mit Eingaben fragt; die Schritte bleiben offen bis «Verwerfen»', () => {
+  const { dok } = mitFeedback();
+  hauptknopf(dok).click();
+  formularAusfuellen(dok);
+  knopfMitText(dok, 'Training schliessen').click();
+  frageGestellt(dok, 'Training schliessen');
+  assert.equal(schritteBereich(dok).hidden, false, 'Schritte bleiben offen');
+  assert.ok(knopfMitText(dok, 'Training schliessen'));
+  knopfMitText(dok, 'Verwerfen').click();
+  assert.equal(formulare(dok).length, 0);
+  assert.equal(schritteBereich(dok).hidden, true);
+  assert.equal(dok.activeElement, knopfMitText(dok, 'Training ansehen'));
+});
+
+test('6-5b2: «Kurs fällt aus?» mit Eingaben fragt; die Wahl ändert sich erst nach «Verwerfen»', () => {
+  const MI_HEUTE = '2026-12-30';
+  const dok = dokumentErstellen(kennungenAus(geruest));
+  startseiteAufbauen(dok, testdatenErstellen(MI_HEUTE), MI_HEUTE, { feedback: { jetzt: () => new Date(), speichern: () => {} } });
+  formularAusfuellen(dok);
+  ausweichKnoepfe(dok)[0].click();
+  frageGestellt(dok, 'Kurs fällt aus?');
+  assert.ok(sichtbar(ausweichKnoepfe(dok)[0]).startsWith('Kurs fällt aus?'), 'noch der Kurs');
+  assert.equal(imTraining(dok, 'formular-einheit')[0].textContent, 'HYROX-Kurs');
+  knopfMitText(dok, 'Verwerfen').click();
+  assert.equal(formulare(dok).length, 0);
+  assert.ok(sichtbar(ausweichKnoepfe(dok)[0]).startsWith('Zurück zum Kurs'));
+  assert.equal(dok.activeElement, ausweichKnoepfe(dok)[0], 'Fokus auf «Zurück zum Kurs»');
+});
+
+test('6-5b2: ein anderes Formular mit Eingaben fragt im offenen; nach «Verwerfen» ist das andere offen', () => {
+  const { dok } = mitFeedback();
+  tagIn(dok, '2026-12-30').click();
+  formularAusfuellen(dok); // HYROX-Kurs
+  feedbackKnoepfe(dok)[0].click(); // Mobilität
+  frageGestellt(dok, 'anderes Formular');
+  assert.equal(imTraining(dok, 'formular-einheit')[0].textContent, 'HYROX-Kurs');
+  knopfMitText(dok, 'Verwerfen').click();
+  assert.equal(formulare(dok).length, 1);
+  assert.equal(imTraining(dok, 'formular-einheit')[0].textContent, 'Mobilität');
+  assert.equal(imTraining(dok, 'notiz')[0].value, '', 'das neue Formular ist leer');
+  assert.equal(dok.activeElement, imTraining(dok, 'formular-titel')[0]);
+});
+
+test('6-5b2: der neueste Wunsch gilt; Fokus wieder auf der Frage', () => {
+  const { dok } = mitFeedback();
+  hauptknopf(dok).click();
+  formularAusfuellen(dok);
+  tagIn(dok, '2026-12-30').click();
+  frageGestellt(dok, 'zuerst der Tag');
+  imTraining(dok, 'notiz')[0].focus();
+  knopfMitText(dok, 'Training schliessen').click();
+  frageGestellt(dok, 'dann Training schliessen');
+  knopfMitText(dok, 'Verwerfen').click();
+  assert.equal(gewaehlterTagIn(dok), HEUTE, 'der Tag-Wunsch ist ersetzt');
+  assert.equal(schritteBereich(dok).hidden, true);
+  assert.equal(dok.activeElement, knopfMitText(dok, 'Training ansehen'));
+});
+
+test('6-5b2: kommt «gespeichert» mit denselben Eingaben, während die Frage steht, gilt der neueste Wunsch', () => {
+  const dok = dokumentErstellen(kennungenAus(geruest));
+  const gesendet = [];
+  const feedback = { jetzt: () => new Date('2026-12-31T17:00:00.000Z'), speichern: (schluessel, dokument) => gesendet.push({ schluessel, dokument }) };
+  const seite = startseiteAufbauen(dok, testdatenErstellen(HEUTE), HEUTE, { feedback });
+  formularAusfuellen(dok);
+  knopfMitText(dok, 'Feedback speichern').click();
+  tagIn(dok, '2026-12-29').click();
+  tagIn(dok, '2026-12-30').click();
+  frageGestellt(dok, 'zwei Tage nacheinander');
+  seite.speicherMelden({ zustand: 'gespeichert', ...gesendet[0] });
+  assert.equal(formulare(dok).length, 0);
+  assert.equal(gewaehlterTagIn(dok), '2026-12-30', 'der zuletzt gewählte Tag');
+  assert.equal(dok.activeElement, tagIn(dok, '2026-12-30'));
+  tagIn(dok, HEUTE).click();
+  assert.equal(feedbackKnoepfe(dok)[0].textContent, 'Feedback ändern', 'gespeichert');
+});
+
+test('6-5b2: Tag gewählt, die Frage steht, inzwischen neue Woche; nach «Verwerfen» gilt der Tag oder heute', () => {
+  // Gleiche Woche: der gewählte Mittwoch gilt, «heute» ist der neue Tag
+  const gleich = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt'), erfundeneEinheit('2026-12-30', 'Erfunden Mittwoch', 'erfunden-mi')]));
+  formularAusfuellen(gleich.dok);
+  tagIn(gleich.dok, '2026-12-30').click();
+  gleich.seite.heuteSetzen('2027-01-01');
+  assert.equal(gleich.dok.getElementById('datum').textContent, datumLang(HEUTE), 'der neue Tag wartet');
+  knopfMitText(gleich.dok, 'Verwerfen').click();
+  assert.equal(gewaehlterTagIn(gleich.dok), '2026-12-30');
+  assert.equal(gleich.dok.getElementById('datum').textContent, datumLang('2027-01-01'));
+  assert.equal(gleich.dok.activeElement, tagIn(gleich.dok, '2026-12-30'));
+
+  // Neue Woche, der Plan ist schon da: den Mittwoch gibt es nicht, es gilt heute, Fokus auf die erste Zeile
+  const neu = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]));
+  formularAusfuellen(neu.dok);
+  tagIn(neu.dok, '2026-12-30').click();
+  neu.seite.heuteSetzen('2027-01-04');
+  neu.seite.planSetzen({ zustand: 'da', daten: erfundenerPlan(erfundeneEinheit('2027-01-04', 'Erfunden Montag')) });
+  assert.ok(frageSteht(neu.dok), 'die Frage steht weiter');
+  knopfMitText(neu.dok, 'Verwerfen').click();
+  assert.equal(gewaehlterTagIn(neu.dok), '2027-01-04');
+  assert.deepEqual(titelIm(neu.dok), ['Erfunden Montag']);
+  assert.equal(neu.dok.activeElement, ersteZeile(neu.dok));
+
+  // Neue Woche, der Plan lädt noch: der Fokus wartet auf die Antwort
+  const laden = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]));
+  formularAusfuellen(laden.dok);
+  tagIn(laden.dok, '2026-12-30').click();
+  laden.seite.heuteSetzen('2027-01-04');
+  knopfMitText(laden.dok, 'Verwerfen').click();
+  assert.equal(gewaehlterTagIn(laden.dok), '2027-01-04');
+  laden.seite.planSetzen({ zustand: 'da', daten: erfundenerPlan(erfundeneEinheit('2027-01-04', 'Erfunden Montag')) });
+  assert.deepEqual(titelIm(laden.dok), ['Erfunden Montag']);
+  assert.equal(laden.dok.activeElement, ersteZeile(laden.dok));
+});
+
+// Spec 006, Teil 6-6: Gewichtsvorschlag mit Grund im Training und Hinweis nach Schmerzen.
+// Alle Daten sind erfunden.
+const grundIn = (li) => li.finden((e) => e.classList.contains('zeile-grund')).map((e) => lesbar(e.textContent));
+const zusaetzeIn = (li) => li.finden((e) => e.classList.contains('gewicht-zusatz')).map((e) => lesbar(e.textContent));
+const schmerzHinweis = (dok) => imTraining(dok, 'schmerz-hinweis').map((e) => lesbar(e.textContent));
+const HINWEIS_REST = 'Schmerzen oder krank gemeldet. Mach nichts Hartes, bis es vorbei ist. Wird es nicht besser, lass es abklären.';
+
+/** Dienstag der Fälle «kraft-…» aufklappen; gibt die Zeilen ausserhalb von Rahmen zurück. */
+function kraftAufklappen(dok) {
+  tagIn(dok, '2026-12-29').click();
+  hauptknopf(dok).click();
+  return imTraining(dok, 'schritte-liste')[0].children.filter((k) => k.classList.contains('zeile'));
+}
+
+test('6-6: Vorschlag mit Grund statt «?», «Letztes Mal …» beim Plan-Gewicht; der Satz zum «?» bleibt für das übrige «?»', () => {
+  const { dok } = mitFeedback(testdatenErstellen(HEUTE, 'kraft-vorschlag'));
+  const zeilen = kraftAufklappen(dok);
+  const [, kreuz, bank, rudern, einarmig, carry] = zeilen;
+  assert.equal(zeileLesen(kreuz).gewicht, '102,5 kg');
+  assert.deepEqual(grundIn(kreuz), ['Letztes Mal 100 kg.']);
+  assert.equal(zeileLesen(bank).gewicht, '52,5 kg');
+  assert.deepEqual(zusaetzeIn(bank), ['Vorschlag']);
+  assert.deepEqual(grundIn(bank), ['Letztes Mal 50 kg, alle Sätze 8. Darum 2,5 kg mehr.']);
+  assert.equal(zeileLesen(bank).vorlesen, 'Bankdrücken: 4 Runden mit 6 bis 8 Wiederholungen, 52,5 kg, Vorschlag');
+  // Der Grund steht vor den übrigen ruhigen Angaben
+  const unten = bank.finden((e) => e.classList.contains('zeile-unten'))[0];
+  assert.ok(unten.children[0].classList.contains('zeile-grund'));
+  assert.deepEqual(grundIn(rudern), ['Letztes Mal 40 kg, 8 bis 9 Wiederholungen. Darum gleich viel.']);
+  assert.equal(zeileLesen(einarmig).gewicht, '?');
+  assert.deepEqual(zusaetzeIn(carry), ['pro Hand', 'Vorschlag'], 'untereinander, ohne «·»');
+  assert.equal(zeileLesen(carry).vorlesen, 'Farmer’s Carry: 4 Runden mit 40 m, 24 kg pro Hand, Vorschlag');
+  // Satz zum «?» genau einmal, bei «Einarmiges Rudern»
+  assert.deepEqual(imTraining(dok, 'info').map((e) => e.textContent), [fragezeichenSatz()]);
+  assert.ok(einarmig.children.some((k) => k.classList.contains('info')));
+  // Rahmen mit eigener Übung: «20 kg · Vorschlag» im Unterkopf, Grund als eigene Zeile
+  const rahmen = imTraining(dok, 'rahmen')[0];
+  assert.deepEqual(stueckeIn(rahmen.finden((e) => e.classList.contains('rahmen-unterkopf'))[0]), ['Erfundene Kombi mit Kurzhantel', '20 kg', 'Vorschlag']);
+  assert.deepEqual(rahmen.finden((e) => e.classList.contains('rahmen-grund')).map((e) => lesbar(e.textContent)), ['Letztes Mal 20 kg.']);
+  // Die Gewichtsspalte reicht für «102,5»
+  assert.equal(imTraining(dok, 'schritte-liste')[0].style.getPropertyValue('--gewicht-breite'), 'calc(66px + 0.6em)');
+  assert.equal(schmerzHinweis(dok).length, 0, 'kein Hinweis ohne Schmerzen');
+});
+
+test('6-6: Rückmeldungen laden → «?» ohne Satz; Ladefehler → «?» und «Deine letzten Gewichte …» in Bernstein', () => {
+  const daten = testdatenErstellen(HEUTE, 'kraft-vorschlag');
+  const { dok, seite } = mitFeedback(daten);
+  seite.rueckmeldungenSetzen({ zustand: 'laden' });
+  kraftAufklappen(dok);
+  assert.equal(imTraining(dok, 'gewicht-zahl--unbekannt').length, 4, 'Bankdrücken, Rudern, Einarmig, Carry');
+  assert.match(lesbar(imTraining(dok, 'rahmen-unterkopf')[0].textContent), /Gewicht noch nicht bekannt/, 'Kombi im Unterkopf');
+  assert.equal(imTraining(dok, 'zeile-grund').length, 0);
+  assert.equal(imTraining(dok, 'gewichte-fehler').length, 0, 'beim Laden kein Satz');
+  seite.rueckmeldungenSetzen({ zustand: 'fehler' });
+  const fehler = imTraining(dok, 'gewichte-fehler');
+  assert.deepEqual(fehler.map((e) => lesbar(e.textContent)), ['Hinweis: Deine letzten Gewichte lassen sich gerade nicht laden.']);
+  assert.ok(fehler[0].classList.contains('warnung'), 'bernstein mit «!»');
+  // Direkt nach dem Satz zum «?», in derselben Zeile
+  const zeile = imTraining(dok, 'zeile').find((z) => z.children.includes(fehler[0]));
+  const stelle = zeile.children.indexOf(fehler[0]);
+  assert.ok(zeile.children[stelle - 1].classList.contains('info'));
+  // Ohne Übung mit Kennung kein Satz (normaler Testplan, Dienstag)
+  const normal = mitFeedback();
+  normal.seite.rueckmeldungenSetzen({ zustand: 'fehler' });
+  kraftAufklappen(normal.dok);
+  assert.equal(imTraining(normal.dok, 'gewichte-fehler').length, 0);
+  // Wieder da: Vorschläge
+  seite.rueckmeldungenSetzen({ zustand: 'da', daten: daten.rueckmeldungen });
+  kraftAufklappen(dok);
+  assert.equal(imTraining(dok, 'gewichte-fehler').length, 0);
+  assert.equal(imTraining(dok, 'gewicht-zahl--unbekannt').length, 1);
+});
+
+test('6-6: Hinweis nach Schmerzen über heute und kommenden Tagen, nicht an vergangenen und nicht am Ruhetag', () => {
+  const { dok } = mitFeedback(testdatenErstellen(HEUTE, 'kraft-schmerzen'));
+  assert.deepEqual(schmerzHinweis(dok), [`Hinweis: Du hast am Dienstag ${HINWEIS_REST}`]);
+  // Er steht unter «Heute», vor der ersten Einheit
+  const kinder = dok.getElementById('training').children;
+  assert.ok(kinder[0].classList.contains('training-tag'));
+  assert.ok(kinder[1].classList.contains('schmerz-hinweis'));
+  assert.ok(kinder[2].classList.contains('einheit'));
+  assert.ok(kinder[1].classList.contains('warnung'));
+  tagIn(dok, '2027-01-01').click();
+  assert.equal(schmerzHinweis(dok).length, 1, 'kommender Tag');
+  tagIn(dok, '2027-01-02').click();
+  assert.equal(schmerzHinweis(dok).length, 0, 'Ruhetag');
+  tagIn(dok, '2026-12-29').click();
+  assert.equal(schmerzHinweis(dok).length, 0, 'vergangener Tag');
+  // Am Dienstag selbst: nie mehr, mit Grund
+  const [, , bank] = kraftAufklappen(dok);
+  assert.equal(zeileLesen(bank).gewicht, '50 kg');
+  assert.deepEqual(grundIn(bank), ['Letztes Mal 50 kg. Du hast Schmerzen oder krank gemeldet, darum nicht mehr.']);
+});
+
+test('6-6: Feedback mit Schmerzen gespeichert → sofort Hinweis «heute» und nie mehr bei derselben Übung am selben Tag', () => {
+  const druecken = (id, titel) => ({
+    id,
+    datum: HEUTE,
+    art: 'kraft',
+    titel,
+    schritte: [{
+      text: 'Erfundenes Drücken', uebung: 'erfunden-druecken', runden: 3, wiederholungen: { von: 6, bis: 8 }, gewicht: { kg: null }, steigerung: 2.5,
+    }],
+  });
+  const frueher = {
+    schluessel: 'rueckmeldung/2026-12-24_erfunden-frueher',
+    daten: {
+      schema: 1,
+      datum: '2026-12-24',
+      einheitId: 'erfunden-frueher',
+      anstrengung: 7,
+      schmerzen: false,
+      uebungen: [{ uebung: 'erfunden-druecken', name: 'Erfundenes Drücken', kg: 50, von: 6, bis: 8, ergebnis: 'oben' }],
+      gespeichert: '2026-12-24T18:00:00.000Z',
+    },
+  };
+  const { dok, gespeichert } = mitFeedback(mitPlan([druecken('erfunden-morgen', 'Erfunden Morgen'), druecken('erfunden-abend', 'Erfunden Abend')], { rueckmeldungen: [frueher] }));
+  hauptknopf(dok).click();
+  assert.deepEqual(imTraining(dok, 'gewicht-zahl').map((e) => lesbar(e.kinder[0].textContent)), ['52,5', '52,5']);
+  assert.equal(schmerzHinweis(dok).length, 0);
+
+  feedbackKnoepfe(dok)[0].click(); // Morgen
+  imTraining(dok, 'skala-wert')[4].click();
+  imTraining(dok, 'schalter')[0].click();
+  knopfMitText(dok, 'Feedback speichern').click();
+  assert.equal(gespeichert.length, 1);
+  assert.equal(gespeichert[0].dokument.schmerzen, true);
+  assert.deepEqual(schmerzHinweis(dok), [`Hinweis: Du hast heute ${HINWEIS_REST}`]);
+  if (schritteBereich(dok).hidden) hauptknopf(dok).click();
+  const abend = imTraining(dok, 'schritte-einheit')[1];
+  assert.equal(lesbar(abend.finden((e) => e.classList.contains('gewicht-zahl'))[0].kinder[0].textContent), '50', 'nie mehr');
+  assert.deepEqual(abend.finden((e) => e.classList.contains('zeile-grund')).map((e) => lesbar(e.textContent)),
+    ['Letztes Mal 50 kg. Du hast Schmerzen oder krank gemeldet, darum nicht mehr.']);
 });

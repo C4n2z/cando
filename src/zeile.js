@@ -11,6 +11,7 @@ import {
   istObjekt, pauseText, startgewichtReserveBestimmen, startgewichtSatz, tempoText, tempoZeilen, textVon,
   wort, zehntel,
 } from './schritt.js';
+import { schrittUebung } from './uebung.js';
 
 /** Kurzform für Wiederholungen, klein neben der Zahl wie «kg». */
 export const WDH = 'Wdh.';
@@ -77,6 +78,8 @@ function spalteUndWeitere(runden, mengen) {
  * Bekannt: «32» und «kg», bei 2 Stück darunter «pro Hand», ab 3 «3 Stück».
  * Unbekannt («kg» fehlt oder ist ungültig): «?», nie 0 und nie eine erfundene
  * Zahl. Die Anzahl bleibt, sie ist bekannt.
+ * «kg» ist die Zahl, wie sie dasteht (auf 0,1 kg), oder null: Mit ihr rechnet der Vorschlag
+ * (Spec 006), damit Rechnung und Anzeige vom selben Wert ausgehen.
  */
 function gewichtBestimmen(gewicht) {
   if (!istObjekt(gewicht)) return null;
@@ -86,13 +89,17 @@ function gewichtBestimmen(gewicht) {
   if (anzahl === 2) zusatz = `pro${NBSP}Hand`;
   else if (anzahl !== null && anzahl >= 3) zusatz = `${anzahl}${NBSP}Stück`;
   if (kg === null) {
-    return { gross: '?', klein: null, zusatz, vorlesen: zusatz ? `${GEWICHT_UNBEKANNT}, ${zusatz}` : GEWICHT_UNBEKANNT, unbekannt: true };
+    return {
+      gross: '?', klein: null, zusatz, vorlesen: zusatz ? `${GEWICHT_UNBEKANNT}, ${zusatz}` : GEWICHT_UNBEKANNT, unbekannt: true, kg: null,
+    };
   }
   const zahl = zahlKurz(kg);
   let vorlesen = `${zahl} kg`;
   if (anzahl === 2) vorlesen = `${zahl} kg pro Hand`;
   else if (zusatz) vorlesen = `${anzahl} Stück, je ${zahl} kg`;
-  return { gross: zahl, klein: 'kg', zusatz, vorlesen, unbekannt: false };
+  return {
+    gross: zahl, klein: 'kg', zusatz, vorlesen, unbekannt: false, kg,
+  };
 }
 
 /** Steigung als Text, zum Beispiel «1 % Steigung», oder null. */
@@ -141,6 +148,8 @@ const stufeVon = (schritt) => (istObjekt(schritt.gewicht) ? textVon(schritt.gewi
  * ruhig: unter dem Namen, in dieser Reihenfolge: weitere Mengen, Steigung ohne
  * Pace, Stufe, Puls, Anstrengung, Reserve, Pause, Hinweis.
  * startgewichtReserve: oberer Wert der Reserve, wenn das Gewicht unbekannt ist.
+ * uebung: die Übung für den Gewichtsvorschlag (uebung.js) oder null. grund: Satz zum Gewicht,
+ * hier immer null; anzeigenMitVorschlag (vorschlaganzeige.js) setzt ihn.
  */
 export function zeileBestimmen(schritt) {
   if (!istObjekt(schritt)) return null;
@@ -168,6 +177,8 @@ export function zeileBestimmen(schritt) {
     gewichtUnbekannt,
     reserveOben,
     startgewichtReserve: gewichtUnbekannt ? reserveOben : null,
+    uebung: schrittUebung(schritt),
+    grund: null,
   };
 }
 
@@ -196,6 +207,7 @@ export function rahmenBestimmen(schritt) {
   const mengen = mengenBestimmen(schritt).map((m) => m.text);
   unterKopf.push(...(runden !== null && runden >= 2 ? mengen.map((t) => `je${NBSP}${t}`) : mengen));
   const gewicht = gewichtBestimmen(schritt.gewicht);
+  const gewichtStelle = gewicht ? unterKopf.length : -1;
   // Unbekannt: «Gewicht noch nicht bekannt, pro Hand», die Anzahl bleibt
   if (gewicht) unterKopf.push(gewicht.unbekannt ? gewicht.vorlesen : gewicht.vorlesen.replaceAll(' ', NBSP));
   const tempo = tempoText(schritt.pace);
@@ -217,6 +229,13 @@ export function rahmenBestimmen(schritt) {
     unten,
     gewichtUnbekannt: eigenesUnbekannt || teile.some((teil) => teil.gewichtUnbekannt),
     startgewichtReserve: startgewichtReserveBestimmen(eigenesUnbekannt, reserveOben, teile),
+    // Für den Gewichtsvorschlag des Rahmens selbst (vorschlaganzeige.js)
+    eigenesUnbekannt,
+    reserveOben,
+    gewicht,
+    gewichtStelle,
+    uebung: schrittUebung(schritt),
+    grund: null,
   };
 }
 

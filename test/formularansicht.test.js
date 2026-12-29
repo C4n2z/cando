@@ -584,7 +584,7 @@ test('Gewichts-Regel: Fokus in der Reihenfolge des Formulars, Anstrengung zuerst
 
 // Spec 006, Teil 6-5b1: Nachfrage «Eingaben verwerfen?». Alle Eingaben sind erfunden.
 const SATZ_NORMAL = 'Deine Eingaben sind nicht gespeichert.';
-const SATZ_SPEICHERT = 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.';
+const SATZ_SPEICHERT = 'Dein Feedback wird gerade gespeichert. Verwerfen schliesst nur das Formular.';
 const SATZ_LETZTE = 'Deine letzten Änderungen sind nicht gespeichert.';
 const nachfrageVon = (f) => f.finden('nachfrage')[0];
 const satzVon = (f) => f.finden('nachfrage-satz')[0].textContent;

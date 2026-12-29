@@ -295,7 +295,24 @@ const GANZKOERPER = {
   ],
 };
 
-/** Erfundenes Feedback zu GANZKOERPER eine Woche früher: ergibt drei Vorschläge mit Grund. */
+/**
+ * Erfundener Rahmen mit eigener Übung und eigenem Gewicht (Fälle «kraft-vorschlag» und
+ * «kraft-schmerzen»): zeigt den Vorschlag im Unterkopf eines Rahmens (Spec 006, Teil 6-6).
+ */
+const KOMBI = {
+  text: 'Erfundene Kombi mit Kurzhantel',
+  uebung: 'erfunden-kombi',
+  runden: 3,
+  gewicht: { kg: null },
+  steigerung: 2,
+  pause: pause(60),
+  teile: [
+    { text: 'Erfundene Kniebeuge', wiederholungen: bereich(10) },
+    { text: 'Erfundenes Drücken über Kopf', wiederholungen: bereich(8) },
+  ],
+};
+
+/** Erfundenes Feedback zu GANZKOERPER eine Woche früher: ergibt Vorschläge und Hinweise mit Grund. */
 function ganzkoerperFeedback(datum) {
   return {
     schluessel: `rueckmeldung/${datum}_erfunden-ganzkoerper`,
@@ -310,10 +327,32 @@ function ganzkoerperFeedback(datum) {
       schmerzen: false,
       notiz: '',
       uebungen: [
+        { uebung: 'kreuzheben', name: 'Kreuzheben', kg: 100, von: 5, ergebnis: 'geschafft' },
         { uebung: 'bankdruecken', name: 'Bankdrücken', kg: 50, von: 6, bis: 8, ergebnis: 'oben' },
         { uebung: 'rudern-kabel', name: 'Rudern am Kabel', kg: 40, von: 8, bis: 10, ergebnis: 'mitte' },
         { uebung: 'farmers-carry', name: 'Farmer’s Carry', kg: 24, anzahl: 2, ergebnis: 'geschafft' },
+        { uebung: 'erfunden-kombi', name: 'Erfundene Kombi mit Kurzhantel', kg: 20, ergebnis: 'geschafft' },
       ],
+      gespeichert: `${datum}T18:00:00.000Z`,
+    },
+  };
+}
+
+/** Erfundenes Feedback zu GANZKOERPER am Tag selbst, mit «Schmerzen oder krank» (Fall «kraft-schmerzen»). */
+function schmerzenFeedback(datum) {
+  return {
+    schluessel: `rueckmeldung/${datum}_erfunden-ganzkoerper`,
+    daten: {
+      schema: 1,
+      datum,
+      einheitId: 'erfunden-ganzkoerper',
+      titel: 'Kraft: Ganzkörper',
+      art: 'kraft',
+      ausweich: false,
+      anstrengung: 5,
+      schmerzen: true,
+      notiz: 'Erfundene Notiz',
+      uebungen: [],
       gespeichert: `${datum}T18:00:00.000Z`,
     },
   };
@@ -332,10 +371,13 @@ export function ausweichStattKurs(einheit) {
 
 /** Ändert eine Einheit für die Fälle «runde-mit-teilen», «lange-stufe», «lange-namen», «runde-mit-koerperbild», «ohne-schritte», «gemischt» und «kurs-ohne-schritte». */
 function fallAnwenden(einheit, fall) {
-  if ((fall === 'kraft-uebungen' || fall === 'kraft-vorschlag') && einheit.id === 'erfunden-ziehen') {
+  if (['kraft-uebungen', 'kraft-vorschlag', 'kraft-schmerzen'].includes(fall) && einheit.id === 'erfunden-ziehen') {
     const { warum, quellen, herkunft, belastung, schritte, ...rest } = einheit;
     // Erledigt laut Plan: So zeigt das Bild, wie man danach Feedback gibt
-    return { ...rest, ...GANZKOERPER, erledigt: true };
+    const ganz = { ...rest, ...GANZKOERPER, erledigt: true };
+    if (fall === 'kraft-uebungen') return ganz;
+    // Mit Vorschlägen: dazu der Rahmen mit eigener Übung, vor dem Dehnen
+    return { ...ganz, schritte: [...GANZKOERPER.schritte.slice(0, -1), KOMBI, GANZKOERPER.schritte.at(-1)] };
   }
   if (fall === 'kurs-ohne-schritte' && einheit.ausweich) {
     // Ohne Belastung, damit der Kurs wirklich keinen Inhalt hat
@@ -361,7 +403,7 @@ function fallAnwenden(einheit, fall) {
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'
  *   | 'runde-mit-teilen' | 'lange-stufe' | 'lange-namen' | 'runde-mit-koerperbild' | 'ohne-schritte' | 'gemischt' | 'kurs-ohne-schritte' | 'zu-neu'
- *   | 'kraft-uebungen' | 'kraft-vorschlag'} [fall]
+ *   | 'kraft-uebungen' | 'kraft-vorschlag' | 'kraft-schmerzen'} [fall]
  *   für Tests und Screenshots.
  *   «ohne-zustand»: bei keiner Einheit steht, ob sie erledigt wurde.
  *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
@@ -375,7 +417,10 @@ function fallAnwenden(einheit, fall) {
  *   «kurs-ohne-schritte»: am Mittwoch nur der Kurs, ohne Schritte und «Warum?», mit Ausweichtraining.
  *   «zu-neu»: der Plan hat ein höheres schema, als die App kennt.
  *   «kraft-uebungen»: am Dienstag GANZKOERPER mit fünf Übungen für das Formular.
- *   «kraft-vorschlag»: wie «kraft-uebungen», dazu ein Feedback eine Woche früher (Vorschläge).
+ *   «kraft-vorschlag»: wie «kraft-uebungen» mit dem Rahmen KOMBI, dazu ein Feedback eine Woche
+ *   früher (Vorschläge und «Letztes Mal …»).
+ *   «kraft-schmerzen»: wie «kraft-vorschlag», dazu am Dienstag ein Feedback mit Schmerzen
+ *   (Hinweis über dem Training von heute, am Dienstag «nie mehr» mit Grund).
  */
 export function testdatenErstellen(heuteIso, fall = 'normal') {
   const woche = wocheBerechnen(heuteIso);
@@ -410,7 +455,10 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
       gespeichert: `${montag}T18:00:00.000Z`,
     },
   }];
-  if (fall === 'kraft-vorschlag') rueckmeldungen.unshift(ganzkoerperFeedback(tageVerschieben(woche[1].iso, -7)));
+  if (fall === 'kraft-vorschlag' || fall === 'kraft-schmerzen') {
+    rueckmeldungen.unshift(ganzkoerperFeedback(tageVerschieben(woche[1].iso, -7)));
+  }
+  if (fall === 'kraft-schmerzen') rueckmeldungen.push(schmerzenFeedback(woche[1].iso));
   return {
     erfunden: true,
     rueckmeldungen,

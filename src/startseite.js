@@ -4,6 +4,9 @@ import { BELASTUNG_SATZ } from './belastung.js';
 import { doppelteIds, erledigtBestimmen, feedbackKnopfBestimmen } from './formular.js';
 import { formularErstellen } from './formularansicht.js';
 import { rueckmeldungenOrdnen } from './vorschlag.js';
+import {
+  GEWICHTE_LADEFEHLER, VORSCHLAG_WORT, anzeigenMitVorschlag, schmerzHinweisBestimmen, uebungOhneGewicht,
+} from './vorschlaganzeige.js';
 import { datumLang, wocheBerechnen } from './datum.js';
 import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
 import { FIGUR_RAHMEN, figurenBestimmen } from './koerperbild.js';
@@ -79,6 +82,17 @@ function etikett(dokument, einheit) {
 
 /** Ruhiger Hinweis mit «i», zum Beispiel zum Startgewicht. Kein Knopf, nichts zum Antippen. */
 const infoSatz = (dokument, text) => element(dokument, 'p', 'info', text);
+
+/**
+ * Warnung als kleiner Kasten in Bernstein mit «!» (stil.css) und Satz, zum Beispiel der Hinweis nach
+ * Schmerzen (Spec 006, Abschnitt 3). Vorlesegeräte hören «Hinweis:» davor. Keine Ansage: Sie ist Teil
+ * der Seite, kein Ereignis.
+ */
+function warnSatz(dokument, klasse, text) {
+  const satz = element(dokument, 'p', `warnung warn-satz ${klasse}`);
+  satz.append(element(dokument, 'span', 'nur-vorlesen', 'Hinweis: '), text);
+  return satz;
+}
 
 /**
  * Zurückhaltender Knopf «Kurs fällt aus?» oder «Zurück zum Kurs».
@@ -198,6 +212,8 @@ function zeileElement(dokument, zeile) {
   const vorlesen = [zeile.menge?.vorlesen, zeile.gewicht?.vorlesen].filter(Boolean);
   if (vorlesen.length > 0) name.append(element(dokument, 'span', 'nur-vorlesen', `: ${vorlesen.join(', ')}`));
   const unten = element(dokument, 'div', 'zeile-unten');
+  // Grund zum Gewicht (Spec 006, Abschnitt 2): eigene ruhige Zeile, vor allen anderen Angaben
+  if (zeile.grund) unten.append(element(dokument, 'p', 'zeile-grund', zeile.grund));
   if (zeile.tempo) {
     unten.append(element(dokument, 'p', 'zeile-tempo', zeile.tempo.kmh));
     // Pace und Steigung als eigene Stücke, damit der Punkt dazwischen nie am Zeilenende hängt
@@ -215,6 +231,8 @@ function zeileElement(dokument, zeile) {
     const klasse = zeile.gewicht.unbekannt ? 'gewicht-zahl gewicht-zahl--unbekannt' : 'gewicht-zahl';
     gewicht.append(zahlMitEinheit(dokument, klasse, zeile.gewicht.gross, zeile.gewicht.klein));
     if (zeile.gewicht.zusatz) gewicht.append(element(dokument, 'span', 'gewicht-zusatz', zeile.gewicht.zusatz));
+    // «Vorschlag» auf eigener Zeile unter «pro Hand»: In der schmalen Spalte hätte beides nebeneinander keinen Platz
+    if (zeile.gewicht.vorschlag) gewicht.append(element(dokument, 'span', 'gewicht-zusatz', VORSCHLAG_WORT));
   }
   werte.append(gewicht);
   punkt.append(name, werte);
@@ -235,6 +253,8 @@ function rahmenElement(dokument, rahmen) {
   punkt.append(kopf);
   const unterKopf = ruhigZeile(dokument, rahmen.unterKopf, 'rahmen-unterkopf');
   if (unterKopf) punkt.append(unterKopf);
+  // Grund zum Gewicht des Rahmens selbst: eigene Zeile wie in den Zeilen
+  if (rahmen.grund) punkt.append(element(dokument, 'p', 'zeile-grund rahmen-grund', rahmen.grund));
   const teile = liste(dokument, 'ul', 'rahmen-teile');
   for (const teil of rahmen.teile) teile.append(zeileElement(dokument, teil));
   punkt.append(teile);
@@ -246,9 +266,9 @@ function rahmenElement(dokument, rahmen) {
 /**
  * Schritte einer Einheit als Zeilen und Rahmen. Der Satz zum «?» steht einmal
  * pro Einheit: unter der ersten Zeile oder als Letztes im ersten Rahmen mit
- * unbekanntem Gewicht.
+ * unbekanntem Gewicht. «ladefehler»: Darunter steht, dass die letzten Gewichte nicht laden.
  */
-function schritteListe(dokument, anzeigen) {
+function schritteListe(dokument, anzeigen, ladefehler = false) {
   const ol = liste(dokument, 'ol', 'schritte-liste');
   const breite = gewichtBreiteBestimmen(anzeigen);
   if (breite) ol.style.setProperty('--gewicht-breite', breite);
@@ -257,7 +277,10 @@ function schritteListe(dokument, anzeigen) {
   const mitHinweis = anzeigen.find((anzeige) => anzeige.gewichtUnbekannt);
   for (const anzeige of anzeigen) {
     const punkt = anzeige.art === 'rahmen' ? rahmenElement(dokument, anzeige) : zeileElement(dokument, anzeige);
-    if (hinweis && anzeige === mitHinweis) punkt.append(infoSatz(dokument, hinweis));
+    if (hinweis && anzeige === mitHinweis) {
+      punkt.append(infoSatz(dokument, hinweis));
+      if (ladefehler) punkt.append(warnSatz(dokument, 'gewichte-fehler', GEWICHTE_LADEFEHLER));
+    }
     ol.append(punkt);
   }
   return ol;
@@ -373,8 +396,10 @@ function warumBlock(dokument, warum, kennung, titel) {
 /**
  * Aufklappbare Schritte. Bei mehreren Einheiten steht der Titel über ihren Schritten.
  * Das Körperbild steht pro Einheit als Erstes, direkt unter dem Titel.
+ * «vorschlag»: { liste, fehler, tagIso }. Mit geladenen Rückmeldungen («liste») bekommen Übungen
+ * ihren Gewichtsvorschlag (Spec 006, Abschnitt 2). «fehler»: Die Rückmeldungen laden nicht.
  */
-function schritteBlock(dokument, einheiten) {
+function schritteBlock(dokument, einheiten, vorschlag = { liste: null, fehler: false, tagIso: '' }) {
   const bereich = element(dokument, 'div', 'schritte');
   bereich.id = 'schritte';
   bereich.hidden = true;
@@ -384,9 +409,12 @@ function schritteBlock(dokument, einheiten) {
     if (mehrere) teil.append(element(dokument, 'h4', 'schritte-titel', einheit.titel));
     const bild = koerperbildElement(dokument, einheit.belastung);
     if (bild) teil.append(bild);
+    const anzeigen = vorschlag.liste
+      ? anzeigenMitVorschlag(einheit.anzeigen, { einheitDatum: vorschlag.tagIso, liste: vorschlag.liste })
+      : einheit.anzeigen;
     teil.append(einheit.schritte.length === 0
       ? infoSatz(dokument, einheit.ohneSchritteSatz)
-      : schritteListe(dokument, einheit.anzeigen));
+      : schritteListe(dokument, anzeigen, vorschlag.fehler && uebungOhneGewicht(anzeigen)));
     if (einheit.warum) teil.append(warumBlock(dokument, einheit.warum, `warum-${i + 1}`, mehrere ? einheit.titel : ''));
     bereich.append(teil);
   });
@@ -441,7 +469,9 @@ function ohnePlanZeigen(dokument, bereich, zustand, nochmals) {
 /**
  * Trainingsbereich für einen Tag. Wird bei jedem Tageswechsel neu gebaut,
  * darum sind die Schritte danach wieder zugeklappt.
- * «wahl»: { gewaehlt, offen, umschalten, nochmals }. gewaehlt sind die Einheiten mit
+ * «wahl»: { gewaehlt, offen, umschalten, nochmals, liste, gewichteFehler, schmerzHinweis }.
+ * liste: geordnete Rückmeldungen oder null, solange sie nicht da sind. schmerzHinweis: Satz über
+ * dem Training von heute und kommenden Tagen (Spec 006, Abschnitt 3) oder null. gewaehlt sind die Einheiten mit
  * «Kurs fällt aus?», offen heisst: die Schritte stehen aufgeklappt da (nach
  * «Kurs fällt aus?»). umschalten wird mit dem Schlüssel der Einheit gerufen.
  * Bedienelemente tragen «data-fokus», damit der Fokus nach dem Neubau zurückfindet.
@@ -478,6 +508,8 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
     bereich.replaceChildren(...teile);
     return;
   }
+  // Hinweis nach Schmerzen: über dem Training von heute und kommenden Tagen, vor der ersten Einheit
+  if (wahl.schmerzHinweis && tagIso >= heuteIso) teile.push(warnSatz(dokument, 'schmerz-hinweis', wahl.schmerzHinweis));
 
   // Hat keine Einheit Schritte, «Warum?» oder Belastung, gibt es keinen Knopf, der ins Leere führt.
   // Dann steht bei jeder Einheit direkt, was fehlt. Eine Belastung zählt als Inhalt (eigene
@@ -498,7 +530,9 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
   if (wahl.formularOffen?.()) knopf.classList.add('hauptknopf--zurueck');
   knopf.setAttribute('aria-controls', 'schritte');
   knopf.setAttribute('data-fokus', 'training');
-  const schritte = schritteBlock(dokument, training.einheiten);
+  const schritte = schritteBlock(dokument, training.einheiten, {
+    liste: wahl.liste ?? null, fehler: wahl.gewichteFehler === true, tagIso,
+  });
   const aufklappen = (offen) => {
     schritte.hidden = !offen;
     knopf.setAttribute('aria-expanded', String(offen));
@@ -506,7 +540,7 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
   };
   aufklappen(wahl.offen);
   knopf.addEventListener('click', () => {
-    // «Training schliessen» schliesst auch ein offenes Formular (die Nachfrage kommt in 6-5b)
+    // «Training schliessen» schliesst auch ein offenes Formular, bei Eingaben erst nach der Nachfrage
     if (!schritte.hidden && wahl.trainingSchliessen?.()) return;
     aufklappen(schritte.hidden);
   });
@@ -674,7 +708,12 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     zeile.textContent = ANSAGE[wochenplan.zustand]
       ?? tageszeileBestimmen(wochenplan.einheiten, gewaehlterTag, heuteIso, gewaehlt);
     if (formular) formular.platziert = false;
+    // Vorschlag und Hinweis rechnen nur mit geladenen Rückmeldungen (Spec 006, Abschnitte 2 bis 4)
+    const liste = rueckmeldungStand.zustand === 'da' ? rueckmeldungenOrdnen(rueckmeldungStand.daten) : null;
     trainingZeigen(dokument, bereich, wochenplan, gewaehlterTag, heuteIso, {
+      liste,
+      gewichteFehler: rueckmeldungStand.zustand === 'fehler',
+      schmerzHinweis: liste ? schmerzHinweisBestimmen(liste, heuteIso) : null,
       gewaehlt,
       offen,
       umschalten,
@@ -761,14 +800,26 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     fokusNach(`feedback:${schluessel}`);
   }
 
+  /**
+   * Formular zu (ein wartender Neubau kommt dabei), dann das Formular dieser Einheit mit den
+   * aktuellen Daten öffnen. Gesperrt bekommt der Knopf den Fokus, fehlt er, die erste Zeile.
+   */
+  function neuOeffnen(schluessel) {
+    formularSchliessen(schritteOffen());
+    const aktuell = fokusSuchen(bereich, `feedback:${schluessel}`);
+    if (aktuell && aktuell.getAttribute('aria-disabled') !== 'true') aktuell.click();
+    else fokusNach(`feedback:${schluessel}`);
+  }
+
   function formularOeffnen(einheit, knopf, anzeige) {
-    // Wartet ein Neubau, stammt der Knopf aus der alten Ansicht: erst neu bauen, dann mit den
-    // aktuellen Daten öffnen. Gesperrt bekommt er den Fokus, fehlt er, die erste Zeile.
+    // Ein anderes Formular ist offen: bei Eingaben zuerst «Eingaben verwerfen?» in jenem
+    if (formular !== null) {
+      nachFrage({ block: 'center', tun: () => neuOeffnen(knopf.schluessel) });
+      return;
+    }
+    // Wartet ein Neubau, stammt der Knopf aus der alten Ansicht: erst neu bauen, dann öffnen
     if (neubauWartet) {
-      formularSchliessen(schritteOffen());
-      const aktuell = fokusSuchen(bereich, `feedback:${knopf.schluessel}`);
-      if (aktuell && aktuell.getAttribute('aria-disabled') !== 'true') aktuell.click();
-      else fokusNach(`feedback:${knopf.schluessel}`);
+      neuOeffnen(knopf.schluessel);
       return;
     }
     // Jedes geöffnete Formular hat eine eigene Kennung. Meldungen des Speicherers für ein früheres
@@ -785,7 +836,6 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       abbrechen: () => nachFrage({ block: 'nearest', tun: () => zuFeedbackKnopf(knopf.schluessel) }),
       verwerfen: () => verwerfen(knopf.schluessel),
     });
-    // Ein anderes offenes Formular schliesst noch ohne Nachfrage (die übrigen Wege kommen in 6-5b2)
     formular = { schluessel: knopf.schluessel, kennung, platziert: false, ...neu };
     zeigen(schritteOffen());
     formular?.fokussieren();
@@ -816,7 +866,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   /**
    * Wunsch, der das offene Formular schliesst: Gingen dabei Eingaben verloren, steht zuerst
    * «Eingaben verwerfen?» im Formular, und der Wunsch wartet. Sonst gleich ausführen.
-   * Solange die Frage steht, bleibt alles, wie es ist, auch ein wartender Neubau.
+   * Solange die Frage steht, bleibt alles, wie es ist, auch ein wartender Neubau. Kommt ein
+   * weiterer Wunsch, während die Frage steht, gilt nur der neueste (Fokus wieder auf die Frage).
    */
   function nachFrage(neuerWunsch) {
     if (formular?.nachfrageNoetig()) {
@@ -836,11 +887,19 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     else zuFeedbackKnopf(schluessel);
   }
 
-  /** «Training schliessen» bei offenem Formular: beides zu. true, wenn es so war. */
+  /**
+   * «Training schliessen» bei offenem Formular: beides zu, bei Eingaben erst nach «Verwerfen».
+   * true, wenn ein Formular offen war (dann klappt der Knopf selbst nichts zu).
+   */
   function trainingSchliessen() {
     if (formular === null) return false;
-    formularSchliessen(false);
-    fokusNach('training');
+    nachFrage({
+      block: 'center',
+      tun: () => {
+        formularSchliessen(false);
+        fokusNach('training');
+      },
+    });
     return true;
   }
 
@@ -903,7 +962,16 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   }
 
   // Kurs ↔ Ausweichtraining. Kopfbereich und Tagesknöpfe bleiben, wie sie sind (Kriterium 7).
+  // Bei offenem Formular mit Eingaben zuerst «Eingaben verwerfen?»; die Wahl ändert sich erst danach.
   function umschalten(schluessel) {
+    if (formular !== null) {
+      nachFrage({ block: 'center', tun: () => umschaltenJetzt(schluessel) });
+      return;
+    }
+    umschaltenJetzt(schluessel);
+  }
+
+  function umschaltenJetzt(schluessel) {
     if (gewaehlt.has(schluessel)) gewaehlt.delete(schluessel);
     else gewaehlt.add(schluessel);
     // Das Formular gilt für Kurs oder Ausweichtraining, nicht für beide. Ein wartender Neubau
@@ -913,18 +981,35 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   }
 
   // Nur Woche und Training ändern sich, der Kopfbereich bleibt auf heute.
+  // Bei offenem Formular: Der schon gewählte Tag ändert nichts (eigene Auslegung). Ein anderer Tag
+  // fragt bei Eingaben zuerst «Eingaben verwerfen?»; bis dahin bleibt der alte Tag gewählt.
   function waehlen(iso) {
+    if (formular !== null) {
+      if (iso === gewaehlterTag) return;
+      nachFrage({ block: 'center', tun: () => tagZeigen(iso, true) });
+      return;
+    }
+    tagZeigen(iso, false);
+  }
+
+  /**
+   * Tag anzeigen. «ausFrage»: Der Fokus lag im Formular (zum Beispiel auf «Verwerfen»), er geht auf
+   * den Tag. Wartet ein Neubau, werden die Tagesknöpfe neu gebaut: Der Fokus sucht denselben Tag,
+   * sonst die erste Zeile. In einer neuen Woche ohne diesen Tag gilt heute (siehe nachholen).
+   */
+  function tagZeigen(iso, ausFrage) {
     for (const { iso: tagIso, knopf } of knoepfe) knopf.setAttribute('aria-pressed', String(tagIso === iso));
     gewaehlterTag = iso;
+    const gemerkt = ausFrage ? { element: dokument.activeElement, kennung: `tag:${iso}` } : fokusMerken();
     if (neubauWartet) {
-      // Die Tagesknöpfe werden neu gebaut: Der Fokus sucht denselben Tag, sonst die erste Zeile
-      const gemerkt = fokusMerken();
       formularSchliessen(false);
       fokusZurueck(gemerkt);
       return;
     }
     formular = null;
+    wunsch = null;
     zeigen(false);
+    if (ausFrage) fokusZurueck(gemerkt);
   }
 
   function planSetzen(neu) {

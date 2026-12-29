@@ -724,6 +724,65 @@ textarea:focus-visible {
   color: var(--nebentext);
 }
 
+/*
+ * Spec 006, Abschnitt 2: Grund zum Gewicht («Letztes Mal 50 kg, …»), ruhig und als eigene Zeile
+ * unter dem Namen, vor den übrigen Angaben. Kein «·»-Stück: Er ist ein ganzer Satz.
+ */
+.zeile-grund {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nebentext);
+  overflow-wrap: break-word;
+}
+
+/*
+ * Warnung als Satz in Bernstein mit «!» (Leitsätze 10 und 12): Hinweis nach Schmerzen über dem
+ * Training und «Deine letzten Gewichte lassen sich gerade nicht laden.» Wie .speicher-warnung.
+ */
+.warn-satz {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.warn-satz::before {
+  content: '!' / '';
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* Kompakter als .speicher-warnung: Er steht über dem Hauptknopf und soll ihn kaum verdrängen */
+.schmerz-hinweis {
+  margin: 10px 0;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.gewichte-fehler {
+  margin-top: 8px;
+}
+
+.zeile > .gewichte-fehler {
+  flex-basis: 100%;
+}
+
+.rahmen > .gewichte-fehler {
+  margin-bottom: 12px;
+}
+
 /* Der Satz zum «?» steht unter der Zeile, über die ganze Breite */
 .zeile > .info {
   flex-basis: 100%;
