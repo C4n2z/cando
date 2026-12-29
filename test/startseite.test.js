@@ -863,11 +863,14 @@ test('Spec 006: öffnen, abbrechen und speichern, mit Fokus und «Erledigt · An
   // Das Formular steht in der Einheit, vor «Training ansehen»
   const einheit = imTraining(dok, 'einheit')[0];
   assert.equal(einheit.finden((e) => e.classList.contains('formular')).length, 1);
+  // Bei offenem Formular führt «Feedback speichern», «Training ansehen» tritt zurück
+  assert.ok(knopfMitText(dok, 'Training ansehen').classList.contains('hauptknopf--zurueck'));
 
   knopfMitText(dok, 'Abbrechen').click();
   assert.equal(formulare(dok).length, 0);
   assert.equal(dok.activeElement, feedbackKnoepfe(dok)[0]);
   assert.equal(feedbackKnoepfe(dok)[0].getAttribute('aria-expanded'), 'false');
+  assert.ok(!knopfMitText(dok, 'Training ansehen').classList.contains('hauptknopf--zurueck'));
 
   feedbackKnoepfe(dok)[0].click();
   imTraining(dok, 'skala-wert')[6].click();

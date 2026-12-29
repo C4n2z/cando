@@ -471,6 +471,12 @@ textarea:focus-visible {
   font-weight: 700;
 }
 
+/* Bei offenem Formular: gleich gross, aber mit Rand statt Fläche, damit «Feedback speichern» führt */
+.hauptknopf--zurueck {
+  border: 1px solid var(--linie);
+  background: none;
+}
+
 .schritte {
   margin-top: 8px;
 }

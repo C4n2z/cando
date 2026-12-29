@@ -481,6 +481,8 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
 
   teile.push(...training.einheiten.map((einheit) => einheitBlock(dokument, einheit, blockOptionen(einheit))));
   const knopf = hauptknopf(dokument, '');
+  // Ist das Formular offen, ist «Feedback speichern» die Hauptaktion: «Training ansehen» tritt zurück
+  if (wahl.formularOffen?.()) knopf.classList.add('hauptknopf--zurueck');
   knopf.setAttribute('aria-controls', 'schritte');
   knopf.setAttribute('data-fokus', 'training');
   const schritte = schritteBlock(dokument, training.einheiten);
@@ -649,6 +651,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       umschalten,
       nochmals: nochmalsVersuchen,
       feedback: feedback ? feedbackTeile : null,
+      formularOffen: () => formular?.platziert === true,
       trainingSchliessen,
     });
     // Gibt es die Einheit des Formulars nicht mehr, ist es zu
