@@ -1405,3 +1405,49 @@ textarea:focus-visible {
   line-height: 1.4;
   color: var(--nebentext);
 }
+
+/* Speichern: Warnung als kleiner Kasten wie .warnung, direkt über dem Hauptknopf */
+.speicher-warnung {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 20px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.speicher-warnung[hidden] {
+  display: none;
+}
+
+.speicher-warnung::before {
+  content: '!' / '';
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* Ruhige Statuszeile: «Der frühere Stand ist gespeichert.»; leer ohne Abstand */
+.speicher-status {
+  margin-top: 20px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nebentext);
+}
+
+.speicher-status:empty,
+.speicher-status.nur-vorlesen {
+  margin-top: 0;
+}
+
+.speicher-warnung:not([hidden]) + .speicher-status + .hauptknopf,
+.speicher-status:not(:empty):not(.nur-vorlesen) + .hauptknopf {
+  margin-top: 12px;
+}

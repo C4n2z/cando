@@ -5,7 +5,7 @@
 // wird eine Übung nur mit gültigem Gewicht und gewähltem Ergebnis: Ein Gewicht aus Plan oder
 // Vorschlag allein wird nie gespeichert (Kriterium 4).
 import {
-  formularQuelleBestimmen, formularStartwerte, gespeichertText, kgFehlerText, kgSchritt, notizFehlerText,
+  formularQuelleBestimmen, formularStartwerte, gespeichertText, gleicherStand, kgFehlerText, kgSchritt, notizFehlerText,
   uebungenZumSpeichern, vorschlagZeigen,
 } from './formular.js';
 import { rueckmeldungErstellen } from './rueckmeldung.js';
@@ -17,6 +17,13 @@ export const NOTIZ_BEISPIEL = 'Zum Beispiel: Schultern noch müde';
 export const GEWICHTE_ERKLAERUNG = 'Tippe an, wie viele Wiederholungen dein schwächster Satz hatte. '
   + 'Was du offen lässt, wird nicht gespeichert.';
 const ENDEN = { 1: 'sehr leicht', 10: 'alles gegeben' };
+export const SPEICHERN_FEHLER = 'Nicht gespeichert. Prüfe die Verbindung.';
+export const SPEICHERN_LAEUFT = 'Wird gespeichert';
+export const FRUEHER_GESPEICHERT = 'Der frühere Stand ist gespeichert.';
+/** Text des Hauptknopfs je nach Zustand des Speicherns. */
+export const SPEICHERN_KNOPF = Object.freeze({
+  offen: 'Feedback speichern', speichert: SPEICHERN_LAEUFT, fehler: 'Nochmals speichern', frueher: 'Feedback speichern',
+});
 
 function element(dokument, tag, klasse, text) {
   const neu = dokument.createElement(tag);
@@ -162,7 +169,10 @@ function gewichtZeile(dokument, zeile, eingabe, nummer) {
  * - liste: geordnete Rückmeldungen, für den Vorschlag
  * - jetzt: () => Date, für «gespeichert»
  * - speichern(schluessel, dokument) und abbrechen() rufen die Startseite
- * Ergebnis: { element, fokussieren } — fokussieren setzt den Fokus auf «Wie war es?».
+ * Ergebnis: { element, fokussieren, hoeheAnpassen, zustandSetzen, gleicheEingaben }.
+ * fokussieren setzt den Fokus auf «Wie war es?». zustandSetzen zeigt den Stand des Speicherns
+ * (null, 'speichert', 'fehler', 'frueher'). gleicheEingaben(dokument) sagt, ob ein gespeichertes
+ * Dokument genau den Eingaben entspricht: Dann darf das Formular zuklappen.
  */
 export function formularErstellen(dokument, {
   einheit, knopf: feedbackKnopf, gewaehlt = false, liste = [], jetzt, speichern, abbrechen,
@@ -269,8 +279,47 @@ export function formularErstellen(dokument, {
   notizMeldung.setzen(notizFehlerText(eingaben.notiz));
   karte.append(beschriftung, notiz, notizMeldung.meldung);
 
-  const sichern = knopf(dokument, 'hauptknopf', 'Feedback speichern');
+  // Speichern (Spec 006, Abschnitt 4): Warnung und Statuszeile direkt über dem Hauptknopf.
+  // Die Warnung ist bernstein mit «!» (stil.css), die Statuszeile ruhig. «Wird gespeichert» steht
+  // sichtbar auf dem Knopf und in der Statuszeile nur für Vorlesegeräte.
+  const warnung = element(dokument, 'p', 'warnung speicher-warnung');
+  warnung.id = 'feedback-speichern-warnung';
+  warnung.setAttribute('role', 'status');
+  warnung.hidden = true;
+  const status = element(dokument, 'p', 'speicher-status');
+  status.id = 'feedback-speichern-status';
+  status.setAttribute('role', 'status');
+  const sichern = knopf(dokument, 'hauptknopf', SPEICHERN_KNOPF.offen);
   const zurueck = knopf(dokument, 'formular-abbrechen', 'Abbrechen');
+
+  /**
+   * Zustand des Speicherns zeigen: null (nichts), 'speichert', 'fehler' oder 'frueher'
+   * («Der frühere Stand ist gespeichert.»). Eingaben bleiben immer, wie sie sind.
+   */
+  function zustandSetzen(zustand) {
+    warnung.hidden = zustand !== 'fehler';
+    warnung.textContent = zustand === 'fehler' ? SPEICHERN_FEHLER : '';
+    status.textContent = zustand === 'speichert' ? SPEICHERN_LAEUFT : zustand === 'frueher' ? FRUEHER_GESPEICHERT : '';
+    status.classList.toggle('nur-vorlesen', zustand === 'speichert');
+    sichern.textContent = SPEICHERN_KNOPF[zustand] ?? SPEICHERN_KNOPF.offen;
+    verweiseSetzen(sichern, [warnung.hidden ? null : warnung.id, status.textContent ? status.id : null]);
+  }
+
+  /** Das Dokument, das «Feedback speichern» jetzt schicken würde, oder null, wenn es so nicht geht. */
+  function dokumentBauen(ergebnis) {
+    if (!ergebnis.ok) return null;
+    const uebungen = uebungenZumSpeichern({
+      zeilen, gewichte: eingaben.gewichte, erstellt: ergebnis.dokument.uebungen, bestehend,
+    });
+    return { schluessel: ergebnis.schluessel, dokument: { ...ergebnis.dokument, uebungen } };
+  }
+
+  /** true, wenn «gespeichert» genau den Stand der Eingaben hat (ohne den Zeitpunkt). */
+  function gleicheEingaben(gespeichertesDokument) {
+    const jetztDa = dokumentBauen(rueckmeldungErstellen({ einheit, ausweich, eingaben, jetzt: jetzt() }));
+    return jetztDa !== null && gleicherStand(jetztDa.dokument, gespeichertesDokument);
+  }
+
   sichern.addEventListener('click', () => {
     const ergebnis = rueckmeldungErstellen({ einheit, ausweich, eingaben, jetzt: jetzt() });
     // Alle Meldungen setzen, der Fokus geht auf das erste Feld mit Fehler, in der Reihenfolge des Formulars
@@ -284,13 +333,13 @@ export function formularErstellen(dokument, {
       else notiz.focus();
       return;
     }
-    const uebungen = uebungenZumSpeichern({
-      zeilen, gewichte: eingaben.gewichte, erstellt: ergebnis.dokument.uebungen, bestehend,
-    });
-    speichern(ergebnis.schluessel, { ...ergebnis.dokument, uebungen });
+    const fertig = dokumentBauen(ergebnis);
+    speichern(fertig.schluessel, fertig.dokument);
   });
   zurueck.addEventListener('click', () => abbrechen());
-  karte.append(sichern, zurueck);
+  karte.append(warnung, status, sichern, zurueck);
 
-  return { element: karte, fokussieren: () => titel.focus(), hoeheAnpassen };
+  return {
+    element: karte, fokussieren: () => titel.focus(), hoeheAnpassen, zustandSetzen, gleicheEingaben,
+  };
 }

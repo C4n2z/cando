@@ -7,6 +7,7 @@ import { appStarten } from '../src/app.js';
 import { GESPERRT_FEHLER, GESPERRT_LADEN, GESPERRT_ZU_NEU } from '../src/formular.js';
 import { LIVE_DATEN_SATZ } from '../src/kopf.js';
 import { AUFFRISCHEN_NACH_MS, WARTEZEIT_MS } from '../src/planspeicher.js';
+import { SPEICHERN_WARTEZEIT_MS } from '../src/rueckmeldungspeicher.js';
 import { testdatenErstellen } from '../src/testdaten.js';
 import { dokumentErstellen, kennungenAus } from './hilfen/mini-dom.js';
 
@@ -488,7 +489,13 @@ test('Spec 006: am neuen Tag gelten die Rückmeldungen ab dem neuen Tag', async 
 const LEER = () => ({ docs: [], metadata: { fromCache: false } });
 const HEUTE_SCHLUESSEL = 'rueckmeldung/2026-12-31_erfunden-locker';
 const imTraining = (t, klasse) => t.training().finden((e) => e.classList.contains(klasse));
+const knopfMitText = (t, text) => t.training().finden((e) => e.tagName === 'BUTTON' && e.textContent === text)[0];
 const formularHauptknopf = (t) => imTraining(t, 'formular')[0]?.finden((e) => e.classList.contains('hauptknopf'))[0];
+const warnungText = (t) => {
+  const warnung = imTraining(t, 'speicher-warnung')[0];
+  return warnung && !warnung.hidden ? warnung.textContent : null;
+};
+const statusText = (t) => imTraining(t, 'speicher-status')[0]?.textContent ?? null;
 
 /** Formular von heute öffnen, Anstrengung 7 und eine erfundene Notiz eintragen. */
 function ausfuellen(t, notizText = 'Erfundene Notiz') {
@@ -506,6 +513,7 @@ function gesteuert() {
   return {
     schreiben: () => new Promise((ja, nein) => { offen.push({ ja, nein }); }),
     gelingt: () => offen.shift().ja(),
+    scheitert: () => offen.shift().nein(new Error('erfundener Fehler')),
   };
 }
 
@@ -536,7 +544,7 @@ test('Spec 006, 6-4c: höheres schema sperrt «Feedback ändern» ohne «Erledig
   assert.doesNotMatch(t.text(), /Erledigt/);
 });
 
-test('Spec 006, 6-4c: speichern schickt ein set, dann zu mit «Erledigt» und Fokus auf «Feedback ändern»', async () => {
+test('Spec 006, 6-4c: speichern mit «Wird gespeichert», ein set, dann zu mit «Erledigt» und Fokus auf «Feedback ändern»', async () => {
   const antwort = gesteuert();
   const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
   await warten();
@@ -545,6 +553,9 @@ test('Spec 006, 6-4c: speichern schickt ein set, dann zu mit «Erledigt» und Fo
   formularHauptknopf(t).click(); // doppeltes Tippen
   await warten();
   assert.equal(imTraining(t, 'formular').length, 1, 'offen, bis die Antwort da ist');
+  assert.equal(formularHauptknopf(t).textContent, 'Wird gespeichert');
+  assert.equal(statusText(t), 'Wird gespeichert', 'auch für Vorlesegeräte angesagt');
+  assert.equal(warnungText(t), null);
   antwort.gelingt();
   await warten();
   assert.equal(t.geschrieben.length, 1, 'doppeltes Tippen speichert einmal');
@@ -554,4 +565,133 @@ test('Spec 006, 6-4c: speichern schickt ein set, dann zu mit «Erledigt» und Fo
   assert.equal(imTraining(t, 'einheit-feedback')[0].textContent, 'Anstrengung 7 von 10');
   assert.equal(t.dokument.activeElement, t.feedbackKnopf());
   assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern');
+});
+
+test('Spec 006, 6-4c: Fehler → Warnung über dem Hauptknopf, «Nochmals speichern», Eingaben bleiben', async () => {
+  const antwort = gesteuert();
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
+  await warten();
+  const notiz = ausfuellen(t);
+  formularHauptknopf(t).click();
+  await warten();
+  antwort.scheitert();
+  await warten();
+  assert.equal(warnungText(t), 'Nicht gespeichert. Prüfe die Verbindung.');
+  const warnung = imTraining(t, 'speicher-warnung')[0];
+  assert.equal(warnung.getAttribute('role'), 'status');
+  const knopf = formularHauptknopf(t);
+  assert.equal(knopf.textContent, 'Nochmals speichern');
+  assert.match(knopf.getAttribute('aria-describedby'), new RegExp(warnung.id));
+  // Die Warnung steht direkt vor der Statuszeile und dem Hauptknopf
+  const kinder = imTraining(t, 'formular')[0].children;
+  assert.deepEqual(kinder.slice(-4).map((k) => k.className.split(' ').at(-1)), ['speicher-warnung', 'speicher-status', 'hauptknopf', 'formular-abbrechen']);
+  assert.equal(notiz.value, 'Erfundene Notiz');
+  assert.equal(imTraining(t, 'skala-wert')[6].getAttribute('aria-pressed'), 'true');
+
+  knopf.click();
+  await warten();
+  assert.equal(warnungText(t), null, 'beim neuen Versuch ist die Warnung weg');
+  assert.equal(formularHauptknopf(t).textContent, 'Wird gespeichert');
+  antwort.gelingt();
+  await warten();
+  assert.equal(t.geschrieben.length, 2);
+  assert.equal(imTraining(t, 'formular').length, 0);
+});
+
+test('Spec 006, 6-4c: 10 Sekunden ohne Antwort → Warnung; späte Antwort ohne Änderung klappt zu', async () => {
+  const antwort = gesteuert();
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
+  await warten();
+  ausfuellen(t);
+  formularHauptknopf(t).click();
+  await warten();
+  t.vorspulen(SPEICHERN_WARTEZEIT_MS - 1);
+  assert.equal(warnungText(t), null);
+  t.vorspulen(1);
+  assert.equal(warnungText(t), 'Nicht gespeichert. Prüfe die Verbindung.');
+  assert.equal(formularHauptknopf(t).textContent, 'Nochmals speichern');
+  antwort.gelingt();
+  await warten();
+  assert.equal(imTraining(t, 'formular').length, 0, 'gilt als gespeichert');
+  assert.equal(imTraining(t, 'einheit-feedback')[0].textContent, 'Anstrengung 7 von 10');
+});
+
+test('Spec 006, 6-4c: späte Antwort nach einer Änderung lässt das Formular offen mit «Der frühere Stand ist gespeichert.»', async () => {
+  const antwort = gesteuert();
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
+  await warten();
+  const notiz = ausfuellen(t);
+  formularHauptknopf(t).click();
+  await warten();
+  t.vorspulen(SPEICHERN_WARTEZEIT_MS);
+  notiz.value = 'Erfundene Notiz, geändert';
+  notiz.ausloesen('input');
+  antwort.gelingt();
+  await warten();
+  assert.equal(imTraining(t, 'formular').length, 1, 'bleibt offen');
+  assert.equal(statusText(t), 'Der frühere Stand ist gespeichert.');
+  assert.equal(warnungText(t), null);
+  assert.equal(formularHauptknopf(t).textContent, 'Feedback speichern');
+  assert.equal(imTraining(t, 'notiz')[0].value, 'Erfundene Notiz, geändert');
+  assert.equal(t.text().includes('Erledigt'), true, 'der frühere Stand zählt schon als erledigt');
+});
+
+test('Spec 006, 6-4c: stilles Neuladen bei offenem Formular und laufendem Speichern lässt Karte und Eingaben stehen', async () => {
+  const antwort = gesteuert();
+  const t = artefakt(() => schnappschuss({ ...erfundenerPlan('2026-12-31'), stand: 'erfunden neu' }), {
+    rueckmeldungen: LEER, schreiben: antwort.schreiben,
+  });
+  await warten();
+  const notiz = ausfuellen(t);
+  const karte = imTraining(t, 'formular')[0];
+  formularHauptknopf(t).click();
+  await warten();
+  t.vorspulen(AUFFRISCHEN_NACH_MS + MINUTE);
+  t.zurueckkehren();
+  await warten();
+  assert.equal(imTraining(t, 'formular')[0], karte, 'dieselbe Karte');
+  assert.equal(notiz.value, 'Erfundene Notiz');
+  assert.equal(warnungText(t), 'Nicht gespeichert. Prüfe die Verbindung.', 'die Uhr ist inzwischen abgelaufen');
+  antwort.gelingt();
+  await warten();
+  assert.equal(imTraining(t, 'formular').length, 0);
+});
+
+test('Spec 006, 6-4c: eine ältere Antwort des Laders deckt ein gerade gespeichertes Feedback nicht zu', async () => {
+  let antworten = 0;
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), {
+    rueckmeldungen: () => { antworten += 1; return LEER(); },
+  });
+  await warten();
+  ausfuellen(t);
+  formularHauptknopf(t).click();
+  await warten();
+  assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern');
+  t.vorspulen(AUFFRISCHEN_NACH_MS + MINUTE);
+  t.zurueckkehren();
+  await warten();
+  assert.equal(antworten, 2, 'still neu geladen, die Antwort kennt das neue Feedback noch nicht');
+  assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern');
+  assert.equal(imTraining(t, 'einheit-feedback')[0].textContent, 'Anstrengung 7 von 10');
+});
+
+test('Spec 006, 6-4c: Meldungen einer anderen Einheit ändern das offene Formular nicht; abgebrochen kommt «gespeichert» still in den Stand', async () => {
+  const antwort = gesteuert();
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
+  await warten();
+  ausfuellen(t);
+  formularHauptknopf(t).click();
+  await warten();
+  knopfMitText(t, 'Abbrechen').click();
+  // Montag öffnen, während der Versuch von heute noch läuft
+  t.tag('2026-12-28').click();
+  t.feedbackKnopf().click();
+  t.vorspulen(SPEICHERN_WARTEZEIT_MS);
+  assert.equal(warnungText(t), null, 'der Fehler von heute gehört nicht zum Montag');
+  assert.equal(formularHauptknopf(t).textContent, 'Feedback speichern');
+  antwort.gelingt();
+  await warten();
+  assert.equal(imTraining(t, 'formular').length, 1, 'das Formular vom Montag bleibt offen');
+  t.tag('2026-12-31').click();
+  assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern', 'heute ist trotzdem gespeichert');
 });

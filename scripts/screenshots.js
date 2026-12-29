@@ -27,7 +27,8 @@ const aufklappen = (iso) => async (tab) => {
 
 // Nachgebautes «claude» für die Ansichten im Artefakt. Der Plan sind dieselben erfundenen Testdaten.
 // laden: keine Antwort, fehler: kein Datenspeicher, fehlt: kein Dokument, plan: Plan da.
-// Spec 006, 6-4c: feedback-laden und feedback-ladefehler betreffen die Rückmeldungen.
+// Spec 006, 6-4c: feedback-laden und feedback-ladefehler betreffen die Rückmeldungen, speichern-…
+// das Schreiben (set). Bei speichern-spaet kommt die Antwort erst mit globalThis.candoAntwort().
 const TESTPLAN = JSON.stringify(testdatenErstellen('2026-12-31').plan).replace(/</g, '\\u003c');
 /** Datenspeicher mit Plan. «abfrage» liefert die Rückmeldungen (leer), «setzen» ist set(). */
 function mitPlan({ abfrage = 'async () => ({ docs: [], metadata: { fromCache: false } })', setzen = 'async () => {}' } = {}) {
@@ -43,6 +44,9 @@ const DATENSPEICHER = {
   plan: mitPlan(),
   'feedback-laden': mitPlan({ abfrage: '() => new Promise(() => {})' }),
   'feedback-ladefehler': mitPlan({ abfrage: "async () => { throw new Error('erfunden'); }" }),
+  'speichern-laeuft': mitPlan({ setzen: '() => new Promise(() => {})' }),
+  'speichern-fehler': mitPlan({ setzen: "async () => { throw new Error('erfunden'); }" }),
+  'speichern-spaet': mitPlan({ setzen: '() => new Promise((ja) => { globalThis.candoAntwort = ja; })' }),
 };
 const artefaktSkript = (art) => `<script>globalThis.claude = { use: ${DATENSPEICHER[art]} };</script>`;
 const warten = (auswahl) => (tab) => tab.waitForSelector(auswahl);
@@ -262,7 +266,7 @@ const ANSICHTEN = [
       }
     },
   },
-  // Spec 006, Teil 6-4c1: gesperrter Knopf und Speichern im Artefakt
+  // Spec 006, Teil 6-4c: gesperrter Knopf und Speichern im Artefakt
   { name: 'artefakt-feedback-laden', artefakt: 'feedback-laden', schritt: warten('.feedback-grund') },
   { name: 'artefakt-feedback-ladefehler', artefakt: 'feedback-ladefehler', schritt: warten('.feedback-grund') },
   {
@@ -285,6 +289,35 @@ const ANSICHTEN = [
       await feedbackSpeichern(tab);
       await tab.waitForSelector('.einheit-feedback');
       await fokusPruefen(tab, '.feedback-knopf', 'artefakt-gespeichert: Fokus liegt nicht auf «Feedback ändern»');
+    },
+  },
+  {
+    name: 'artefakt-speichern-laeuft',
+    artefakt: 'speichern-laeuft',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await feedbackSpeichern(tab);
+      await tab.waitForSelector('.formular .hauptknopf:text("Wird gespeichert")');
+    },
+  },
+  {
+    name: 'artefakt-speichern-fehler',
+    artefakt: 'speichern-fehler',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await feedbackSpeichern(tab);
+      await tab.waitForSelector('.speicher-warnung:not([hidden])');
+    },
+  },
+  {
+    name: 'artefakt-frueher-gespeichert',
+    artefakt: 'speichern-spaet',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await feedbackSpeichern(tab);
+      await tab.fill('.notiz', 'Erfundene Notiz, danach geändert');
+      await tab.evaluate(() => globalThis.candoAntwort());
+      await tab.waitForSelector('.speicher-status:text("Der frühere Stand ist gespeichert.")');
     },
   },
   // Tastatur: Nach «Abbrechen» ist «Feedback geben» wieder da und hat den Fokus

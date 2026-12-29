@@ -639,6 +639,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   // Rückmeldungen und das offene Formular (immer nur eins): { schluessel, element, platziert }
   let rueckmeldungStand = { zustand: 'laden' };
   let formular = null;
+  // Selbst gespeicherte Dokumente: Schlüssel → Dokument (siehe eigeneDarueber)
+  const eigene = new Map();
   const zeile = dokument.getElementById('tageszeile');
   const woche = dokument.getElementById('woche');
   const bereich = dokument.getElementById('training');
@@ -846,36 +848,64 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     fokusZurueck(gemerkt);
   }
 
+  /**
+   * Selbst gespeicherte Dokumente liegen über jedem neuen Stand, bis eine Antwort sie mit
+   * gleichem oder neuerem «gespeichert» enthält. So deckt eine ältere Antwort des Laders ein
+   * gerade gespeichertes Feedback nicht zu (sonst stünde wieder «Feedback geben» da).
+   */
+  function eigeneDarueber(neu) {
+    if (neu?.zustand !== 'da') return neu;
+    const daten = Array.isArray(neu.daten) ? [...neu.daten] : [];
+    for (const [schluessel, eigenes] of [...eigene]) {
+      const geladen = daten.find((e) => e?.schluessel === schluessel)?.daten;
+      const zeit = (d) => (typeof d?.gespeichert === 'string' ? d.gespeichert : '');
+      if (geladen !== undefined && zeit(geladen) >= zeit(eigenes)) {
+        eigene.delete(schluessel);
+        continue;
+      }
+      const ohne = daten.filter((e) => e?.schluessel !== schluessel);
+      daten.length = 0;
+      daten.push(...ohne, { schluessel, daten: eigenes });
+    }
+    return { ...neu, daten };
+  }
+
   function rueckmeldungenSetzen(neu) {
     // Derselbe Zustand ohne Daten (zum Beispiel wieder ein Ladefehler): nichts neu bauen
     if (neu?.zustand !== 'da' && neu?.zustand === rueckmeldungStand.zustand) return;
     const gemerkt = fokusMerken();
-    rueckmeldungStand = neu;
+    rueckmeldungStand = eigeneDarueber(neu);
     zeigen(schritteOffen());
     fokusZurueck(gemerkt);
   }
 
-  // Ein Dokument ist gespeichert: Es kommt sofort in den Stand. Gehört das offene Formular
-  // dazu, klappt es zu, und der Fokus geht auf «Feedback ändern».
+  // Ein Dokument ist gespeichert: Es kommt sofort in den Stand. Gehört das offene Formular dazu
+  // und hat es dieselben Eingaben, klappt es zu, und der Fokus geht auf «Feedback ändern».
+  // Hat Can seither etwas geändert, bleibt es offen mit «Der frühere Stand ist gespeichert.»
   function gespeichertMelden({ schluessel, dokument: gespeichert }) {
-    if (rueckmeldungStand.zustand === 'da') {
-      const andere = (rueckmeldungStand.daten ?? []).filter((e) => e?.schluessel !== schluessel);
-      rueckmeldungStand = { ...rueckmeldungStand, daten: [...andere, { schluessel, daten: gespeichert }] };
-    }
-    if (formular?.schluessel === schluessel) {
+    eigene.set(schluessel, gespeichert);
+    if (formular?.schluessel === schluessel && formular.gleicheEingaben(gespeichert)) {
+      rueckmeldungStand = eigeneDarueber(rueckmeldungStand);
       formular = null;
       zuFeedbackKnopf(schluessel);
       return;
     }
+    if (formular?.schluessel === schluessel) formular.zustandSetzen('frueher');
     rueckmeldungenSetzen(rueckmeldungStand);
   }
 
   /**
-   * Meldung vom Speicherer aus rueckmeldungspeicher.js: { zustand, schluessel, dokument? }.
-   * «gespeichert» kommt in den Stand. «speichert» und «fehler» zeigt das Formular ab 6-4c2.
+   * Meldung vom Speicherer: { zustand: 'speichert' | 'fehler' | 'gespeichert', schluessel, dokument? }.
+   * Sie gilt nur für das offene Formular ihrer Einheit. «gespeichert» kommt immer in den Stand,
+   * auch ohne offenes Formular (zum Beispiel nach «Abbrechen» während des Speicherns).
    */
   function speicherMelden(meldung) {
-    if (meldung?.zustand === 'gespeichert') gespeichertMelden(meldung);
+    if (meldung?.zustand === 'gespeichert') {
+      gespeichertMelden(meldung);
+      return;
+    }
+    if (formular?.schluessel !== meldung?.schluessel) return;
+    if (meldung.zustand === 'speichert' || meldung.zustand === 'fehler') formular.zustandSetzen(meldung.zustand);
   }
 
   kopfFuellen(dokument, kopf, heuteIso);
