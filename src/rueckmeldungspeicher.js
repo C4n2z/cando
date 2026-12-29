@@ -122,9 +122,11 @@ export function rueckmeldungSpeichererErstellen({
 
   function beenden(versuch, gelungen) {
     uhrStoppen(versuch);
-    laufend = null;
+    // «laufend» bleibt gesetzt, bis klar ist, was als Nächstes kommt. So wird ein
+    // speichern() direkt aus «melden» vorgemerkt und läuft nicht neben dem nächsten.
     if (gelungen) melden({ zustand: 'gespeichert', schluessel: versuch.schluessel, dokument: versuch.dokument });
     else fehlerMelden(versuch);
+    laufend = null;
     for (const [schluessel, naechster] of vorgemerkt) {
       vorgemerkt.delete(schluessel);
       if (gelungen && gleicherInhalt(versuch, naechster)) {

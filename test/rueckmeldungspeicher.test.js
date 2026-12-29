@@ -201,6 +201,7 @@ test('Speichern: doppeltes Tippen schreibt einmal, auch mit anderem Zeitpunkt', 
   await warten();
   assert.equal(t.versuche.length, 1);
   assert.equal(t.zustaende().at(-1), 'gespeichert');
+  assert.equal(t.uhren.size, 0, 'die Uhr des übersprungenen zweiten Versuchs ist gestoppt');
 });
 
 test('Speichern: neuer Stand während eines hängenden Versuchs wird danach geschickt, nur der neueste', async () => {
@@ -220,6 +221,7 @@ test('Speichern: neuer Stand während eines hängenden Versuchs wird danach gesc
   t.versuche[1].gelingen();
   await warten();
   assert.equal(t.meldungen.at(-1).dokument.anstrengung, 9);
+  assert.equal(t.uhren.size, 0, 'die Uhr des ersetzten Stands 8 ist gestoppt');
 });
 
 test('Speichern: scheitert der erste, wird der gleiche vorgemerkte Stand trotzdem geschickt', async () => {
@@ -311,4 +313,35 @@ test('Speichern: scheitert ein Stand, wird der vorgemerkte einer anderen Einheit
   assert.equal(t.versuche.length, 2);
   assert.equal(t.versuche[1].schluessel, S2);
   assert.deepEqual(t.meldungen.find((m) => m.zustand === 'fehler'), { zustand: 'fehler', schluessel: S });
+});
+
+test('Speichern: speichern() direkt in «melden» schreibt trotzdem nie zweimal gleichzeitig', async () => {
+  const versuche = [];
+  let gleichzeitig = 0;
+  let hoechstens = 0;
+  let einmal = true;
+  const speicherer = rueckmeldungSpeichererErstellen({
+    schreiben: (schluessel) => new Promise((gelingen) => {
+      gleichzeitig += 1;
+      hoechstens = Math.max(hoechstens, gleichzeitig);
+      versuche.push({ schluessel, gelingen: () => { gleichzeitig -= 1; gelingen(); } });
+    }),
+    melden: (m) => {
+      if (m.zustand !== 'gespeichert' || !einmal) return;
+      einmal = false;
+      speicherer.speichern(S3, dokument(4));
+    },
+    zeitgeber: { setTimeout: () => 1, clearTimeout: () => {} },
+  });
+  speicherer.speichern(S, dokument(7));
+  await warten();
+  speicherer.speichern(S2, dokument(5));
+  versuche[0].gelingen();
+  await warten();
+  await warten();
+  assert.equal(hoechstens, 1, 'immer nur ein Schreibvorgang gleichzeitig');
+  versuche[1].gelingen();
+  await warten();
+  await warten();
+  assert.deepEqual(versuche.map((v) => v.schluessel), [S, S2, S3]);
 });
