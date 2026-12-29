@@ -115,7 +115,7 @@ test('Schreiben: ohne Datenspeicher wirft es', async () => {
 });
 
 /** Speicherer mit nachgebauter Uhr. Jeder Schreibversuch wartet, bis der Test ihn erledigt. */
-function speichererErfinden() {
+function speichererErfinden(beimMelden = null) {
   const meldungen = [];
   const versuche = [];
   let nummer = 0;
@@ -124,7 +124,7 @@ function speichererErfinden() {
     schreiben: (schluessel, dokument) => new Promise((gelingen, scheitern) => {
       versuche.push({ schluessel, dokument, gelingen, scheitern });
     }),
-    melden: (m) => meldungen.push(m),
+    melden: (m) => { meldungen.push(m); beimMelden?.(m, speicherer); },
     zeitgeber: {
       setTimeout: (f, ms) => { nummer += 1; uhren.set(nummer, { f, ms }); return nummer; },
       clearTimeout: (id) => { uhren.delete(id); },
@@ -344,4 +344,161 @@ test('Speichern: speichern() direkt in «melden» schreibt trotzdem nie zweimal 
   await warten();
   await warten();
   assert.deepEqual(versuche.map((v) => v.schluessel), [S, S2, S3]);
+});
+
+/** Stand 7 hängt («fehler»), Stand 8 wird vorgemerkt und meldet auch «fehler», dann antwortet 7. */
+async function siebenSpaetGespeichert() {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  uhrAblaufen(t, 1);
+  t.speicherer.speichern(S, dokument(8));
+  uhrAblaufen(t, 2);
+  assert.deepEqual(t.zustaende(), ['speichert', 'fehler', 'speichert', 'fehler']);
+  t.versuche[0].gelingen();
+  await warten();
+  await warten();
+  return t;
+}
+
+test('Speichern: nach «gespeichert» für einen älteren Stand meldet der neuere wieder «speichert», mit eigener Uhr', async () => {
+  const t = await siebenSpaetGespeichert();
+  assert.deepEqual(t.zustaende(), ['speichert', 'fehler', 'speichert', 'fehler', 'gespeichert', 'speichert']);
+  assert.equal(t.meldungen[4].dokument.anstrengung, 7);
+  assert.equal(t.versuche.length, 2);
+  assert.equal(t.versuche[1].dokument.anstrengung, 8);
+  assert.equal(t.uhren.size, 1, 'der neuere Stand hat wieder eine laufende Uhr');
+});
+
+test('Speichern: scheitert der neuere Stand nach «gespeichert» des älteren, kommt wieder «fehler»', async () => {
+  const t = await siebenSpaetGespeichert();
+  t.versuche[1].scheitern(new Error('weg'));
+  await warten();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'fehler', schluessel: S });
+  assert.equal(t.uhren.size, 0);
+});
+
+test('Speichern: hängt der neuere Stand nach «gespeichert» des älteren, meldet seine Uhr «fehler», einmal', async () => {
+  const t = await siebenSpaetGespeichert();
+  t.zeitlimit();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'fehler', schluessel: S });
+  t.versuche[1].scheitern(new Error('weg'));
+  await warten();
+  assert.equal(t.zustaende().filter((z) => z === 'fehler').length, 3, 'pro Versuch und Neustart nur einmal');
+});
+
+test('Speichern: gelingt der neuere Stand nach «gespeichert» des älteren, kommt «gespeichert» mit Stand 8', async () => {
+  const t = await siebenSpaetGespeichert();
+  t.versuche[1].gelingen();
+  await warten();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'gespeichert', schluessel: S, dokument: dokument(8) });
+  assert.equal(t.uhren.size, 0);
+});
+
+test('Speichern: speichern() direkt in der erneuten «speichert»-Meldung schreibt nie zweimal gleichzeitig', async () => {
+  const versuche = [];
+  let gleichzeitig = 0;
+  let hoechstens = 0;
+  let speichertZaehler = 0;
+  const speicherer = rueckmeldungSpeichererErstellen({
+    schreiben: (schluessel, dok) => new Promise((gelingen) => {
+      gleichzeitig += 1;
+      hoechstens = Math.max(hoechstens, gleichzeitig);
+      versuche.push({ schluessel, dok, gelingen: () => { gleichzeitig -= 1; gelingen(); } });
+    }),
+    melden: (m) => {
+      if (m.zustand !== 'speichert') return;
+      speichertZaehler += 1;
+      if (speichertZaehler === 3) speicherer.speichern(S2, dokument(5)); // die erneute Meldung von Stand 8
+    },
+    zeitgeber: { setTimeout: () => 1, clearTimeout: () => {} },
+  });
+  speicherer.speichern(S, dokument(7));
+  await warten();
+  speicherer.speichern(S, dokument(8));
+  versuche[0].gelingen();
+  await warten();
+  await warten();
+  assert.equal(speichertZaehler >= 3, true, 'Stand 8 hat wieder «speichert» gemeldet');
+  assert.equal(hoechstens, 1, 'immer nur ein Schreibvorgang gleichzeitig');
+  versuche[1].gelingen();
+  await warten();
+  await warten();
+  assert.deepEqual(versuche.map((v) => v.schluessel), [S, S, S2]);
+});
+
+test('Speichern: wartet eine andere Einheit dazwischen, meldet der neuere Stand trotzdem wieder', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  uhrAblaufen(t, 1);
+  t.speicherer.speichern(S2, dokument(5));
+  t.speicherer.speichern(S, dokument(8));
+  uhrAblaufen(t, 3);
+  t.versuche[0].gelingen();
+  await warten();
+  await warten();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'speichert', schluessel: S }, 'direkt nach «gespeichert» von Stand 7');
+  t.versuche[1].gelingen(); // S2
+  await warten();
+  await warten();
+  assert.equal(t.versuche[2].dokument.anstrengung, 8);
+  t.versuche[2].scheitern(new Error('weg'));
+  await warten();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'fehler', schluessel: S });
+});
+
+test('Speichern: «gespeichert» einer anderen Einheit lässt einen Stand mit «fehler» in Ruhe', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.speicherer.speichern(S2, dokument(5));
+  uhrAblaufen(t, 2);
+  uhrAblaufen(t, 1);
+  assert.deepEqual(t.meldungen.filter((m) => m.schluessel === S2).map((m) => m.zustand), ['speichert', 'fehler']);
+  t.versuche[0].gelingen();
+  await warten();
+  await warten();
+  assert.deepEqual(t.meldungen.filter((m) => m.schluessel === S2).map((m) => m.zustand), ['speichert', 'fehler'],
+    'kein neues «speichert» für S2');
+  assert.equal(t.uhren.size, 0, 'keine neue Uhr für S2');
+});
+
+test('Speichern: gleicher Stand mit einer anderen Einheit dazwischen wird nur einmal geschrieben', async () => {
+  const t = speichererErfinden();
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.speicherer.speichern(S2, dokument(5));
+  t.speicherer.speichern(S, dokument(7, '2026-12-29T18:30:01.000Z'));
+  t.versuche[0].gelingen();
+  await warten();
+  await warten();
+  t.versuche[1].gelingen();
+  await warten();
+  await warten();
+  assert.deepEqual(t.versuche.map((v) => v.schluessel), [S, S2]);
+  assert.equal(t.uhren.size, 0);
+});
+
+test('Speichern: ersetzt ein speichern() aus der erneuten «speichert»-Meldung den Stand, hat nur der neueste eine Uhr', async () => {
+  let speichert = 0;
+  const t = speichererErfinden((m, speicherer) => {
+    if (m.zustand !== 'speichert') return;
+    speichert += 1;
+    if (speichert === 3) speicherer.speichern(S, dokument(9)); // in der erneuten Meldung von Stand 8
+  });
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.speicherer.speichern(S, dokument(8));
+  t.versuche[0].gelingen();
+  await warten();
+  await warten();
+  assert.equal(speichert, 4);
+  assert.deepEqual(t.versuche.map((v) => v.dokument.anstrengung), [7, 9], 'Stand 8 wird nie geschrieben');
+  assert.equal(t.uhren.size, 1, 'nur die Uhr von Stand 9 läuft');
+  t.versuche[1].gelingen();
+  await warten();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'gespeichert', schluessel: S, dokument: dokument(9) });
+  assert.equal(t.uhren.size, 0);
+  assert.equal(t.zustaende().includes('fehler'), false);
 });
