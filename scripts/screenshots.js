@@ -266,6 +266,21 @@ const ANSICHTEN = [
       }
     },
   },
+  // Gewichts-Regel von Can: Kreuzheben von 102,5 auf 105 kg geändert, ohne Ergebnis gespeichert
+  {
+    name: 'formular-kraft-ergebnis-fehlt',
+    fall: 'kraft-uebungen',
+    schritt: async (tab) => {
+      await kraftOeffnen(tab);
+      await anstrengungWaehlen(8)(tab);
+      const zeile = tab.locator('.formular .uebung').nth(0);
+      await zeile.getByRole('button', { name: /^Mehr Gewicht/ }).click();
+      await feedbackSpeichern(tab);
+      if (!(await tab.evaluate(() => document.activeElement === document.querySelector('.formular .uebung .ergebnis')))) {
+        throw new Error('formular-kraft-ergebnis-fehlt: Fokus liegt nicht auf dem ersten Ergebnisknopf von «Kreuzheben»');
+      }
+    },
+  },
   // Spec 006, Teil 6-4c: gesperrter Knopf und Speichern im Artefakt
   { name: 'artefakt-feedback-laden', artefakt: 'feedback-laden', schritt: warten('.feedback-grund') },
   { name: 'artefakt-feedback-ladefehler', artefakt: 'feedback-ladefehler', schritt: warten('.feedback-grund') },

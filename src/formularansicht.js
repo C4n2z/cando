@@ -5,8 +5,8 @@
 // wird eine Übung nur mit gültigem Gewicht und gewähltem Ergebnis: Ein Gewicht aus Plan oder
 // Vorschlag allein wird nie gespeichert (Kriterium 4).
 import {
-  formularQuelleBestimmen, formularStartwerte, gespeichertText, gleicherStand, kgFehlerText, kgSchritt, notizFehlerText,
-  uebungenZumSpeichern, vorschlagZeigen,
+  ERGEBNIS_FEHLT, ergebnisFehlt, formularQuelleBestimmen, formularStartwerte, gespeichertText, gleicherStand, kgFehlerText,
+  kgSchritt, notizFehlerText, uebungenZumSpeichern, vorschlagZeigen,
 } from './formular.js';
 import { rueckmeldungErstellen } from './rueckmeldung.js';
 
@@ -47,16 +47,17 @@ function verweiseSetzen(feld, ids) {
 
 /**
  * Meldung beim Feld: bernstein mit «!» (stil.css), leer, solange es nichts zu melden gibt.
- * Sie wird angesagt (aria-live). «ungueltig» bekommt aria-invalid. Nach jedem Setzen ruft sie
+ * Sie wird angesagt (aria-live). «ungueltig» bekommt aria-invalid, ausser bei setzen(text, false):
+ * Dann ist das Feld nicht falsch, es fehlt nur etwas anderes. Nach jedem Setzen ruft sie
  * «danach», damit das Feld seine Verweise (aria-describedby) neu zusammensetzt.
  */
 function meldungErstellen(dokument, id, ungueltig, danach = () => {}) {
   const meldung = element(dokument, 'p', 'meldung');
   meldung.id = id;
   meldung.setAttribute('aria-live', 'polite');
-  const setzen = (text) => {
+  const setzen = (text, markieren = true) => {
     if (meldung.textContent !== (text ?? '')) meldung.textContent = text ?? '';
-    if (text) ungueltig.setAttribute('aria-invalid', 'true');
+    if (text && markieren) ungueltig.setAttribute('aria-invalid', 'true');
     else ungueltig.removeAttribute('aria-invalid');
     danach();
   };
@@ -66,8 +67,12 @@ function meldungErstellen(dokument, id, ungueltig, danach = () => {}) {
 /**
  * Eine Zeile «Gewichte»: Name, «−», Feld mit «kg», «+», darunter ruhig «pro Hand» und «Vorschlag»
  * mit Grund oder «Gespeichert: …», die Meldung und die Ergebnisknöpfe.
- * Gibt { element, feld, pruefen } zurück. pruefen(anzeigen) setzt die Meldung beim Gewicht:
- * nur wenn ein Ergebnis gewählt ist und das Gewicht nicht passt. true, wenn es eine Meldung gibt.
+ * Gibt { element, feld, pruefen } zurück. pruefen(anzeigen) setzt die Meldung der Übung und gibt
+ * das Element für den Fokus zurück, oder null ohne Meldung:
+ * - Ergebnis gewählt, Gewicht passt nicht: Meldung zum Gewicht, Fokus aufs Feld.
+ * - Kein Ergebnis, Gewicht vom vorausgefüllten Wert geändert (ergebnisFehlt): ERGEBNIS_FEHLT,
+ *   Fokus auf den ersten Ergebnisknopf. Das Feld gilt dann nicht als falsch (kein aria-invalid).
+ * Die beiden schliessen sich aus und stehen an derselben Stelle über den Ergebnisknöpfen.
  */
 function gewichtZeile(dokument, zeile, eingabe, nummer) {
   const basis = `feedback-uebung-${nummer}`;
@@ -122,14 +127,20 @@ function gewichtZeile(dokument, zeile, eingabe, nummer) {
   });
 
   let meldungAn = false;
+  let fehltErgebnis = false;
   function verweise() {
     verweiseSetzen(feld, [meldung.id(), ...[ruhig, alt, grund].map((e) => (e.textContent ? e.id : null))]);
+    // Fehlt das Ergebnis, sagt auch jeder Ergebnisknopf die Meldung, auch der mit dem Fokus
+    for (const { taste } of tasten) verweiseSetzen(taste, [fehltErgebnis ? meldung.id() : null]);
   }
   function pruefen(anzeigen = meldungAn) {
     meldungAn = anzeigen;
-    const text = anzeigen && eingabe.ergebnis ? kgFehlerText(eingabe.kgText) : null;
-    meldung.setzen(text);
-    return text !== null;
+    const kgText = anzeigen && eingabe.ergebnis ? kgFehlerText(eingabe.kgText) : null;
+    fehltErgebnis = anzeigen && ergebnisFehlt(zeile, eingabe);
+    if (fehltErgebnis) meldung.setzen(ERGEBNIS_FEHLT, false);
+    else meldung.setzen(kgText);
+    if (fehltErgebnis) return tasten[0].taste;
+    return kgText !== null ? feld : null;
   }
   function zeigen() {
     const vorschlag = vorschlagZeigen(zeile, eingabe.kgText);
@@ -322,14 +333,15 @@ export function formularErstellen(dokument, {
 
   sichern.addEventListener('click', () => {
     const ergebnis = rueckmeldungErstellen({ einheit, ausweich, eingaben, jetzt: jetzt() });
-    // Alle Meldungen setzen, der Fokus geht auf das erste Feld mit Fehler, in der Reihenfolge des Formulars
-    const gewichtFehler = gewichtZeilen.filter((z) => z.pruefen(true));
-    if (!ergebnis.ok) {
-      const fehlt = new Set(ergebnis.fehler.map((f) => f.feld));
+    // Alle Meldungen setzen, der Fokus geht auf das erste Feld mit Fehler, in der Reihenfolge des Formulars.
+    // Eine Übung mit geändertem Gewicht ohne Ergebnis hält das Speichern auf, auch wenn sonst alles passt.
+    const gewichtFehler = gewichtZeilen.map((z) => z.pruefen(true)).filter(Boolean);
+    if (!ergebnis.ok || gewichtFehler.length > 0) {
+      const fehlt = new Set(ergebnis.ok ? [] : ergebnis.fehler.map((f) => f.feld));
       if (fehlt.has('anstrengung')) anstrengungMeldung.setzen(ANSTRENGUNG_FEHLER);
       notizMeldung.setzen(notizFehlerText(eingaben.notiz));
       if (fehlt.has('anstrengung')) werte[0].focus();
-      else if (gewichtFehler.length > 0) gewichtFehler[0].feld.focus();
+      else if (gewichtFehler.length > 0) gewichtFehler[0].focus();
       else notiz.focus();
       return;
     }

@@ -501,3 +501,79 @@ test('Ändern: andere Anzahl und dazu ein Vorschlag, beide Sätze stehen, die al
   f.speichern();
   assert.deepEqual(f.gespeichertListe[0].dokument.uebungen, alt);
 });
+
+// Gewichts-Regel von Can (nach 6-4c2): geändertes Gewicht ohne Ergebnis wird nicht gespeichert.
+const ERGEBNIS_FEHLT_SATZ = 'Tippe noch an, wie es ging, oder leere das Feld.';
+
+test('Gewichts-Regel: geändert ohne Ergebnis speichert nicht, Meldung bei der Übung, Fokus auf den ersten Ergebnisknopf', () => {
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50), tragenSchritt(null)]) });
+  f.werte()[6].click();
+  const d = zeileVon(f, 0);
+  d.mehr.click();
+  assert.equal(d.feld.value, '52,5');
+  assert.equal(d.meldung.textContent, '', 'vor dem Speichern keine Meldung');
+  f.speichern();
+  assert.deepEqual(f.gespeichertListe, []);
+  assert.equal(d.meldung.textContent, ERGEBNIS_FEHLT_SATZ);
+  assert.equal(d.meldung.getAttribute('aria-live'), 'polite');
+  assert.equal(f.dok.activeElement, d.ergebnisse[0]);
+  assert.equal(d.feld.getAttribute('aria-invalid'), null, 'das Gewicht ist nicht falsch');
+  assert.equal(d.feld.getAttribute('aria-describedby'), d.meldung.id);
+  assert.ok(d.ergebnisse.every((e) => e.getAttribute('aria-describedby') === d.meldung.id), 'jeder Ergebnisknopf sagt die Meldung');
+  assert.equal(zeileVon(f, 1).meldung.textContent, '', 'leere Zeile bleibt still');
+  // Ergebnis gewählt: Meldung weg, Verweise weg, dann gespeichert
+  d.ergebnisse[1].click();
+  assert.equal(d.meldung.textContent, '');
+  assert.ok(d.ergebnisse.every((e) => e.getAttribute('aria-describedby') === null));
+  f.speichern();
+  assert.deepEqual(f.gespeichertListe[0].dokument.uebungen, [
+    { uebung: 'druecken', name: 'Erfundenes Drücken', kg: 52.5, von: 6, bis: 8, ergebnis: 'mitte' },
+  ]);
+});
+
+test('Gewichts-Regel: Meldung weg bei leerem Feld und beim vorausgefüllten Gewicht, auch als «50,0»', () => {
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50)]) });
+  f.werte()[6].click();
+  const d = zeileVon(f, 0);
+  tippen(d.feld, '55');
+  f.speichern();
+  assert.equal(d.meldung.textContent, ERGEBNIS_FEHLT_SATZ);
+  tippen(d.feld, '');
+  assert.equal(d.meldung.textContent, '', 'Feld geleert');
+  tippen(d.feld, '57,5');
+  assert.equal(d.meldung.textContent, ERGEBNIS_FEHLT_SATZ, 'nach einem Speicherversuch passt sie sich jeder Änderung an');
+  tippen(d.feld, '50,0');
+  assert.equal(d.meldung.textContent, '', '«50,0» ist das vorausgefüllte «50»');
+  f.speichern();
+  assert.deepEqual(f.gespeichertListe[0].dokument.uebungen, [], 'unverändert ohne Ergebnis: still nicht gespeichert');
+});
+
+test('Gewichts-Regel: leer oder unverändert ohne Ergebnis speichert still, ohne Meldung', () => {
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50), tragenSchritt(null)]) });
+  f.werte()[6].click();
+  f.speichern();
+  assert.equal(f.gespeichertListe.length, 1);
+  assert.deepEqual(f.gespeichertListe[0].dokument.uebungen, []);
+  assert.ok([0, 1].every((n) => zeileVon(f, n).meldung.textContent === ''));
+});
+
+test('Gewichts-Regel: Fokus in der Reihenfolge des Formulars, Anstrengung zuerst, dann die erste Übung', () => {
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50), tragenSchritt(null)]) });
+  const d = zeileVon(f, 0);
+  const t = zeileVon(f, 1);
+  tippen(t.feld, '24');
+  f.speichern();
+  assert.equal(f.dok.activeElement, f.werte()[0], 'Anstrengung fehlt: Fokus auf die 1');
+  assert.equal(t.meldung.textContent, ERGEBNIS_FEHLT_SATZ, 'alle Meldungen auf einmal');
+  f.werte()[6].click();
+  // Erste Übung: Ergebnis ohne gültiges Gewicht, zweite: Ergebnis fehlt → Fokus aufs Feld der ersten
+  d.ergebnisse[0].click();
+  tippen(d.feld, 'abc');
+  f.speichern();
+  assert.equal(f.dok.activeElement, d.feld);
+  assert.equal(d.feld.getAttribute('aria-invalid'), 'true');
+  tippen(d.feld, '50');
+  f.speichern();
+  assert.equal(f.dok.activeElement, t.ergebnisse[0], 'dann der erste Ergebnisknopf der zweiten Übung');
+  assert.deepEqual(f.gespeichertListe, []);
+});
