@@ -56,6 +56,17 @@ function uebungAusSchritt(schritt, uebung) {
 }
 
 /**
+ * Die Übung eines einzelnen Schritts oder Teils, wie in uebungenSammeln, oder null
+ * ohne gültige «uebung» oder ohne «gewicht». Für den Gewichtsvorschlag: Jeder
+ * Schritt wird einzeln gerechnet, auch wenn die «uebung» mehrmals vorkommt.
+ */
+export function schrittUebung(schritt) {
+  if (!istObjekt(schritt) || !istObjekt(schritt.gewicht)) return null;
+  const uebung = kennungPruefen(schritt.uebung);
+  return uebung === null ? null : uebungAusSchritt(schritt, uebung);
+}
+
+/**
  * Die Übungen einer Einheit für die Rückmeldung, aus den rohen Schritten.
  * Jeder Schritt und jeder Teil (eine Ebene tief) mit gültiger «uebung» und
  * einem «gewicht». Kommt eine «uebung» mehrmals vor, zählt der letzte Schritt,
@@ -67,11 +78,11 @@ export function uebungenSammeln(schritte) {
   for (const schritt of schritte.filter(istObjekt)) {
     const teile = Array.isArray(schritt.teile) ? schritt.teile.filter(istObjekt) : [];
     for (const kandidat of [schritt, ...teile]) {
-      const uebung = kennungPruefen(kandidat.uebung);
-      if (uebung === null || !istObjekt(kandidat.gewicht)) continue;
+      const eintrag = schrittUebung(kandidat);
+      if (eintrag === null) continue;
       // Löschen und neu setzen: so steht die Übung an der Stelle des letzten Schritts
-      gefunden.delete(uebung);
-      gefunden.set(uebung, uebungAusSchritt(kandidat, uebung));
+      gefunden.delete(eintrag.uebung);
+      gefunden.set(eintrag.uebung, eintrag);
     }
   }
   return [...gefunden.values()];
