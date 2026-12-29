@@ -30,6 +30,18 @@ const feedbackVon = (speicherer, jetzt) => ({
   speichern: (schluessel, dokumentNeu, von) => speicherer.speichern(schluessel, dokumentNeu, von),
 });
 
+/**
+ * Meldung des Speicherers an die Seite. Wirft die Seite dabei, kommt nur der Satz in die Konsole,
+ * nie das Fehlerobjekt, und der Speicherer läuft weiter (sonst bliebe «Wird gespeichert» stehen).
+ */
+function speicherSicherMelden(seite, meldung) {
+  try {
+    seite.speicherMelden(meldung);
+  } catch {
+    console.error('CanDo: Feedback lässt sich nicht anzeigen');
+  }
+}
+
 /** Karten und Hinweis auf Testdaten: nur lokal sichtbar. */
 function erfundenesZeigen(dokument, sichtbar) {
   for (const id of ['karten-bereich', 'hinweis']) dokument.getElementById(id).hidden = !sichtbar;
@@ -60,7 +72,7 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
       schreiben: async (schluessel, dokumentNeu) => {
         rueckmeldungen = [...rueckmeldungen.filter((e) => e.schluessel !== schluessel), { schluessel, daten: dokumentNeu }];
       },
-      melden: (meldung) => seite.speicherMelden(meldung),
+      melden: (meldung) => speicherSicherMelden(seite, meldung),
       zeitgeber: zeitgeberVon(fenster),
     });
     const feedback = feedbackVon(speicherer, jetzt);
@@ -86,7 +98,7 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   let seite = null;
   const speicherer = rueckmeldungSpeichererErstellen({
     schreiben: (s, dokumentNeu) => rueckmeldungSchreiben(fenster.claude, s, dokumentNeu),
-    melden: (meldung) => seite.speicherMelden(meldung),
+    melden: (meldung) => speicherSicherMelden(seite, meldung),
     zeitgeber: fenster,
   });
   seite = startseiteErstellen(dokument, heute, kopfOhneLiveDaten(), {
@@ -95,12 +107,19 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   });
 
   // Ein Fehler beim Anzeigen darf die Seite nicht leer lassen: Dann gilt der Plan als fehlerhaft.
+  // In die Konsole kommt nur der Satz, nie das Fehlerobjekt: Seine Meldung kann Inhalte aus dem
+  // Plan enthalten. Scheitert auch «Plan fehlerhaft», bleibt es beim Satz, ohne Fehler nach aussen.
   function sicherAnzeigen(anzeigen) {
     try {
       anzeigen();
-    } catch (fehler) {
-      console.error('CanDo: Plan lässt sich nicht anzeigen', fehler);
+      return;
+    } catch {
+      console.error('CanDo: Plan lässt sich nicht anzeigen');
+    }
+    try {
       seite.planSetzen({ zustand: 'unlesbar' });
+    } catch {
+      // Der Satz steht schon in der Konsole
     }
   }
 
@@ -128,9 +147,14 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
       if (stand.schluessel !== heute || stand.zustand === 'laden') return;
       try {
         seite.rueckmeldungenSetzen(stand);
+        return;
       } catch {
         console.error('CanDo: Feedback lässt sich nicht anzeigen');
+      }
+      try {
         seite.rueckmeldungenSetzen({ zustand: 'fehler' });
+      } catch {
+        // Der Satz steht schon in der Konsole
       }
     },
     zeitgeber: fenster,

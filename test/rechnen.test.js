@@ -42,6 +42,10 @@ test('wocheBerechnen: ungültiges Datum gibt einen klaren Fehler', () => {
   assert.throws(() => wocheBerechnen('31.12.2026'), /Ungültiges Datum/);
 });
 
+test('wocheBerechnen: der Fehler nennt den Wert nicht, damit kein Inhalt in die Konsole kommt', () => {
+  assert.throws(() => wocheBerechnen('erfunden-2026-99'), (fehler) => !fehler.message.includes('erfunden'));
+});
+
 test('isoAusDatum: nimmt das lokale Datum', () => {
   assert.equal(isoAusDatum(new Date(2027, 0, 1, 0, 5)), '2027-01-01');
   assert.equal(isoAusDatum(new Date(2026, 11, 31, 23, 59)), '2026-12-31');
