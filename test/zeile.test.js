@@ -127,7 +127,21 @@ test('Name: Ersatz ohne Beschreibung, keine Zeile ohne Objekt', () => {
   for (const kaputt of [null, undefined, 'Text', 42, ['x']]) assert.equal(zeileBestimmen(kaputt), null);
 });
 
-test('Kriterium 4: In gross, kmh und zusatz steht nie ein normales Leerzeichen', () => {
+test('Kriterium 4: Bei einem einzelnen geschätzten Wert darf nur « (geschätzt)» umbrechen', () => {
+  const { kmh } = zeileBestimmen({ pace: { vonSek: 300, geschaetzt: true } }).tempo;
+  assert.equal(lesbar(kmh), 'ca. 12,0 km/h (geschätzt)');
+  assert.equal(kmh.replace(' (geschätzt)', '').includes(' '), false, 'Zahl und Einheit bleiben zusammen');
+});
+
+test('Rahmen: eigenes unbekanntes Gewicht behält die Anzahl, ohne Zahl beim Gewicht', () => {
+  const teile = [{ text: 'Erfundener Teil', dauerMin: 1 }];
+  assert.deepEqual(rahmenBestimmen({ text: '2 Runden', runden: 2, gewicht: { anzahl: 2 }, teile }).unterKopf.map(lesbar),
+    ['Gewicht noch nicht bekannt, pro Hand']);
+  assert.deepEqual(rahmenBestimmen({ text: '2 Runden', runden: 2, gewicht: { kg: 0, anzahl: 3 }, teile }).unterKopf.map(lesbar),
+    ['Gewicht noch nicht bekannt, 3 Stück']);
+});
+
+test('Kriterium 4: In gross, kmh (ausser «(geschätzt)») und zusatz steht nie ein normales Leerzeichen', () => {
   const zeilen = [
     zeileBestimmen({ runden: 4, wiederholungen: { von: 8, bis: 10 } }),
     zeileBestimmen({ dauerMin: 1.5 }),

@@ -104,6 +104,8 @@ function steigungText(schritt) {
 /**
  * Tempo fürs Laufband: km/h gross, darunter Pace und Steigung.
  * Aus tempoZeilen, also gleich wie Spec 004. Geschätzt: «ca.» vor beiden.
+ * Bei einem einzelnen geschätzten Wert darf « (geschätzt)» auf eine neue Zeile
+ * rutschen; Zahl und Einheit bleiben trotzdem zusammen.
  */
 function tempoBestimmen(schritt) {
   const zeilen = tempoZeilen(schritt.pace);
@@ -194,7 +196,8 @@ export function rahmenBestimmen(schritt) {
   const mengen = mengenBestimmen(schritt).map((m) => m.text);
   unterKopf.push(...(runden !== null && runden >= 2 ? mengen.map((t) => `je${NBSP}${t}`) : mengen));
   const gewicht = gewichtBestimmen(schritt.gewicht);
-  if (gewicht) unterKopf.push(gewicht.unbekannt ? GEWICHT_UNBEKANNT : gewicht.vorlesen.replaceAll(' ', NBSP));
+  // Unbekannt: «Gewicht noch nicht bekannt, pro Hand», die Anzahl bleibt
+  if (gewicht) unterKopf.push(gewicht.unbekannt ? gewicht.vorlesen : gewicht.vorlesen.replaceAll(' ', NBSP));
   const tempo = tempoText(schritt.pace);
   const steigung = steigungText(schritt);
   if (tempo) unterKopf.push(steigung ? `${tempo} · ${steigung}` : tempo);
