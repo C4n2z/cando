@@ -801,3 +801,141 @@ test('Testfall «lange-namen»: lange Pause im Rahmen, langer Name mit «?» und
   assert.ok(zeilen.some((z) => z.tempo === 'ca. 12,0 km/h (geschätzt)'));
   assert.equal(imTraining(dok, 'info').length, 1, 'Satz zum «?» einmal pro Einheit');
 });
+
+// Spec 006, Teil 6-4b1: Knopf «Feedback geben» und Formular, nur mit der Option «feedback».
+/** Startseite mit Feedback wie lokal: speichern legt ab und meldet zurück. */
+function mitFeedback(daten = testdatenErstellen(HEUTE)) {
+  const dok = dokumentErstellen(kennungenAus(geruest));
+  const gespeichert = [];
+  let seite = null;
+  const feedback = {
+    jetzt: () => new Date('2026-12-31T17:00:00.000Z'),
+    speichern: (schluessel, dokument) => {
+      gespeichert.push({ schluessel, dokument });
+      seite.gespeichertMelden({ schluessel, dokument });
+    },
+  };
+  seite = startseiteAufbauen(dok, daten, HEUTE, { feedback });
+  return { dok, gespeichert, seite };
+}
+const feedbackKnoepfe = (dok) => imTraining(dok, 'feedback-knopf');
+const formulare = (dok) => imTraining(dok, 'formular');
+const knopfMitText = (dok, text) => dok.getElementById('training').finden((e) => e.tagName === 'BUTTON' && e.textContent === text)[0];
+
+test('Spec 006: ohne Option «feedback» gibt es keinen Knopf (so im Artefakt bis 6-4c)', () => {
+  const dok = aufbauen();
+  for (const iso of ['2026-12-28', '2026-12-31']) {
+    tagIn(dok, iso).click();
+    assert.equal(feedbackKnoepfe(dok).length, 0, iso);
+    assert.doesNotMatch(dok.getElementById('training').textContent, /Feedback/, iso);
+  }
+});
+
+test('Spec 006: Knopf heute und an vergangenen Tagen, nicht an kommenden und nicht am Ruhetag', () => {
+  const { dok } = mitFeedback();
+  assert.deepEqual(feedbackKnoepfe(dok).map((k) => k.textContent), ['Feedback geben']);
+  for (const iso of ['2027-01-01', '2027-01-02', '2027-01-03']) {
+    tagIn(dok, iso).click();
+    assert.equal(feedbackKnoepfe(dok).length, 0, iso);
+  }
+  // Montag: erfundene Rückmeldung, «Erledigt» und ruhig die Anstrengung
+  tagIn(dok, '2026-12-28').click();
+  assert.deepEqual(feedbackKnoepfe(dok).map((k) => k.textContent), ['Feedback ändern']);
+  assert.equal(imTraining(dok, 'etikett')[0].textContent, 'Erledigt');
+  assert.equal(imTraining(dok, 'einheit-feedback')[0].textContent, 'Anstrengung 6 von 10');
+  // Mittwoch, zwei Einheiten: Vorlesegeräte hören den Titel, der Knopf steht vor «Kurs fällt aus?»
+  tagIn(dok, '2026-12-30').click();
+  assert.deepEqual(feedbackKnoepfe(dok).map((k) => k.textContent), ['Feedback geben, HYROX-Kurs', 'Feedback geben, Mobilität']);
+});
+
+test('Spec 006: kein Knopf, wenn zwei Einheiten am Tag dieselbe id haben', () => {
+  const einheit = (titel) => ({ id: 'erfunden-doppelt', datum: HEUTE, titel, schritte: [{ text: 'Erfunden', dauerMin: 5 }] });
+  const { dok } = mitFeedback(mitPlan([einheit('Erfunden A'), einheit('Erfunden B'), { ...einheit('Erfunden C'), id: 'erfunden-einzeln' }]));
+  assert.deepEqual(feedbackKnoepfe(dok).map((k) => k.textContent), ['Feedback geben, Erfunden C']);
+});
+
+test('Spec 006: öffnen, abbrechen und speichern, mit Fokus und «Erledigt · Anstrengung 7 von 10»', () => {
+  const { dok, gespeichert } = mitFeedback();
+  feedbackKnoepfe(dok)[0].click();
+  assert.equal(formulare(dok).length, 1);
+  assert.equal(feedbackKnoepfe(dok)[0].getAttribute('aria-expanded'), 'true');
+  assert.equal(dok.activeElement, imTraining(dok, 'formular-titel')[0], 'Fokus auf «Wie war es?»');
+  // Das Formular steht in der Einheit, vor «Training ansehen»
+  const einheit = imTraining(dok, 'einheit')[0];
+  assert.equal(einheit.finden((e) => e.classList.contains('formular')).length, 1);
+  // Bei offenem Formular führt «Feedback speichern», «Training ansehen» tritt zurück
+  assert.ok(knopfMitText(dok, 'Training ansehen').classList.contains('hauptknopf--zurueck'));
+
+  knopfMitText(dok, 'Abbrechen').click();
+  assert.equal(formulare(dok).length, 0);
+  assert.equal(dok.activeElement, feedbackKnoepfe(dok)[0]);
+  assert.equal(feedbackKnoepfe(dok)[0].getAttribute('aria-expanded'), 'false');
+  assert.ok(!knopfMitText(dok, 'Training ansehen').classList.contains('hauptknopf--zurueck'));
+
+  feedbackKnoepfe(dok)[0].click();
+  imTraining(dok, 'skala-wert')[6].click();
+  knopfMitText(dok, 'Feedback speichern').click();
+  assert.equal(gespeichert.length, 1);
+  assert.equal(gespeichert[0].schluessel, 'rueckmeldung/2026-12-31_erfunden-locker');
+  assert.equal(formulare(dok).length, 0);
+  assert.equal(imTraining(dok, 'etikett')[0].textContent, 'Erledigt');
+  assert.equal(imTraining(dok, 'einheit-feedback')[0].textContent, 'Anstrengung 7 von 10');
+  assert.equal(feedbackKnoepfe(dok)[0].textContent, 'Feedback ändern');
+  assert.equal(dok.activeElement, feedbackKnoepfe(dok)[0], 'Fokus auf «Feedback ändern»');
+  // Ändern öffnet ausgefüllt
+  feedbackKnoepfe(dok)[0].click();
+  assert.equal(imTraining(dok, 'skala-wert')[6].getAttribute('aria-pressed'), 'true');
+});
+
+test('Spec 006: immer nur ein Formular; Tag wählen, «Kurs fällt aus?» und «Training schliessen» schliessen es', () => {
+  const neu = () => mitFeedback(testdatenErstellen(HEUTE)).dok;
+  // Zwei Einheiten am Tag (über den Donnerstag-Plan: Mittwoch ist vergangen)
+  const zwei = neu();
+  tagIn(zwei, '2026-12-30').click();
+  feedbackKnoepfe(zwei)[0].click();
+  feedbackKnoepfe(zwei)[1].click();
+  assert.equal(formulare(zwei).length, 1);
+  assert.equal(imTraining(zwei, 'formular-einheit')[0].textContent, 'Mobilität');
+  // Erneut tippen bei offenem Formular: Fokus auf «Wie war es?», es bleibt eins
+  feedbackKnoepfe(zwei)[1].click();
+  assert.equal(formulare(zwei).length, 1);
+  assert.equal(zwei.activeElement, imTraining(zwei, 'formular-titel')[0]);
+  tagIn(zwei, '2026-12-31').click();
+  tagIn(zwei, '2026-12-30').click();
+  assert.equal(formulare(zwei).length, 0, 'Tag wählen schliesst');
+
+  // «Kurs fällt aus?» am Mittwoch (heute): schliesst, das Formular gilt dann fürs Ausweichtraining
+  const mittwoch = dokumentErstellen(kennungenAus(geruest));
+  startseiteAufbauen(mittwoch, testdatenErstellen('2026-12-30'), '2026-12-30', { feedback: { jetzt: () => new Date(), speichern: () => {} } });
+  feedbackKnoepfe(mittwoch)[0].click();
+  imTraining(mittwoch, 'ausweich-knopf')[0].click();
+  assert.equal(formulare(mittwoch).length, 0);
+  feedbackKnoepfe(mittwoch)[0].click();
+  assert.equal(imTraining(mittwoch, 'formular-einheit')[0].textContent, 'Stationen ohne Kurs');
+
+  // «Training schliessen»
+  const offen = neu();
+  hauptknopf(offen).click();
+  feedbackKnoepfe(offen)[0].click();
+  knopfMitText(offen, 'Training schliessen').click();
+  assert.equal(formulare(offen).length, 0);
+  assert.equal(imTraining(offen, 'schritte')[0].hidden, true);
+  assert.equal(offen.activeElement, knopfMitText(offen, 'Training ansehen'));
+});
+
+test('Spec 006: planSetzen im Hintergrund und rueckmeldungenSetzen lassen ein offenes Formular stehen, mit Eingaben und Fokus', () => {
+  const daten = testdatenErstellen(HEUTE);
+  const { dok, seite } = mitFeedback(daten);
+  feedbackKnoepfe(dok)[0].click();
+  imTraining(dok, 'skala-wert')[6].click();
+  const notiz = imTraining(dok, 'notiz')[0];
+  notiz.value = 'Erfundene Notiz';
+  notiz.ausloesen('input');
+  notiz.focus();
+  seite.planSetzen({ zustand: 'da', daten: daten.plan, hintergrund: true });
+  seite.rueckmeldungenSetzen({ zustand: 'da', daten: daten.rueckmeldungen });
+  assert.equal(formulare(dok).length, 1);
+  assert.equal(imTraining(dok, 'notiz')[0].value, 'Erfundene Notiz');
+  assert.equal(imTraining(dok, 'skala-wert')[6].getAttribute('aria-pressed'), 'true');
+  assert.equal(dok.activeElement, imTraining(dok, 'notiz')[0], 'Fokus bleibt in der Notiz');
+});

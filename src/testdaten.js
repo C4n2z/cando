@@ -323,8 +323,26 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
     'ohne-tagesform': { wert: null },
     'ohne-empfehlung': { wert: 61 },
   };
+  // Erfundene Rückmeldung zum Schwellenlauf am Montag (Spec 006, nur lokal): «Feedback ändern»
+  const rueckmeldungen = [{
+    schluessel: `rueckmeldung/${montag}_erfunden-schwelle`,
+    daten: {
+      schema: 1,
+      datum: montag,
+      einheitId: 'erfunden-schwelle',
+      titel: 'Schwellenlauf',
+      art: 'lauf',
+      ausweich: false,
+      anstrengung: 6,
+      schmerzen: false,
+      notiz: 'Erfundene Notiz',
+      uebungen: [],
+      gespeichert: `${montag}T18:00:00.000Z`,
+    },
+  }];
   return {
     erfunden: true,
+    rueckmeldungen,
     tagesform: TAGESFORM[fall]
       ?? { wert: 78, empfehlung: 'Durchziehen', begruendung: 'Du bist gut erholt und die Beine sind frisch.' },
     plan: fall === 'ohne-plan' ? null : plan,

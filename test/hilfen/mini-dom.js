@@ -115,6 +115,11 @@ class Element {
     for (const f of this.zuhoerer.get('click') ?? []) f({ type: 'click', target: this, preventDefault() {} });
   }
 
+  /** Löst ein Ereignis wie «input» an diesem Element aus (für Tests). */
+  ausloesen(art) {
+    for (const f of this.zuhoerer.get(art) ?? []) f({ type: art, target: this, preventDefault() {} });
+  }
+
   focus() {
     fokussiert = this;
   }
