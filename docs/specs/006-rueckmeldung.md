@@ -70,8 +70,9 @@ selben Tag die später gespeicherte.
 | ohne Spanne, zweimal nacheinander «nicht geschafft» mit demselben Gewicht | gleich, der Coach passt den Plan an | «Zweimal nicht geschafft mit 32 kg. Darum nicht mehr.» |
 
 - «Zweimal nacheinander» heisst: die zwei neuesten Rückmeldungen zu dieser Übung.
-- «5 % weniger» wird auf ein Vielfaches von `steigerung` gerundet und ist
-  mindestens eine Stufe tiefer. Beispiele mit 2,5: 50 → 47,5, 60 → 57,5. Fehlt
+- «5 % weniger» wird auf das nächste Vielfache von `steigerung` gerundet und ist
+  immer tiefer als das letzte Gewicht: Wäre es das nicht, gilt das grösste Vielfache
+  darunter. Beispiele mit 2,5: 50 → 47,5, 60 → 57,5, 47 → 45, 5 → 2,5. Fehlt
   `steigerung`, gilt 1 kg als Stufe. Wäre das Ergebnis kleiner als eine Stufe, bleibt
   es beim gleichen Gewicht, mit dem Grund «Darum nochmals gleich viel.»
 - Nie ein Vorschlag über 500 kg.
