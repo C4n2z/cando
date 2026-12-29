@@ -249,3 +249,11 @@ test('Abbrechen ruft abbrechen und speichert nichts', () => {
   assert.equal(f.abgebrochen(), 1);
   assert.deepEqual(f.gespeichertListe, []);
 });
+
+test('Wunsch von Can: die Meldung der Anstrengung steht unter «sehr leicht» und «alles gegeben»', () => {
+  const f = bauen();
+  const kinder = f.karte.children;
+  const enden = kinder.findIndex((e) => e.classList.contains('skala-enden'));
+  assert.equal(kinder[enden + 1].id, 'feedback-anstrengung-meldung');
+  assert.ok(kinder.findIndex((e) => e.classList.contains('skala')) < enden);
+});

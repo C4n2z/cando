@@ -3,7 +3,9 @@
 //
 // Teil 6-4b1: ohne Gewichtszeilen. Gibt es schon eine Rückmeldung, gehen ihre Übungen genau
 // wie gespeichert mit. Sonst sind es keine: Ein Gewicht aus Plan oder Vorschlag wird nie gespeichert.
-import { formularQuelleBestimmen, formularStartwerte, notizFehlerText } from './formular.js';
+import {
+  formularQuelleBestimmen, formularStartwerte, notizFehlerText, uebungWieGespeichert,
+} from './formular.js';
 import { rueckmeldungErstellen } from './rueckmeldung.js';
 
 export const FORMULAR_TITEL = 'Wie war es?';
@@ -23,16 +25,6 @@ function knopf(dokument, klasse, text) {
   const neu = element(dokument, 'button', klasse, text);
   neu.type = 'button';
   return neu;
-}
-
-/** Gespeicherte Übung wieder im Speicherformat: anzahl, von und bis nur, wenn bekannt. */
-function uebungWieGespeichert({ uebung, name, kg, anzahl, von, bis, ergebnis }) {
-  const eintrag = { uebung, name, kg };
-  if (anzahl !== null) eintrag.anzahl = anzahl;
-  if (von !== null) eintrag.von = von;
-  if (bis !== null) eintrag.bis = bis;
-  eintrag.ergebnis = ergebnis;
-  return eintrag;
 }
 
 /**
@@ -108,7 +100,8 @@ export function formularErstellen(dokument, {
   const enden = element(dokument, 'div', 'skala-enden');
   enden.setAttribute('aria-hidden', 'true');
   enden.append(element(dokument, 'span', '', ENDEN[1]), element(dokument, 'span', '', ENDEN[10]));
-  karte.append(frage, skala, anstrengungMeldung.meldung, enden);
+  // Die Meldung steht unter «sehr leicht» und «alles gegeben» (Wunsch von Can)
+  karte.append(frage, skala, enden, anstrengungMeldung.meldung);
 
   // Schmerzen oder krank: Schalter mit sichtbarem «an»/«aus», Satz wird angesagt
   const schalter = knopf(dokument, 'schalter');

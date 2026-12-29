@@ -4,7 +4,7 @@
 // Vorausgefüllt wird nur, was es schon gibt: eine gespeicherte Rückmeldung, das Gewicht
 // aus dem Plan oder der Vorschlag aus vorschlag.js. Ein Ergebnis kommt nur aus einer
 // gespeicherten Rückmeldung. So wird ein vorausgefülltes Gewicht allein nie gespeichert.
-import { zahlKurz } from './format.js';
+import { NBSP, zahlKurz } from './format.js';
 import {
   KG_FEHLER, NOTIZ_HOECHSTENS, ergebnisPasst, kgLesen, rueckmeldungPruefen, rueckmeldungSchluessel,
 } from './rueckmeldung.js';
@@ -131,14 +131,18 @@ function gewichtStart(uebung, gespeichert, { liste, datum }) {
   if (gespeichert !== undefined && (gespeichert.anzahl ?? 1) === (uebung.anzahl ?? 1)) {
     const gleicheSpanne = (gespeichert.von ?? null) === uebung.von && (gespeichert.bis ?? null) === uebung.bis;
     const ergebnis = gleicheSpanne && ergebnisPasst(gespeichert.ergebnis, uebung.bis !== null) ? gespeichert.ergebnis : null;
-    return { kgText: zahlKurz(gespeichert.kg), ergebnis, herkunft: 'rueckmeldung', grund: null };
+    // Andere Spanne: Das Ergebnis lässt sich nicht abbilden, die Übung geht unverändert mit
+    const behalten = gleicheSpanne ? null : gespeichert;
+    return { kgText: zahlKurz(gespeichert.kg), ergebnis, herkunft: 'rueckmeldung', grund: null, behalten };
   }
-  if (uebung.kg !== null) return { kgText: zahlKurz(uebung.kg), ergebnis: null, herkunft: 'plan', grund: null };
+  // Andere Anzahl: ebenso
+  const behalten = gespeichert ?? null;
+  if (uebung.kg !== null) return { kgText: zahlKurz(uebung.kg), ergebnis: null, herkunft: 'plan', grund: null, behalten };
   const vorschlag = uebungVorschlagen({ uebung, planKg: null, einheitDatum: datum, liste });
   if (vorschlag?.art === 'vorschlag') {
-    return { kgText: zahlKurz(vorschlag.kg), ergebnis: null, herkunft: 'vorschlag', grund: vorschlag.grund };
+    return { kgText: zahlKurz(vorschlag.kg), ergebnis: null, herkunft: 'vorschlag', grund: vorschlag.grund, behalten };
   }
-  return { kgText: '', ergebnis: null, herkunft: null, grund: null };
+  return { kgText: '', ergebnis: null, herkunft: null, grund: null, behalten };
 }
 
 /**
@@ -149,8 +153,10 @@ function gewichtStart(uebung, gespeichert, { liste, datum }) {
  * - datum: Tag der Einheit
  * Ergebnis: { eingaben, zeilen }. eingaben passt zu rueckmeldungErstellen. Pro Zeile:
  * uebung, name, proHand, steigerung, ergebnisse, gruppe (Name für Vorlesegeräte),
- * herkunft ('rueckmeldung' | 'plan' | 'vorschlag' | null), grund beim Vorschlag und
- * startKgText (der vorausgefüllte Text, für vorschlagZeigen).
+ * herkunft ('rueckmeldung' | 'plan' | 'vorschlag' | null), grund beim Vorschlag,
+ * startKgText (der vorausgefüllte Text, für vorschlagZeigen) und gespeichert: die gespeicherte
+ * Übung, wenn das Formular sie nicht genau abbilden kann (andere Spanne oder Anzahl), sonst null.
+ * Sie geht beim Speichern unverändert mit, solange in der Zeile kein Ergebnis gewählt ist.
  */
 export function formularStartwerte({ quelle, bestehend = null, liste = [], datum }) {
   const alt = istObjekt(bestehend) ? bestehend : null;
@@ -170,6 +176,7 @@ export function formularStartwerte({ quelle, bestehend = null, liste = [], datum
       herkunft: start.herkunft,
       grund: start.grund,
       startKgText: start.kgText,
+      gespeichert: start.behalten,
     };
   });
   return {
@@ -192,6 +199,54 @@ export function vorschlagZeigen(zeile, kgText) {
   if (!istObjekt(zeile) || zeile.herkunft !== 'vorschlag') return null;
   const jetzt = kgLesen(kgText);
   return jetzt !== null && jetzt === kgLesen(zeile.startKgText) ? { grund: zeile.grund } : null;
+}
+
+/** Gespeicherte Übung im Speicherformat: anzahl, von und bis nur, wenn bekannt. */
+export function uebungWieGespeichert({ uebung, name, kg, anzahl = null, von = null, bis = null, ergebnis }) {
+  const eintrag = { uebung, name, kg };
+  if (anzahl !== null) eintrag.anzahl = anzahl;
+  if (von !== null) eintrag.von = von;
+  if (bis !== null) eintrag.bis = bis;
+  eintrag.ergebnis = ergebnis;
+  return eintrag;
+}
+
+/**
+ * Ruhiger Satz bei einer Zeile mit «gespeichert», zum Beispiel «Gespeichert: 50 kg mit 6 bis 8
+ * Wiederholungen.» oder «Gespeichert: 20 kg pro Hand.». null ohne gespeicherte Übung.
+ */
+export function gespeichertText(gespeichert) {
+  if (!istObjekt(gespeichert) || typeof gespeichert.kg !== 'number') return null;
+  let text = `Gespeichert: ${zahlKurz(gespeichert.kg)}${NBSP}kg`;
+  if ((gespeichert.anzahl ?? 1) === 2) text += ' pro Hand';
+  const von = gespeichert.von ?? null;
+  const bis = gespeichert.bis ?? null;
+  if (von !== null && bis !== null) text += ` mit ${von} bis ${bis} Wiederholungen`;
+  else if (von !== null) text += ` mit ${von} Wiederholungen`;
+  return `${text}.`;
+}
+
+/**
+ * Die Übungen zum Speichern, in der Reihenfolge des Formulars.
+ * - zeilen: aus formularStartwerte; gewichte: die Eingaben pro Übung
+ * - erstellt: «uebungen» aus rueckmeldungErstellen (nur Zeilen mit gültigem Gewicht und Ergebnis)
+ * - bestehend: gespeicherte Rückmeldung oder null
+ * Pro Zeile: Mit Ergebnis gilt die Zeile. Ohne Ergebnis geht «gespeichert» unverändert mit (das
+ * Formular konnte die Übung nicht genau abbilden), sonst fällt sie weg (bewusst abgewählt).
+ * Gespeicherte Übungen, die im Formular nicht vorkommen, gehen am Ende unverändert mit.
+ * So geht nie eine bestätigte Übung still verloren, und nie kommt ein Gewicht ohne Ergebnis dazu.
+ */
+export function uebungenZumSpeichern({ zeilen, gewichte, erstellt, bestehend = null }) {
+  const liste = [];
+  for (const zeile of zeilen) {
+    const neu = erstellt.find((u) => u.uebung === zeile.uebung);
+    if (neu !== undefined && gewichte[zeile.uebung]?.ergebnis) liste.push(neu);
+    else if (zeile.gespeichert) liste.push(uebungWieGespeichert(zeile.gespeichert));
+  }
+  const imFormular = new Set(zeilen.map((z) => z.uebung));
+  const alte = istObjekt(bestehend) && Array.isArray(bestehend.uebungen) ? bestehend.uebungen : [];
+  for (const alt of alte) if (!imFormular.has(alt.uebung)) liste.push(uebungWieGespeichert(alt));
+  return liste;
 }
 
 const HOECHSTENS_ZEHNTEL = 5000;

@@ -258,6 +258,68 @@ const FUENF_TEILE_BELASTUNG = {
 };
 
 /**
+ * Erfundene Krafteinheit mit fünf Übungen für das Formular «Feedback» (Spec 006, Fälle
+ * «kraft-uebungen» und «kraft-vorschlag»): Gewicht aus dem Plan, ohne Gewicht, langer Name und
+ * «pro Hand». Nur zum Zeigen des Formulars, kein Vorbild für die Planung.
+ */
+const GANZKOERPER = {
+  id: 'erfunden-ganzkoerper',
+  kurz: 'Kraft',
+  titel: 'Kraft: Ganzkörper',
+  dauerMin: 55,
+  belastung: { ruecken: 2, brust: 2, unterruecken: 1, beinrueckseite: 1, gesaess: 1, unterarme: 1, trizeps: 1 },
+  schritte: [
+    { text: 'Aufwärmen', dauerMin: 10 },
+    {
+      text: 'Kreuzheben', uebung: 'kreuzheben', runden: 3, wiederholungen: bereich(5), gewicht: { kg: 102.5 }, steigerung: 2.5, pause: pause(150),
+    },
+    {
+      text: 'Bankdrücken', uebung: 'bankdruecken', runden: 4, wiederholungen: bereich(6, 8), gewicht: { kg: null }, steigerung: 2.5, pause: pause(120),
+    },
+    {
+      text: 'Rudern am Kabel', uebung: 'rudern-kabel', runden: 4, wiederholungen: bereich(8, 10), gewicht: { kg: null }, steigerung: 2.5, pause: pause(90),
+    },
+    {
+      text: 'Einarmiges Rudern mit Kurzhantel auf der Bank',
+      uebung: 'rudern-einarmig',
+      runden: 3,
+      wiederholungen: bereich(8, 10),
+      gewicht: { kg: null },
+      steigerung: 2.5,
+      pause: pause(60),
+    },
+    {
+      text: 'Farmer’s Carry', uebung: 'farmers-carry', runden: 4, distanzM: 40, gewicht: { kg: null, anzahl: 2 }, steigerung: 2, pause: pause(90),
+    },
+    { text: 'Dehnen', dauerMin: 5 },
+  ],
+};
+
+/** Erfundenes Feedback zu GANZKOERPER eine Woche früher: ergibt drei Vorschläge mit Grund. */
+function ganzkoerperFeedback(datum) {
+  return {
+    schluessel: `rueckmeldung/${datum}_erfunden-ganzkoerper`,
+    daten: {
+      schema: 1,
+      datum,
+      einheitId: 'erfunden-ganzkoerper',
+      titel: 'Kraft: Ganzkörper',
+      art: 'kraft',
+      ausweich: false,
+      anstrengung: 7,
+      schmerzen: false,
+      notiz: '',
+      uebungen: [
+        { uebung: 'bankdruecken', name: 'Bankdrücken', kg: 50, von: 6, bis: 8, ergebnis: 'oben' },
+        { uebung: 'rudern-kabel', name: 'Rudern am Kabel', kg: 40, von: 8, bis: 10, ergebnis: 'mitte' },
+        { uebung: 'farmers-carry', name: 'Farmer’s Carry', kg: 24, anzahl: 2, ergebnis: 'geschafft' },
+      ],
+      gespeichert: `${datum}T18:00:00.000Z`,
+    },
+  };
+}
+
+/**
  * Das Ausweichtraining an Stelle des Kurses, für die Testfälle. Vom Kurs bleiben nur
  * Angaben, die das Ausweichtraining nicht selbst hat und die nicht zum Inhalt gehören
  * (Datum, id, art, kurz, erledigt). «Warum?», Quellen, Herkunft und Belastung des
@@ -270,6 +332,11 @@ export function ausweichStattKurs(einheit) {
 
 /** Ändert eine Einheit für die Fälle «runde-mit-teilen», «lange-stufe», «lange-namen», «runde-mit-koerperbild», «ohne-schritte», «gemischt» und «kurs-ohne-schritte». */
 function fallAnwenden(einheit, fall) {
+  if ((fall === 'kraft-uebungen' || fall === 'kraft-vorschlag') && einheit.id === 'erfunden-ziehen') {
+    const { warum, quellen, herkunft, belastung, schritte, ...rest } = einheit;
+    // Erledigt laut Plan: So zeigt das Bild, wie man danach Feedback gibt
+    return { ...rest, ...GANZKOERPER, erledigt: true };
+  }
   if (fall === 'kurs-ohne-schritte' && einheit.ausweich) {
     // Ohne Belastung, damit der Kurs wirklich keinen Inhalt hat
     const { schritte, warum, quellen, herkunft, belastung, ...rest } = einheit;
@@ -293,7 +360,8 @@ function fallAnwenden(einheit, fall) {
 /**
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'
- *   | 'runde-mit-teilen' | 'lange-stufe' | 'lange-namen' | 'runde-mit-koerperbild' | 'ohne-schritte' | 'gemischt' | 'kurs-ohne-schritte' | 'zu-neu'} [fall]
+ *   | 'runde-mit-teilen' | 'lange-stufe' | 'lange-namen' | 'runde-mit-koerperbild' | 'ohne-schritte' | 'gemischt' | 'kurs-ohne-schritte' | 'zu-neu'
+ *   | 'kraft-uebungen' | 'kraft-vorschlag'} [fall]
  *   für Tests und Screenshots.
  *   «ohne-zustand»: bei keiner Einheit steht, ob sie erledigt wurde.
  *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
@@ -306,6 +374,8 @@ function fallAnwenden(einheit, fall) {
  *   «gemischt»: am Mittwoch hat der Kurs Schritte, die Mobilität keine und kein «Warum?».
  *   «kurs-ohne-schritte»: am Mittwoch nur der Kurs, ohne Schritte und «Warum?», mit Ausweichtraining.
  *   «zu-neu»: der Plan hat ein höheres schema, als die App kennt.
+ *   «kraft-uebungen»: am Dienstag GANZKOERPER mit fünf Übungen für das Formular.
+ *   «kraft-vorschlag»: wie «kraft-uebungen», dazu ein Feedback eine Woche früher (Vorschläge).
  */
 export function testdatenErstellen(heuteIso, fall = 'normal') {
   const woche = wocheBerechnen(heuteIso);
@@ -340,6 +410,7 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
       gespeichert: `${montag}T18:00:00.000Z`,
     },
   }];
+  if (fall === 'kraft-vorschlag') rueckmeldungen.unshift(ganzkoerperFeedback(tageVerschieben(woche[1].iso, -7)));
   return {
     erfunden: true,
     rueckmeldungen,
