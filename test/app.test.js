@@ -695,3 +695,63 @@ test('Spec 006, 6-4c: Meldungen einer anderen Einheit ändern das offene Formula
   t.tag('2026-12-31').click();
   assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern', 'heute ist trotzdem gespeichert');
 });
+
+// Gewichts-Regel bei später Antwort (Fund von Can zu PR #38). Übung und Gewichte sind erfunden.
+/** Erfundener Plan, heute Kraft mit «Erfundener Latzug»; kg ist das vorausgefüllte Gewicht oder null. */
+function planMitLatzug(kg) {
+  const plan = erfundenerPlan('2026-12-31');
+  plan.einheiten = plan.einheiten.map((e) => (e.datum !== '2026-12-31' ? e : {
+    ...e,
+    art: 'kraft',
+    schritte: [{
+      text: 'Erfundener Latzug', uebung: 'latzug', runden: 3, wiederholungen: { von: 8, bis: 10 }, gewicht: { kg }, steigerung: 2.5,
+    }],
+  }));
+  return plan;
+}
+const kgFeld = (t) => imTraining(t, 'kg-feld')[0];
+const kgTippen = (t, text) => {
+  kgFeld(t).value = text;
+  kgFeld(t).ausloesen('input');
+};
+
+for (const fall of ['während des Speicherns', 'nach der Warnung']) {
+  test(`Gewichts-Regel: 45 kg ohne Ergebnis ${fall} getippt, späte Antwort → offen mit «Der frühere Stand ist gespeichert.»`, async () => {
+    const antwort = gesteuert();
+    const t = artefakt(() => schnappschuss(planMitLatzug(null)), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
+    await warten();
+    t.feedbackKnopf().click();
+    imTraining(t, 'skala-wert')[6].click();
+    formularHauptknopf(t).click();
+    await warten();
+    if (fall === 'nach der Warnung') {
+      t.vorspulen(SPEICHERN_WARTEZEIT_MS);
+      assert.equal(warnungText(t), 'Nicht gespeichert. Prüfe die Verbindung.');
+    }
+    kgTippen(t, '45');
+    antwort.gelingt();
+    await warten();
+    assert.equal(t.geschrieben.length, 1);
+    assert.deepEqual(t.geschrieben[0].dokument.uebungen, [], 'gespeichert ist der Stand ohne Übung');
+    assert.equal(imTraining(t, 'formular').length, 1, 'bleibt offen');
+    assert.equal(statusText(t), 'Der frühere Stand ist gespeichert.');
+    assert.equal(warnungText(t), null);
+    assert.equal(kgFeld(t).value, '45', 'die 45 bleiben im Feld');
+  });
+}
+
+test('Gewichts-Regel: unverändertes vorausgefülltes Gewicht ohne Ergebnis, späte Antwort → klappt zu', async () => {
+  const antwort = gesteuert();
+  const t = artefakt(() => schnappschuss(planMitLatzug(40)), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
+  await warten();
+  t.feedbackKnopf().click();
+  imTraining(t, 'skala-wert')[6].click();
+  assert.equal(kgFeld(t).value, '40', 'vorausgefüllt aus dem Plan');
+  formularHauptknopf(t).click();
+  await warten();
+  kgTippen(t, '40,0'); // dasselbe Gewicht, anders geschrieben
+  antwort.gelingt();
+  await warten();
+  assert.equal(imTraining(t, 'formular').length, 0, 'zugeklappt');
+  assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern');
+});

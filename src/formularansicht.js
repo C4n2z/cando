@@ -325,8 +325,13 @@ export function formularErstellen(dokument, {
     return { schluessel: ergebnis.schluessel, dokument: { ...ergebnis.dokument, uebungen } };
   }
 
-  /** true, wenn «gespeichert» genau den Stand der Eingaben hat (ohne den Zeitpunkt). */
+  /**
+   * true, wenn «gespeichert» genau den Stand der Eingaben hat (ohne den Zeitpunkt).
+   * Eine Übung mit geändertem Gewicht ohne Ergebnis (ergebnisFehlt) käme gar nicht ins Dokument.
+   * Sie ist trotzdem eine Eingabe, die nicht gespeichert ist: Dann sind die Eingaben nie gleich.
+   */
   function gleicheEingaben(gespeichertesDokument) {
+    if (zeilen.some((zeile) => ergebnisFehlt(zeile, eingaben.gewichte[zeile.uebung]))) return false;
     const jetztDa = dokumentBauen(rueckmeldungErstellen({ einheit, ausweich, eingaben, jetzt: jetzt() }));
     return jetztDa !== null && gleicherStand(jetztDa.dokument, gespeichertesDokument);
   }
