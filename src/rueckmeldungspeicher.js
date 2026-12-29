@@ -84,6 +84,8 @@ function inhaltText(schluessel, dokument) {
  * ein älterer Versuch dieser Einheit kein «fehler» mehr: Dann zählt die Uhr des neueren.
  * Ist ein Versuch gelungen und der vorgemerkte Stand derselben Einheit inhaltlich gleich
  * (ohne «gespeichert»), wird er nicht nochmals geschickt: Doppeltes Tippen speichert einmal.
+ * Ist er anders, meldet er beim Losschicken wieder «speichert», mit neuer Uhr, und danach
+ * «gespeichert» oder «fehler», auch wenn er vorher schon «fehler» gemeldet hatte.
  *
  * @param {{ schreiben: (schluessel: string, dokument: object) => Promise<void>,
  *   melden: (zustand: object) => void, wartezeitMs?: number,
@@ -113,6 +115,26 @@ export function rueckmeldungSpeichererErstellen({
     return text !== null && text === inhaltText(b.schluessel, b.dokument);
   }
 
+  /** Neue Uhr stellen; läuft sie ab, meldet der Versuch «fehler». */
+  function uhrStellen(versuch) {
+    uhrStoppen(versuch);
+    versuch.uhr = zeitgeber.setTimeout(() => {
+      versuch.uhr = null;
+      fehlerMelden(versuch);
+    }, wartezeitMs);
+  }
+
+  /**
+   * Nach «gespeichert» für einen älteren Stand derselben Einheit zeigt die Oberfläche nicht
+   * mehr, wie es dem neueren geht. Er meldet darum wieder «speichert», bekommt eine neue Uhr
+   * und darf wieder einmal «fehler» melden.
+   */
+  function neuMelden(versuch) {
+    versuch.fehlerGemeldet = false;
+    melden({ zustand: 'speichert', schluessel: versuch.schluessel });
+    uhrStellen(versuch);
+  }
+
   function senden(versuch) {
     laufend = versuch;
     Promise.resolve()
@@ -133,6 +155,10 @@ export function rueckmeldungSpeichererErstellen({
         uhrStoppen(naechster); // gleicher Inhalt ist schon gespeichert
         continue;
       }
+      if (gelungen && naechster.schluessel === versuch.schluessel) {
+        laufend = naechster; // ein speichern() aus «melden» wird so vorgemerkt
+        neuMelden(naechster);
+      }
       senden(naechster);
       return;
     }
@@ -143,10 +169,7 @@ export function rueckmeldungSpeichererErstellen({
     const alt = vorgemerkt.get(schluessel);
     if (alt !== undefined) uhrStoppen(alt); // wird gleich durch den neuesten Stand ersetzt
     melden({ zustand: 'speichert', schluessel });
-    versuch.uhr = zeitgeber.setTimeout(() => {
-      versuch.uhr = null;
-      fehlerMelden(versuch);
-    }, wartezeitMs);
+    uhrStellen(versuch);
     if (laufend !== null) {
       vorgemerkt.set(schluessel, versuch);
       return;
