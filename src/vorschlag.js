@@ -85,9 +85,12 @@ export function rueckmeldungenOrdnen(eintraege) {
  * - { zustand: 'nein' }: die neueste klare Meldung sagt nein, und nichts Neueres ist unbekannt.
  * - { zustand: 'unklar' }: kein Ja, aber vor dem Nein steht Unbekanntes.
  * Unbekannt (schmerzen null oder unlesbar) beendet nie eine frühere Meldung.
+ * Ohne gültiges bisDatum: unklar.
  * Bei unklarer Reihenfolge zählen die Schmerzen (Entscheide von Can).
  */
 export function schmerzenStand(liste, bisDatum) {
+  // Ohne gültiges Datum lässt sich nichts sagen: nie «nein» erfinden
+  if (!istDatum(bisDatum)) return { zustand: 'unklar' };
   const relevant = Array.isArray(liste) ? liste.filter((eintrag) => eintrag.datum <= bisDatum) : [];
   let unbekanntNeuer = false;
   for (let i = 0; i < relevant.length;) {

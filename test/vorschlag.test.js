@@ -96,6 +96,11 @@ test('schmerzenStand: Unbekannt beendet nie, erst ein klares Nein', () => {
   assert.deepEqual(stand([unbekannt('2027-01-10')]), { zustand: 'unklar' });
   // Unlesbares am selben Tag gilt als neuer: aus Nein wird unklar
   assert.deepEqual(stand([doc('2027-01-10'), zuNeu('2027-01-10')]), { zustand: 'unklar' });
+  assert.deepEqual(stand([
+    doc('2027-01-10', { id: 'a', gespeichert: null }), doc('2027-01-10', { id: 'z', schmerzen: 'vielleicht', gespeichert: null }),
+  ]), { zustand: 'unklar' }, 'Nein und Unbekannt in unklarer Reihenfolge');
+  assert.deepEqual(schmerzenStand(rueckmeldungenOrdnen([doc('2027-01-10')]), undefined), { zustand: 'unklar' }, 'ohne Datum');
+  assert.deepEqual(schmerzenStand([], 'kaputt'), { zustand: 'unklar' });
 });
 
 test('schmerzenStand: bei unklarer Reihenfolge am selben Tag zählen die Schmerzen', () => {
