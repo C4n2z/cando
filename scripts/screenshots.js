@@ -236,6 +236,7 @@ function seitePruefen({ hoeheMax = null } = {}) {
       }
       const hoehe = Math.round(letzte.getBoundingClientRect().bottom - bild.getBoundingClientRect().top);
       masse.push(`Kriterium 1: ${hoehe} px vom Körperbild bis zur letzten Zeile (höchstens ${hoeheMax})`);
+      if (hoehe <= 0) probleme.push(`Kriterium 1: Messung ungültig (${hoehe} px), Körperbild steht nicht vor den Schritten`);
       if (hoehe > hoeheMax) probleme.push(`Kriterium 1: ${hoehe} px hoch, höchstens ${hoeheMax} px erlaubt`);
     }
   }
