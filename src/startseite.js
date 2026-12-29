@@ -506,7 +506,7 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
   };
   aufklappen(wahl.offen);
   knopf.addEventListener('click', () => {
-    // «Training schliessen» schliesst auch ein offenes Formular (die Nachfrage kommt in 6-5b)
+    // «Training schliessen» schliesst auch ein offenes Formular, bei Eingaben erst nach der Nachfrage
     if (!schritte.hidden && wahl.trainingSchliessen?.()) return;
     aufklappen(schritte.hidden);
   });
@@ -761,14 +761,26 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     fokusNach(`feedback:${schluessel}`);
   }
 
+  /**
+   * Formular zu (ein wartender Neubau kommt dabei), dann das Formular dieser Einheit mit den
+   * aktuellen Daten öffnen. Gesperrt bekommt der Knopf den Fokus, fehlt er, die erste Zeile.
+   */
+  function neuOeffnen(schluessel) {
+    formularSchliessen(schritteOffen());
+    const aktuell = fokusSuchen(bereich, `feedback:${schluessel}`);
+    if (aktuell && aktuell.getAttribute('aria-disabled') !== 'true') aktuell.click();
+    else fokusNach(`feedback:${schluessel}`);
+  }
+
   function formularOeffnen(einheit, knopf, anzeige) {
-    // Wartet ein Neubau, stammt der Knopf aus der alten Ansicht: erst neu bauen, dann mit den
-    // aktuellen Daten öffnen. Gesperrt bekommt er den Fokus, fehlt er, die erste Zeile.
+    // Ein anderes Formular ist offen: bei Eingaben zuerst «Eingaben verwerfen?» in jenem
+    if (formular !== null) {
+      nachFrage({ block: 'center', tun: () => neuOeffnen(knopf.schluessel) });
+      return;
+    }
+    // Wartet ein Neubau, stammt der Knopf aus der alten Ansicht: erst neu bauen, dann öffnen
     if (neubauWartet) {
-      formularSchliessen(schritteOffen());
-      const aktuell = fokusSuchen(bereich, `feedback:${knopf.schluessel}`);
-      if (aktuell && aktuell.getAttribute('aria-disabled') !== 'true') aktuell.click();
-      else fokusNach(`feedback:${knopf.schluessel}`);
+      neuOeffnen(knopf.schluessel);
       return;
     }
     // Jedes geöffnete Formular hat eine eigene Kennung. Meldungen des Speicherers für ein früheres
@@ -785,7 +797,6 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       abbrechen: () => nachFrage({ block: 'nearest', tun: () => zuFeedbackKnopf(knopf.schluessel) }),
       verwerfen: () => verwerfen(knopf.schluessel),
     });
-    // Ein anderes offenes Formular schliesst noch ohne Nachfrage (die übrigen Wege kommen in 6-5b2)
     formular = { schluessel: knopf.schluessel, kennung, platziert: false, ...neu };
     zeigen(schritteOffen());
     formular?.fokussieren();
@@ -816,7 +827,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   /**
    * Wunsch, der das offene Formular schliesst: Gingen dabei Eingaben verloren, steht zuerst
    * «Eingaben verwerfen?» im Formular, und der Wunsch wartet. Sonst gleich ausführen.
-   * Solange die Frage steht, bleibt alles, wie es ist, auch ein wartender Neubau.
+   * Solange die Frage steht, bleibt alles, wie es ist, auch ein wartender Neubau. Kommt ein
+   * weiterer Wunsch, während die Frage steht, gilt nur der neueste (Fokus wieder auf die Frage).
    */
   function nachFrage(neuerWunsch) {
     if (formular?.nachfrageNoetig()) {
@@ -836,11 +848,19 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     else zuFeedbackKnopf(schluessel);
   }
 
-  /** «Training schliessen» bei offenem Formular: beides zu. true, wenn es so war. */
+  /**
+   * «Training schliessen» bei offenem Formular: beides zu, bei Eingaben erst nach «Verwerfen».
+   * true, wenn ein Formular offen war (dann klappt der Knopf selbst nichts zu).
+   */
   function trainingSchliessen() {
     if (formular === null) return false;
-    formularSchliessen(false);
-    fokusNach('training');
+    nachFrage({
+      block: 'center',
+      tun: () => {
+        formularSchliessen(false);
+        fokusNach('training');
+      },
+    });
     return true;
   }
 
@@ -903,7 +923,16 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   }
 
   // Kurs ↔ Ausweichtraining. Kopfbereich und Tagesknöpfe bleiben, wie sie sind (Kriterium 7).
+  // Bei offenem Formular mit Eingaben zuerst «Eingaben verwerfen?»; die Wahl ändert sich erst danach.
   function umschalten(schluessel) {
+    if (formular !== null) {
+      nachFrage({ block: 'center', tun: () => umschaltenJetzt(schluessel) });
+      return;
+    }
+    umschaltenJetzt(schluessel);
+  }
+
+  function umschaltenJetzt(schluessel) {
     if (gewaehlt.has(schluessel)) gewaehlt.delete(schluessel);
     else gewaehlt.add(schluessel);
     // Das Formular gilt für Kurs oder Ausweichtraining, nicht für beide. Ein wartender Neubau
@@ -913,18 +942,35 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   }
 
   // Nur Woche und Training ändern sich, der Kopfbereich bleibt auf heute.
+  // Bei offenem Formular: Der schon gewählte Tag ändert nichts (eigene Auslegung). Ein anderer Tag
+  // fragt bei Eingaben zuerst «Eingaben verwerfen?»; bis dahin bleibt der alte Tag gewählt.
   function waehlen(iso) {
+    if (formular !== null) {
+      if (iso === gewaehlterTag) return;
+      nachFrage({ block: 'center', tun: () => tagZeigen(iso, true) });
+      return;
+    }
+    tagZeigen(iso, false);
+  }
+
+  /**
+   * Tag anzeigen. «ausFrage»: Der Fokus lag im Formular (zum Beispiel auf «Verwerfen»), er geht auf
+   * den Tag. Wartet ein Neubau, werden die Tagesknöpfe neu gebaut: Der Fokus sucht denselben Tag,
+   * sonst die erste Zeile. In einer neuen Woche ohne diesen Tag gilt heute (siehe nachholen).
+   */
+  function tagZeigen(iso, ausFrage) {
     for (const { iso: tagIso, knopf } of knoepfe) knopf.setAttribute('aria-pressed', String(tagIso === iso));
     gewaehlterTag = iso;
+    const gemerkt = ausFrage ? { element: dokument.activeElement, kennung: `tag:${iso}` } : fokusMerken();
     if (neubauWartet) {
-      // Die Tagesknöpfe werden neu gebaut: Der Fokus sucht denselben Tag, sonst die erste Zeile
-      const gemerkt = fokusMerken();
       formularSchliessen(false);
       fokusZurueck(gemerkt);
       return;
     }
     formular = null;
+    wunsch = null;
     zeigen(false);
+    if (ausFrage) fokusZurueck(gemerkt);
   }
 
   function planSetzen(neu) {

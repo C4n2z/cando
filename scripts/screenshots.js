@@ -83,6 +83,7 @@ const fokusPruefen = async (tab, auswahl, meldung) => {
 // «schritt» klickt oder tippt nach dem Laden, zum Beispiel auf einen Tag.
 // «uhr» stellt ein anderes Datum als FESTE_ZEIT ein.
 // «artefakt» lässt die Seite wie im Artefakt laufen, mit DATENSPEICHER[artefakt].
+// «sichtfenster» fotografiert nur den sichtbaren Ausschnitt statt der ganzen Seite.
 // «hoeheMax» misst bei 390 px Breite vom Körperbild bis zur letzten Zeile (Spec 005, Kriterium 1).
 const ANSICHTEN = [
   { name: 'startseite' },
@@ -393,6 +394,28 @@ const ANSICHTEN = [
       if (ring === 'none') throw new Error('nachfrage-fokus: Die Frage hat den Fokus, aber keinen sichtbaren Ring');
     },
   },
+  // Spec 006, Teil 6-5b2: anderer Tag mit Eingaben. Donnerstag bleibt gewählt, die Frage steht mittig.
+  // Das Bild zeigt nur den sichtbaren Ausschnitt, also die Stelle, an die die Seite gescrollt hat.
+  {
+    name: 'nachfrage-anderer-tag',
+    sichtfenster: true,
+    schritt: async (tab) => {
+      await feedbackOeffnen(tab);
+      await anstrengungWaehlen(7)(tab);
+      await tab.fill('.notiz', 'Erfundene Notiz: Beine noch etwas müde, sonst gut.');
+      await tagWaehlen('2026-12-30')(tab);
+      await satzPruefen(tab, 'Deine Eingaben sind nicht gespeichert.');
+      await fokusPruefen(tab, '.nachfrage', 'nachfrage-anderer-tag: Fokus liegt nicht auf der Frage');
+      const gewaehlt = await tab.evaluate(() => document.querySelector('.tag[aria-pressed="true"]')?.dataset.datum);
+      if (gewaehlt !== '2026-12-31') throw new Error(`nachfrage-anderer-tag: gewählt ist ${gewaehlt} statt Donnerstag`);
+      await tab.waitForTimeout(800); // weiches Scrollen abwarten
+      const mitte = await tab.evaluate(() => {
+        const r = document.querySelector('.nachfrage').getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight;
+      });
+      if (!mitte) throw new Error('nachfrage-anderer-tag: die Frage steht nicht ganz im Bild');
+    },
+  },
   // Tastatur: Nach «Abbrechen» ist «Feedback geben» wieder da und hat den Fokus
   {
     name: 'formular-abbrechen-fokus',
@@ -562,7 +585,7 @@ try {
       for (const problem of geprueft.probleme) probleme.push(`${name}: ${problem}`);
       for (const mass of geprueft.masse) console.log(`${name}: ${mass}`);
 
-      await tab.screenshot({ path: `${ordner}${name}.png`, fullPage: true });
+      await tab.screenshot({ path: `${ordner}${name}.png`, fullPage: !ansicht.sichtfenster });
       console.log(`Bild: screenshots/${name}.png`);
       await kontext.close();
     }

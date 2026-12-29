@@ -765,6 +765,7 @@ test('Spec 006, 6-4c: Meldungen einer anderen Einheit ändern das offene Formula
   formularHauptknopf(t).click();
   await warten();
   knopfMitText(t, 'Abbrechen').click();
+  knopfMitText(t, 'Verwerfen').click(); // 6-5b: Speichern läuft, darum zuerst die Frage
   // Montag öffnen, während der Versuch von heute noch läuft
   t.tag('2026-12-28').click();
   t.feedbackKnopf().click();
