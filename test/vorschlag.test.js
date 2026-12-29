@@ -147,7 +147,7 @@ test('Tabelle: darunter einmal → nochmals gleich, zweimal mit gleichem Gewicht
   ]);
   assert.deepEqual(zweimal(50), erwartet(47.5, 'Zweimal unter 6 Wiederholungen mit 50_kg. Darum weniger.'));
   assert.equal(zweimal(60).kg, 57.5);
-  assert.equal(zweimal(51).kg, 47.5, 'Grenze 48,5 abgerundet auf 47,5');
+  assert.equal(zweimal(51).kg, 47.5, '48,45 gerundet auf 47,5');
   assert.equal(zweimal(47).kg, 45, '44,65 gerundet auf 45, nicht 42,5');
   assert.equal(zweimal(11.5).kg, 10, '10,925 gerundet auf 10, nicht 7,5');
   assert.equal(zweimal(10).kg, 7.5, '9,5 gerundet ergäbe 10: nicht tiefer, darum 7,5');

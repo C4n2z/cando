@@ -115,7 +115,7 @@ function spanneText(von, bis) {
 }
 
 /**
- * 5 % weniger, gerundet auf das nächste Vielfache der Stufe. Ist das nicht
+ * 5 % weniger, gerundet auf das nächste Vielfache der Stufe (genau halb: aufrunden). Ist das nicht
  * tiefer als das letzte Gewicht, gilt das grösste Vielfache darunter. In Zehntel-kg.
  * Entscheid Can: «immer tiefer», statt «mindestens eine Stufe tiefer» aus der Spec.
  */
