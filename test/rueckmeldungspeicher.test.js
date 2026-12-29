@@ -115,7 +115,7 @@ test('Schreiben: ohne Datenspeicher wirft es', async () => {
 });
 
 /** Speicherer mit nachgebauter Uhr. Jeder Schreibversuch wartet, bis der Test ihn erledigt. */
-function speichererErfinden() {
+function speichererErfinden(beimMelden = null) {
   const meldungen = [];
   const versuche = [];
   let nummer = 0;
@@ -124,7 +124,7 @@ function speichererErfinden() {
     schreiben: (schluessel, dokument) => new Promise((gelingen, scheitern) => {
       versuche.push({ schluessel, dokument, gelingen, scheitern });
     }),
-    melden: (m) => meldungen.push(m),
+    melden: (m) => { meldungen.push(m); beimMelden?.(m, speicherer); },
     zeitgeber: {
       setTimeout: (f, ms) => { nummer += 1; uhren.set(nummer, { f, ms }); return nummer; },
       clearTimeout: (id) => { uhren.delete(id); },
@@ -478,4 +478,27 @@ test('Speichern: gleicher Stand mit einer anderen Einheit dazwischen wird nur ei
   await warten();
   assert.deepEqual(t.versuche.map((v) => v.schluessel), [S, S2]);
   assert.equal(t.uhren.size, 0);
+});
+
+test('Speichern: ersetzt ein speichern() aus der erneuten «speichert»-Meldung den Stand, hat nur der neueste eine Uhr', async () => {
+  let speichert = 0;
+  const t = speichererErfinden((m, speicherer) => {
+    if (m.zustand !== 'speichert') return;
+    speichert += 1;
+    if (speichert === 3) speicherer.speichern(S, dokument(9)); // in der erneuten Meldung von Stand 8
+  });
+  t.speicherer.speichern(S, dokument(7));
+  await warten();
+  t.speicherer.speichern(S, dokument(8));
+  t.versuche[0].gelingen();
+  await warten();
+  await warten();
+  assert.equal(speichert, 4);
+  assert.deepEqual(t.versuche.map((v) => v.dokument.anstrengung), [7, 9], 'Stand 8 wird nie geschrieben');
+  assert.equal(t.uhren.size, 1, 'nur die Uhr von Stand 9 läuft');
+  t.versuche[1].gelingen();
+  await warten();
+  assert.deepEqual(t.meldungen.at(-1), { zustand: 'gespeichert', schluessel: S, dokument: dokument(9) });
+  assert.equal(t.uhren.size, 0);
+  assert.equal(t.zustaende().includes('fehler'), false);
 });
