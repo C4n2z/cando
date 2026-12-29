@@ -1399,7 +1399,8 @@ textarea:focus-visible {
 }
 
 .feedback-grund {
-  margin: 0 0 8px;
+  /* 6 px oben: Platz für den Fokusrahmen des Knopfs (3 px Rahmen und 2 px Abstand) */
+  margin: 6px 0 8px;
   font-size: 13px;
   line-height: 1.4;
   color: var(--nebentext);
