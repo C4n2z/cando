@@ -27,6 +27,7 @@ const WOCHE = [
     dauerMin: 75,
     erledigt: true,
     herkunft: 'cando',
+    belastung: { oberschenkel: 2, waden: 2, gesaess: 1, beinrueckseite: 1 },
     warum: 'Erfundene Begründung: Läufe an der Schwelle heben das Tempo, das du lange halten kannst.',
     quellen: [
       { text: 'Erfundene Quelle zum Schwellentraining', url: beispielAdresse('schwelle') },
@@ -53,6 +54,7 @@ const WOCHE = [
     titel: 'Kraft: Ziehen',
     dauerMin: 40,
     erledigt: false,
+    belastung: { ruecken: 2, bizeps: 2, schultern: 1, unterarme: 1, unterruecken: 1 },
     schritte: [
       { text: 'Aufwärmen', dauerMin: 10 },
       {
@@ -77,6 +79,8 @@ const WOCHE = [
       dauerMin: 60,
       erledigt: true,
       herkunft: 'angepasst',
+      // Mindestens so breit wie die Belastung des Ausweichtrainings
+      belastung: { gesaess: 2, oberschenkel: 2, bauch: 1, schultern: 1, ruecken: 1, waden: 1 },
       warum: 'Erfundene Begründung: Im Kurs übst du Laufen und Stationen im Wechsel, wie im Rennen.',
       schritte: [
         { text: 'Aufwärmen', dauerMin: 10 },
@@ -87,6 +91,8 @@ const WOCHE = [
       ausweich: {
         titel: 'Stationen ohne Kurs',
         dauerMin: 55,
+        // Eigene Belastung: Nie wird die des Kurses übernommen
+        belastung: { gesaess: 2, oberschenkel: 2, bauch: 1, schultern: 1, waden: 1 },
         schritte: [
           { text: 'Aufwärmen', dauerMin: 10 },
           {
@@ -111,6 +117,7 @@ const WOCHE = [
       titel: 'Mobilität',
       dauerMin: 20,
       erledigt: false,
+      belastung: { unterruecken: 1, gesaess: 1, waden: 1 },
       schritte: [{ text: 'Hüfte und Sprunggelenke', dauerMin: 20 }],
     },
   ],
@@ -220,21 +227,64 @@ const LANGE_NAMEN = [
   { text: 'Auslaufen und Dehnen', dauerMin: 10 },
 ];
 
-/** Ändert eine Einheit für die Fälle «runde-mit-teilen», «lange-stufe», «lange-namen», «ohne-schritte», «gemischt» und «kurs-ohne-schritte». */
+/** Erfundene Belastung passend zu LANGE_NAMEN (Schulterdrücken, Kreuzheben). */
+const LANGE_NAMEN_BELASTUNG = {
+  schultern: 2, unterruecken: 2, trizeps: 1, gesaess: 1, oberschenkel: 1, beinrueckseite: 1,
+};
+
+/**
+ * Erfundene Runde mit fünf Teilen, Ein- und Auslaufen (Spec 005, Kriterium 1).
+ * Die Belastung passt dazu: Rudern und Burpee Broad Jumps fordern auch Brust und Rücken.
+ * Sechs Bereiche bei «Etwas» zeigen eine lange Aufzählung.
+ */
+const FUENF_TEILE = [
+  { text: 'Einlaufen', dauerMin: 10, puls: LOCKER_PULS },
+  {
+    text: 'Stationen im Wechsel',
+    runden: 4,
+    pause: pause(120),
+    teile: [
+      { text: 'Laufband', distanzM: 1000, pace: pace(300, 315, true), steigungProzent: 1 },
+      { text: 'Wall Balls', wiederholungen: bereich(20), gewicht: { kg: 9, stufe: 'Pro' } },
+      { text: 'Sandbag Lunges', distanzM: 20, gewicht: { kg: 30, stufe: 'Pro' } },
+      { text: 'Rudern', distanzM: 300, hinweis: 'Runde 1, 3' },
+      { text: 'Burpee Broad Jumps', distanzM: 10, hinweis: 'Runde 2, 4' },
+    ],
+  },
+  { text: 'Auslaufen', dauerMin: 10, puls: bereich(130, 140) },
+];
+const FUENF_TEILE_BELASTUNG = {
+  gesaess: 2, oberschenkel: 2, brust: 1, bauch: 1, schultern: 1, ruecken: 1, beinrueckseite: 1, waden: 1,
+};
+
+/**
+ * Das Ausweichtraining an Stelle des Kurses, für die Testfälle. Vom Kurs bleiben nur
+ * Angaben, die das Ausweichtraining nicht selbst hat und die nicht zum Inhalt gehören
+ * (Datum, id, art, kurz, erledigt). «Warum?», Quellen, Herkunft und Belastung des
+ * Kurses fallen weg (Regel 7).
+ */
+export function ausweichStattKurs(einheit) {
+  const { ausweich, warum, quellen, herkunft, belastung, ...kurs } = einheit;
+  return { ...kurs, ...ausweich };
+}
+
+/** Ändert eine Einheit für die Fälle «runde-mit-teilen», «lange-stufe», «lange-namen», «runde-mit-koerperbild», «ohne-schritte», «gemischt» und «kurs-ohne-schritte». */
 function fallAnwenden(einheit, fall) {
   if (fall === 'kurs-ohne-schritte' && einheit.ausweich) {
-    const { schritte, warum, quellen, herkunft, ...rest } = einheit;
+    // Ohne Belastung, damit der Kurs wirklich keinen Inhalt hat
+    const { schritte, warum, quellen, herkunft, belastung, ...rest } = einheit;
     return rest;
   }
-  if ((fall === 'runde-mit-teilen' || fall === 'lange-stufe' || fall === 'lange-namen') && einheit.ausweich) {
-    // Nichts vom Kurs übernehmen, was das Ausweichtraining nicht selbst hat (Regel 7)
-    const { ausweich, warum, quellen, herkunft, ...kurs } = einheit;
-    const statt = { ...kurs, ...ausweich };
-    if (fall === 'lange-namen') return { ...statt, schritte: LANGE_NAMEN };
+  const zusammen = ['runde-mit-teilen', 'lange-stufe', 'lange-namen', 'runde-mit-koerperbild'];
+  if (zusammen.includes(fall) && einheit.ausweich) {
+    const statt = ausweichStattKurs(einheit);
+    if (fall === 'lange-namen') return { ...statt, schritte: LANGE_NAMEN, belastung: LANGE_NAMEN_BELASTUNG };
+    if (fall === 'runde-mit-koerperbild') return { ...statt, schritte: FUENF_TEILE, belastung: FUENF_TEILE_BELASTUNG };
     return fall === 'lange-stufe' ? { ...statt, schritte: statt.schritte.map(langeStufe) } : statt;
   }
   if (fall === 'ohne-schritte' || (fall === 'gemischt' && einheit.id === 'erfunden-mobilitaet')) {
-    const { schritte, warum, quellen, ausweich, ...rest } = einheit;
+    // Ohne Belastung: sonst zählt sie als Inhalt, und es gäbe «Training ansehen»
+    const { schritte, warum, quellen, ausweich, belastung, ...rest } = einheit;
     return rest;
   }
   return einheit;
@@ -243,14 +293,15 @@ function fallAnwenden(einheit, fall) {
 /**
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'
- *   | 'runde-mit-teilen' | 'lange-stufe' | 'lange-namen' | 'ohne-schritte' | 'gemischt' | 'kurs-ohne-schritte' | 'zu-neu'} [fall]
+ *   | 'runde-mit-teilen' | 'lange-stufe' | 'lange-namen' | 'runde-mit-koerperbild' | 'ohne-schritte' | 'gemischt' | 'kurs-ohne-schritte' | 'zu-neu'} [fall]
  *   für Tests und Screenshots.
  *   «ohne-zustand»: bei keiner Einheit steht, ob sie erledigt wurde.
  *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
  *   «runde-mit-teilen»: am Mittwoch steht das Ausweichtraining fest an Stelle des Kurses,
  *   auch wenn der Tag vorbei ist (ohne «Kurs fällt aus?»), zum Prüfen der Teile.
  *   «lange-stufe»: wie «runde-mit-teilen», dazu eine lange Stufe und ein unbekanntes Gewicht in einem Teil.
- *   «lange-namen»: wie «runde-mit-teilen», mit den Schritten aus LANGE_NAMEN.
+ *   «lange-namen»: wie «runde-mit-teilen», mit den Schritten aus LANGE_NAMEN und eigener Belastung.
+ *   «runde-mit-koerperbild»: wie «runde-mit-teilen», mit FUENF_TEILE und eigener Belastung.
  *   «ohne-schritte»: keine Einheit hat Schritte oder «Warum?».
  *   «gemischt»: am Mittwoch hat der Kurs Schritte, die Mobilität keine und kein «Warum?».
  *   «kurs-ohne-schritte»: am Mittwoch nur der Kurs, ohne Schritte und «Warum?», mit Ausweichtraining.

@@ -41,6 +41,7 @@ const warten = (auswahl) => (tab) => tab.waitForSelector(auswahl);
 // «schritt» klickt oder tippt nach dem Laden, zum Beispiel auf einen Tag.
 // «uhr» stellt ein anderes Datum als FESTE_ZEIT ein.
 // «artefakt» lässt die Seite wie im Artefakt laufen, mit DATENSPEICHER[artefakt].
+// «hoeheMax» misst bei 390 px Breite vom Körperbild bis zur letzten Zeile (Spec 005, Kriterium 1).
 const ANSICHTEN = [
   { name: 'startseite' },
   { name: 'artefakt-laden', artefakt: 'laden', schritt: warten('.training-titel') },
@@ -77,6 +78,8 @@ const ANSICHTEN = [
   { name: 'training-runde-mit-teilen', fall: 'runde-mit-teilen', schritt: aufklappen('2026-12-30') },
   { name: 'training-lange-stufe', fall: 'lange-stufe', schritt: aufklappen('2026-12-30') },
   { name: 'training-lange-namen', fall: 'lange-namen', schritt: aufklappen('2026-12-30') },
+  // Spec 005: Runde mit fünf Teilen, Ein- und Auslaufen und Körperbild, sechs Bereiche bei «Etwas»
+  { name: 'training-koerperbild', fall: 'runde-mit-koerperbild', schritt: aufklappen('2026-12-30'), hoeheMax: 900 },
   {
     name: 'training-warum-offen',
     schritt: async (tab) => {
@@ -154,9 +157,13 @@ const ANSICHTEN = [
   },
 ];
 
-/** Prüfungen im Browser: Breite, Tippflächen, abgeschnittener Text. */
-function seitePruefen() {
+/**
+ * Prüfungen im Browser: Breite, Tippflächen, abgeschnittener Text, Körperbild.
+ * Gibt die Probleme zurück und, falls gemessen, die Höhe für Spec 005, Kriterium 1.
+ */
+function seitePruefen({ hoeheMax = null } = {}) {
   const probleme = [];
+  const masse = [];
   const breite = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > breite) probleme.push('Seite ist breiter als das Fenster');
 
@@ -197,7 +204,42 @@ function seitePruefen() {
       probleme.push(`Zeile «${name}»: Menge steht neben oder unter den ruhigen Angaben`);
     }
   }
-  return probleme;
+  // Spec 005, Abschnitt 3: Jedes Körperbild steht klar bei seiner Einheit, als Erstes
+  // oder direkt unter ihrem Titel, mit Worten, Satz und zwei Figuren. Nie ein leeres.
+  for (const bild of document.querySelectorAll('.koerperbild')) {
+    if (bild.getClientRects().length === 0) continue;
+    const vorher = bild.previousElementSibling;
+    if (!bild.parentElement.matches('.schritte-einheit') || (vorher && !vorher.matches('.schritte-titel'))) {
+      probleme.push('Körperbild steht nicht direkt am Anfang seiner Einheit');
+    }
+    const worte = bild.querySelector(':scope > .koerperbild-worte');
+    const figuren = bild.querySelector(':scope > .koerperbild-figuren');
+    if (!worte || worte.querySelectorAll('.koerperbild-zeile').length === 0 || !worte.querySelector('.koerperbild-satz')
+      || !figuren || figuren.querySelectorAll('svg').length !== 2) {
+      probleme.push('Körperbild ohne Worte, Satz oder Figuren');
+      continue;
+    }
+    // Unter 360 px stehen die Figuren unter den Worten, sonst daneben
+    const unter = figuren.getBoundingClientRect().top >= worte.getBoundingClientRect().bottom - 0.5;
+    if (unter !== breite < 360) probleme.push(`Körperbild: Figuren stehen ${unter ? 'unter' : 'neben'} den Worten`);
+  }
+  // Spec 005, Kriterium 1: vom Körperbild bis zur letzten Zeile der Schritte derselben Einheit
+  if (hoeheMax !== null && breite === 390) {
+    const bilder = [...document.querySelectorAll('.koerperbild')].filter((b) => b.getClientRects().length > 0);
+    if (bilder.length === 0) probleme.push('Kriterium 1: kein Körperbild zum Messen');
+    for (const bild of bilder) {
+      const zeilen = bild.parentElement.querySelectorAll(':scope > .schritte-liste > li');
+      const letzte = zeilen[zeilen.length - 1];
+      if (!letzte) {
+        probleme.push('Kriterium 1: keine Schritte zum Messen');
+        continue;
+      }
+      const hoehe = Math.round(letzte.getBoundingClientRect().bottom - bild.getBoundingClientRect().top);
+      masse.push(`Kriterium 1: ${hoehe} px vom Körperbild bis zur letzten Zeile (höchstens ${hoeheMax})`);
+      if (hoehe > hoeheMax) probleme.push(`Kriterium 1: ${hoehe} px hoch, höchstens ${hoeheMax} px erlaubt`);
+    }
+  }
+  return { probleme, masse };
 }
 
 const ordner = fileURLToPath(new URL('../screenshots/', import.meta.url));
@@ -234,7 +276,9 @@ try {
       await tab.setContent(inhalt, { waitUntil: 'load' });
       if (ansicht.schritt) await ansicht.schritt(tab);
 
-      for (const problem of await tab.evaluate(seitePruefen)) probleme.push(`${name}: ${problem}`);
+      const geprueft = await tab.evaluate(seitePruefen, { hoeheMax: ansicht.hoeheMax ?? null });
+      for (const problem of geprueft.probleme) probleme.push(`${name}: ${problem}`);
+      for (const mass of geprueft.masse) console.log(`${name}: ${mass}`);
 
       await tab.screenshot({ path: `${ordner}${name}.png`, fullPage: true });
       console.log(`Bild: screenshots/${name}.png`);
