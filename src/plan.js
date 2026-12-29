@@ -1,6 +1,7 @@
 // Regeln für den Trainingsplan aus dem Datenspeicher (Spec 004).
 // Reine Funktionen, ohne Oberfläche. Die App liest den Plan nur, sie schreibt nie.
 // Ungültiges fällt einzeln weg, der Rest bleibt. Nie wird ein Wert erfunden.
+import { belastungPruefen } from './belastung.js';
 import { istDatum, wocheBerechnen } from './datum.js';
 import {
   istObjekt, istZahl, schrittBestimmen, textVon,
@@ -71,6 +72,8 @@ function einheitPruefen(einheit, datum, mitAusweich) {
     schritte,
     anzeigen,
     gewichtUnbekannt: schritte.some((schritt) => schritt.gewichtUnbekannt),
+    // Körperbild (Spec 005, Abschnitt 3): immer aus den eigenen Daten, auch beim Ausweichtraining
+    belastung: belastungPruefen(einheit.belastung),
     ausweich: mitAusweich && istObjekt(einheit.ausweich) ? einheitPruefen(einheit.ausweich, datum, false) : null,
   };
 }
