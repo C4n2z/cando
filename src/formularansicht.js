@@ -9,7 +9,8 @@ import {
   gespeichertText, gleicherStand, kgFehlerText, kgSchritt, nachfrageSatz, notizFehlerText, uebungenZumSpeichern,
   vorschlagZeigen,
 } from './formular.js';
-import { rueckmeldungErstellen } from './rueckmeldung.js';
+import { sprechenErstellen } from './notizsprechen.js';
+import { NOTIZ_HOECHSTENS, rueckmeldungErstellen } from './rueckmeldung.js';
 
 export const FORMULAR_TITEL = 'Wie war es?';
 export const ANSTRENGUNG_FEHLER = 'Wähle die Anstrengung von 1 bis 10.';
@@ -189,8 +190,10 @@ function gewichtZeile(dokument, zeile, eingabe, nummer, geaendert = () => {}) {
  * - speichern(schluessel, dokument), abbrechen() und verwerfen() rufen die Startseite.
  *   verwerfen() kommt nach «Verwerfen» in der Nachfrage.
  * - fenster: für prefers-reduced-motion beim Scrollen (sonst ohne Animation)
+ * - diktat: Verteiler aus diktat.js für «Notiz sprechen», oder null; touch: Gerät mit Touch
  * Ergebnis: { element, fokussieren, hoeheAnpassen, zustandSetzen, gleicheEingaben, nachfrageNoetig,
- * fragen, frageOffen }.
+ * fragen, frageOffen, beenden }. beenden() kommt, wenn das Formular zugeht: Es beendet das Zuhören,
+ * und nichts von einem angefangenen Speichern läuft danach weiter.
  * fokussieren setzt den Fokus auf «Wie war es?». zustandSetzen zeigt den Stand des Speicherns
  * (null, 'speichert', 'fehler', 'frueher'); bei 'frueher' mit dem gespeicherten Dokument.
  * gleicheEingaben(dokument) sagt, ob ein gespeichertes Dokument genau den Eingaben entspricht:
@@ -199,7 +202,7 @@ function gewichtZeile(dokument, zeile, eingabe, nummer, geaendert = () => {}) {
  */
 export function formularErstellen(dokument, {
   einheit, knopf: feedbackKnopf, gewaehlt = false, liste = [], jetzt, speichern, abbrechen, verwerfen = () => {},
-  fenster = null,
+  fenster = null, diktat = null, touch = false,
 }) {
   const bestehend = feedbackKnopf.bestehend ?? null;
   const { ausweich, quelle } = formularQuelleBestimmen({ einheit, bestehend, gewaehlt });
@@ -309,7 +312,33 @@ export function formularErstellen(dokument, {
     eingabeGeaendert();
   });
   notizMeldung.setzen(notizFehlerText(eingaben.notiz));
-  karte.append(beschriftung, notiz, notizMeldung.meldung);
+
+  /**
+   * Gesprochenes ans Ende der Notiz, Getipptes bleibt. Ein Leerzeichen am Anfang fällt weg, wenn die
+   * Notiz leer ist oder schon auf Leerraum endet. Tippt Can gerade im Feld, bleibt der Cursor stehen.
+   * Gesprochenes zählt wie Getipptes als geänderte Eingabe.
+   */
+  function notizAnhaengen(text) {
+    const alt = notiz.value;
+    const teil = alt === '' || /\s$/.test(alt) ? text.replace(/^\s+/, '') : text;
+    if (teil === '') return;
+    const imFeld = dokument.activeElement === notiz && typeof notiz.selectionStart === 'number';
+    const auswahl = imFeld ? [notiz.selectionStart, notiz.selectionEnd] : null;
+    notiz.value = alt + teil;
+    if (auswahl) notiz.setSelectionRange?.(auswahl[0], auswahl[1]);
+    eingaben.notiz = notiz.value;
+    notizMeldung.setzen(notizFehlerText(eingaben.notiz));
+    hoeheAnpassen();
+    eingabeGeaendert();
+  }
+  const sprechen = sprechenErstellen(dokument, {
+    diktat,
+    touch,
+    notiz,
+    anhaengen: notizAnhaengen,
+    voll: () => [...notiz.value].length >= NOTIZ_HOECHSTENS,
+  });
+  karte.append(beschriftung, notiz, sprechen.vorlaeufig, notizMeldung.meldung, sprechen.zeile, sprechen.meldung);
 
   // Speichern (Spec 006, Abschnitt 4): Warnung und Statuszeile direkt über dem Hauptknopf.
   // Die Warnung ist bernstein mit «!» (stil.css), die Statuszeile ruhig. «Wird gespeichert» steht
@@ -343,6 +372,9 @@ export function formularErstellen(dokument, {
   nachfrage.append(nachfrageFrage, nachfrageSatzElement, weiter, wegwerfen);
 
   let jetzigerZustand = null;
+  // Speichern wartet auf die letzten gesprochenen Worte; «zu»: das Formular ist geschlossen
+  let wartetAufWorte = false;
+  let zu = false;
   let frageOffen = false;
   // Zuletzt gesendetes Dokument und das ältere, das schon gespeichert ist («frueher»)
   let gesendet = null;
@@ -405,7 +437,7 @@ export function formularErstellen(dokument, {
     warnung.textContent = zustand === 'fehler' ? SPEICHERN_FEHLER : '';
     status.textContent = zustand === 'speichert' ? SPEICHERN_LAEUFT : zustand === 'frueher' ? FRUEHER_GESPEICHERT : '';
     status.classList.toggle('nur-vorlesen', zustand === 'speichert');
-    sichern.textContent = SPEICHERN_KNOPF[zustand] ?? SPEICHERN_KNOPF.offen;
+    sichern.textContent = wartetAufWorte ? SPEICHERN_LAEUFT : SPEICHERN_KNOPF[zustand] ?? SPEICHERN_KNOPF.offen;
     verweiseSetzen(sichern, [warnung.hidden ? null : warnung.id, status.textContent ? status.id : null]);
     // Solange die Frage steht, zeigt sie den Stand; Warnung und Statuszeile kommen danach wieder
     status.hidden = frageOffen;
@@ -434,7 +466,28 @@ export function formularErstellen(dokument, {
     return jetztDa !== null && gleicherStand(jetztDa.dokument, gespeichertesDokument);
   }
 
+  // Speichern während des Zuhörens: erst, wenn die letzten Worte da sind (höchstens 5 Sekunden).
+  // In der Zeit steht «Wird gespeichert», nochmals Tippen zählt nicht. Geht das Formular in der
+  // Zeit zu, wird nichts gespeichert.
   sichern.addEventListener('click', () => {
+    if (wartetAufWorte) return;
+    if (!sprechen.aktiv()) {
+      speichernJetzt();
+      return;
+    }
+    wartetAufWorte = true;
+    zustandSetzen(jetzigerZustand);
+    sprechen.fertigWarten().then(() => {
+      wartetAufWorte = false;
+      if (zu) return;
+      zustandSetzen(jetzigerZustand);
+      speichernJetzt();
+    });
+  });
+
+  function speichernJetzt() {
+    // Was im Feld steht, gilt, auch wenn die Diktierfunktion der Tastatur kein «input» gemeldet hat
+    eingaben.notiz = notiz.value;
     const ergebnis = rueckmeldungErstellen({ einheit, ausweich, eingaben, jetzt: jetzt() });
     // Alle Meldungen setzen, der Fokus geht auf das erste Feld mit Fehler, in der Reihenfolge des Formulars.
     // Eine Übung mit geändertem Gewicht ohne Ergebnis hält das Speichern auf, auch wenn sonst alles passt.
@@ -451,7 +504,7 @@ export function formularErstellen(dokument, {
     const fertig = dokumentBauen(ergebnis);
     gesendet = fertig.dokument;
     speichern(fertig.schluessel, fertig.dokument);
-  });
+  }
   zurueck.addEventListener('click', () => abbrechen());
   karte.append(warnung, status, sichern, zurueck, nachfrage);
 
@@ -464,5 +517,9 @@ export function formularErstellen(dokument, {
     nachfrageNoetig,
     fragen,
     frageOffen: () => frageOffen,
+    beenden() {
+      zu = true;
+      sprechen.beenden();
+    },
   };
 }

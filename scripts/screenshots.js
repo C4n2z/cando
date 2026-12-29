@@ -52,7 +52,32 @@ const DATENSPEICHER = {
   'gewichte-ladefehler': mitPlan({ plan: KRAFTPLAN, abfrage: "async () => { throw new Error('erfunden'); }" }),
   'speichern-spaet': mitPlan({ setzen: '() => new Promise((ja) => { globalThis.candoAntwort = ja; })' }),
 };
-const artefaktSkript = (art) => `<script>globalThis.claude = { use: ${DATENSPEICHER[art]} };</script>`;
+// Spec 006, 6-7: nachgebautes «dictation». Mit globalThis.candoDiktat spielt das Skript die Plattform
+// (sagen, vorlaeufig). da: geht, fehler: start() scheitert, weg: abgelehnt, haengt: stop() antwortet nie.
+const diktatNachbau = (art) => `(() => {
+  const z = { s: [], f: [], p: [] };
+  let st = 'idle';
+  const setzen = (s, r) => { st = s; z.s.forEach((fn) => fn(r ? { state: s, reason: r } : { state: s })); };
+  globalThis.candoDiktat = {
+    sagen: (t) => z.f.forEach((fn) => fn({ text: t })),
+    vorlaeufig: (t) => z.p.forEach((fn) => fn({ text: t })),
+  };
+  return {
+    start: async () => {
+      ${art === 'fehler' ? "throw { code: 'upstream_error', message: 'erfunden' };" : ''}
+      ${art === 'weg' ? "throw { code: 'not_granted', message: 'erfunden' };" : ''}
+      setzen('starting'); setzen('listening');
+    },
+    stop: () => { setzen('finishing'); ${art === 'haengt' ? 'return new Promise(() => {});' : "setzen('idle', 'stopped'); return Promise.resolve();"} },
+    active: () => st !== 'idle',
+    onState: (fn) => { z.s.push(fn); return () => {}; },
+    onFinal: (fn) => { z.f.push(fn); return () => {}; },
+    onPartial: (fn) => { z.p.push(fn); return () => {}; },
+  };
+})()`;
+// use(name): «dictation» liefert den Nachbau oder null, alles andere den Datenspeicher
+const artefaktSkript = (art, diktat) => `<script>globalThis.claude = { use: (name) => (name === 'dictation'
+  ? Promise.resolve(${diktat ? diktatNachbau(diktat) : 'null'}) : (${DATENSPEICHER[art]})()) };</script>`;
 const warten = (auswahl) => (tab) => tab.waitForSelector(auswahl);
 // Spec 006: Formular «Feedback». Erster Knopf «Feedback geben» des gewählten Tags.
 const feedbackOeffnen = async (tab) => tab.click('.feedback-knopf');
@@ -87,6 +112,7 @@ const fokusPruefen = async (tab, auswahl, meldung) => {
 // «schritt» klickt oder tippt nach dem Laden, zum Beispiel auf einen Tag.
 // «uhr» stellt ein anderes Datum als FESTE_ZEIT ein.
 // «artefakt» lässt die Seite wie im Artefakt laufen, mit DATENSPEICHER[artefakt].
+// «diktat» baut im Artefakt «dictation» nach (siehe diktatNachbau), «touch» macht ein Gerät mit Touch.
 // «sichtfenster» fotografiert nur den sichtbaren Ausschnitt statt der ganzen Seite.
 // «hoeheMax» misst bei 390 px Breite vom Körperbild bis zur letzten Zeile (Spec 005, Kriterium 1).
 const ANSICHTEN = [
@@ -458,6 +484,124 @@ const ANSICHTEN = [
       await tab.waitForSelector('.gewichte-fehler');
     },
   },
+  // Spec 006, Teil 6-7: Notiz sprechen. Im Artefakt mit nachgebautem «dictation», sonst lokal ohne.
+  {
+    name: 'artefakt-notiz-sprechen',
+    artefakt: 'plan',
+    diktat: 'da',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await tab.waitForSelector('.sprechen-knopf:not([hidden])');
+    },
+  },
+  {
+    name: 'artefakt-notiz-zuhoeren',
+    artefakt: 'plan',
+    diktat: 'da',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await tab.click('.sprechen-knopf');
+      await tab.waitForSelector('.sprechen-satz:text-is("Ich höre zu.")');
+      await tab.evaluate(() => {
+        globalThis.candoDiktat.sagen(' Erfundener gesprochener Satz: Beine schwer, Schultern gut.');
+        globalThis.candoDiktat.vorlaeufig('und beim Rudern');
+      });
+      const text = await tab.textContent('.sprechen-knopf');
+      if (text !== 'Fertig') throw new Error(`artefakt-notiz-zuhoeren: Knopf heisst «${text}» statt «Fertig»`);
+      const notiz = await tab.inputValue('.notiz');
+      if (notiz !== 'Erfundene Notiz Erfundener gesprochener Satz: Beine schwer, Schultern gut.') {
+        throw new Error(`artefakt-notiz-zuhoeren: Notiz «${notiz}»`);
+      }
+    },
+  },
+  // Tastatur: von der Notiz mit Tab auf «Notiz sprechen», mit Enter zu «Fertig»; der Ring bleibt
+  {
+    name: 'artefakt-notiz-sprechen-fokus',
+    artefakt: 'plan',
+    diktat: 'da',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await tab.waitForSelector('.sprechen-knopf:not([hidden])');
+      await tab.focus('.notiz');
+      await tab.keyboard.press('Tab');
+      await fokusPruefen(tab, '.sprechen-knopf:focus-visible', 'artefakt-notiz-sprechen-fokus: Fokus mit Ring liegt nicht auf «Notiz sprechen»');
+      const ring = await tab.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
+      if (ring === 'none') throw new Error('artefakt-notiz-sprechen-fokus: kein sichtbarer Ring');
+    },
+  },
+  {
+    name: 'artefakt-notiz-fertig-fokus',
+    artefakt: 'plan',
+    diktat: 'da',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await tab.waitForSelector('.sprechen-knopf:not([hidden])');
+      await tab.focus('.notiz');
+      await tab.keyboard.press('Tab');
+      await tab.keyboard.press('Enter');
+      await tab.waitForSelector('.sprechen-satz:text-is("Ich höre zu.")');
+      await fokusPruefen(tab, '.sprechen-knopf:focus-visible', 'artefakt-notiz-fertig-fokus: Fokus mit Ring liegt nicht auf «Fertig»');
+      const ring = await tab.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
+      if (ring === 'none') throw new Error('artefakt-notiz-fertig-fokus: kein sichtbarer Ring');
+    },
+  },
+  {
+    name: 'artefakt-notiz-sprechen-fehler',
+    artefakt: 'plan',
+    diktat: 'fehler',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await tab.click('.sprechen-knopf');
+      await tab.waitForSelector('#feedback-sprechen-meldung:text-is("Sprechen geht gerade nicht. Du kannst tippen.")');
+    },
+  },
+  {
+    name: 'artefakt-notiz-weg',
+    artefakt: 'plan',
+    diktat: 'weg',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await tab.focus('.sprechen-knopf');
+      await tab.keyboard.press('Enter');
+      await tab.waitForSelector('.sprechen-hinweis:text-is("Sprechen geht hier nicht. Du kannst tippen.")');
+      await fokusPruefen(tab, '.notiz', 'artefakt-notiz-weg: Fokus liegt nicht in der Notiz');
+    },
+  },
+  {
+    name: 'artefakt-notiz-voll',
+    artefakt: 'plan',
+    diktat: 'da',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await tab.fill('.notiz', 'Erfunden. '.repeat(199));
+      await tab.click('.sprechen-knopf');
+      await tab.waitForSelector('.sprechen-satz:text-is("Ich höre zu.")');
+      await tab.evaluate(() => globalThis.candoDiktat.sagen(' Erfundene letzte Worte, die über die Grenze gehen.'));
+      await tab.waitForSelector('.sprechen-satz:text-is("Die Notiz ist voll.")');
+      await tab.waitForSelector('#feedback-notiz-meldung:text-matches("Zeichen zu viel")');
+    },
+  },
+  {
+    name: 'artefakt-notiz-speichern-wartet',
+    artefakt: 'plan',
+    diktat: 'haengt',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await tab.click('.sprechen-knopf');
+      await tab.waitForSelector('.sprechen-satz:text-is("Ich höre zu.")');
+      await feedbackSpeichern(tab);
+      await tab.waitForSelector('.formular .hauptknopf:text("Wird gespeichert")');
+    },
+  },
+  // Ohne «dictation» (lokal, wie in Safari oder in der App auf dem Handy), Gerät mit Touch
+  {
+    name: 'notiz-ohne-diktat',
+    touch: true,
+    schritt: async (tab) => {
+      await feedbackOeffnen(tab);
+      await tab.waitForSelector('.sprechen-hinweis:text-is("Zum Sprechen: ins Feld tippen, dann auf das Mikrofon deiner Tastatur.")');
+    },
+  },
   // Tastatur: Nach «Abbrechen» ist «Feedback geben» wieder da und hat den Fokus
   {
     name: 'formular-abbrechen-fokus',
@@ -611,6 +755,7 @@ try {
       const kontext = await browser.newContext({
         viewport: { width: groesse.width, height: groesse.height },
         offline: true,
+        hasTouch: ansicht.touch === true,
       });
       await kontext.route('**/*', (route) => {
         probleme.push(`${name}: Anfrage gesperrt: ${route.request().url()}`);
@@ -625,7 +770,7 @@ try {
       // Für fehlende Daten oder das Artefakt: Vorspann nur in diese Kopie der Seite schreiben.
       const vorspann = [
         ansicht.fall ? `<script>globalThis.candoTestfall = ${JSON.stringify(ansicht.fall)};</script>` : '',
-        ansicht.artefakt ? artefaktSkript(ansicht.artefakt) : '',
+        ansicht.artefakt ? artefaktSkript(ansicht.artefakt, ansicht.diktat) : '',
       ].join('');
       const inhalt = vorspann ? seite.replace('<script>', () => `${vorspann}<script>`) : seite;
       await tab.setContent(inhalt, { waitUntil: 'load' });

@@ -643,10 +643,11 @@ const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
  * @param {string} heuteStart zum Beispiel «2026-12-31»
  * @param {object} kopf aus kopfBestimmen oder kopfOhneLiveDaten (kopf.js)
  * @param {{ nochmals?: () => void, feedback?: { speichern: Function, verwerfen?: Function,
- *   jetzt: () => Date, fenster?: object } | null }} [optionen]
+ *   jetzt: () => Date, fenster?: object, diktat?: object, touch?: () => boolean } | null }} [optionen]
  *   «nochmals» lädt nach «Nochmals versuchen» neu. Nur mit «feedback» gibt es den Knopf
  *   «Feedback geben» (Spec 006). speichern(schluessel, dokument, von) bekommt das fertige Dokument
  *   und die Kennung des Formulars, verwerfen(schluessel) kommt nach «Verwerfen» in der Nachfrage.
+ *   diktat ist der Verteiler aus diktat.js für «Notiz sprechen», touch() sagt, ob das Gerät Touch hat.
  * @returns {{ planSetzen: (stand: object) => void, heuteSetzen: (iso: string) => void,
  *   rueckmeldungenSetzen: (stand: object) => void, gespeichertMelden: (meldung: object) => void,
  *   speicherMelden: (meldung: object) => void }}
@@ -723,8 +724,18 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       trainingSchliessen,
     });
     // Gibt es die Einheit des Formulars nicht mehr, ist es zu
-    if (formular && !formular.platziert) formular = null;
+    if (formular && !formular.platziert) formularWeg();
     else formular?.hoeheAnpassen();
+  }
+
+  /**
+   * Das Formular ist zu, auf welchem Weg auch immer: Zuhören aus (Spec 006, Abschnitt 5), späte
+   * Worte und ein angefangenes Speichern ändern danach nichts mehr. Nie läuft ein Mikrofon weiter.
+   */
+  function formularWeg() {
+    const alt = formular;
+    formular = null;
+    alt?.beenden?.();
   }
 
   const schritteOffen = () => dokument.getElementById('schritte')?.hidden === false;
@@ -781,7 +792,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
 
   /** Formular zu. Wartet ein Neubau, kommt er jetzt, sonst wird nur das Training neu gezeigt. */
   function formularSchliessen(offen) {
-    formular = null;
+    formularWeg();
     wunsch = null;
     if (neubauWartet) nachholen(offen);
     else zeigen(offen);
@@ -832,6 +843,9 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       liste: rueckmeldungStand.zustand === 'da' ? rueckmeldungenOrdnen(rueckmeldungStand.daten) : [],
       jetzt: feedback.jetzt,
       fenster: feedback.fenster ?? null,
+      // «Notiz sprechen» (Spec 006, Abschnitt 5): Verteiler der Seite, Touch beim Öffnen gefragt
+      diktat: feedback.diktat ?? null,
+      touch: feedback.touch?.() === true,
       speichern: (schluessel, dokumentNeu) => feedback.speichern(schluessel, dokumentNeu, kennung),
       abbrechen: () => nachFrage({ block: 'nearest', tun: () => zuFeedbackKnopf(knopf.schluessel) }),
       verwerfen: () => verwerfen(knopf.schluessel),
@@ -1006,7 +1020,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       fokusZurueck(gemerkt);
       return;
     }
-    formular = null;
+    formularWeg();
     wunsch = null;
     zeigen(false);
     if (ausFrage) fokusZurueck(gemerkt);
