@@ -1,6 +1,9 @@
 // Anzeige der Startseite. Alle Werte kommen mit textContent auf die Seite,
 // nie als HTML. Gerechnet wird in datum.js, kopf.js, zeile.js und training.js.
 import { BELASTUNG_SATZ } from './belastung.js';
+import { doppelteIds, erledigtBestimmen, feedbackKnopfBestimmen } from './formular.js';
+import { formularErstellen } from './formularansicht.js';
+import { rueckmeldungenOrdnen } from './vorschlag.js';
 import { datumLang, wocheBerechnen } from './datum.js';
 import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
 import { FIGUR_RAHMEN, figurenBestimmen } from './koerperbild.js';
@@ -98,21 +101,45 @@ function ausweichKnopf(dokument, einheit, mitTitel) {
  * (ausser heute) Zustand. «satz» steht darunter, wenn er da ist. Der Knopf
  * «Kurs fällt aus?» steht immer als Letztes im Block.
  */
-function einheitBlock(dokument, einheit, { satz = '', mitTitel = '', umschalten = null } = {}) {
+function einheitBlock(dokument, einheit, {
+  satz = '', mitTitel = '', umschalten = null, feedback = null,
+} = {}) {
   const block = element(dokument, 'div', 'einheit');
   block.append(element(dokument, 'h3', 'training-titel', einheit.titel));
   if (einheit.stattTitel) block.append(element(dokument, 'p', 'einheit-statt', `Statt ${einheit.stattTitel}`));
   const zeile = element(dokument, 'div', 'einheit-zeile');
   zeile.append(element(dokument, 'span', 'einheit-dauer', einheit.dauer));
-  if (einheit.zustandWort) zeile.append(etikett(dokument, einheit));
+  // Eine gespeicherte Rückmeldung gilt vor «erledigt» aus dem Plan, auch heute (Spec 006)
+  const erledigt = feedback?.erledigt ?? null;
+  if (erledigt) zeile.append(etikett(dokument, { zustand: 'erledigt', zustandWort: erledigt.wort }));
+  else if (einheit.zustandWort) zeile.append(etikett(dokument, einheit));
   block.append(zeile);
+  const ruhig = erledigt ? ruhigZeile(dokument, erledigt.ruhig, 'einheit-feedback') : null;
+  if (ruhig) block.append(ruhig);
   if (satz) block.append(infoSatz(dokument, satz));
+  // «Feedback geben» und das offene Formular stehen vor «Kurs fällt aus?»
+  if (feedback) block.append(...feedback.teile);
   if (einheit.ausweichKnopf && umschalten) {
     const knopf = ausweichKnopf(dokument, einheit, mitTitel);
     knopf.addEventListener('click', () => umschalten(einheit.schluessel));
     block.append(knopf);
   }
   return block;
+}
+
+/**
+ * Zurückhaltender Knopf «Feedback geben» oder «Feedback ändern» (Spec 006, Abschnitt 1).
+ * Den Stift zeichnet stil.css, nur fürs Auge. Bei mehreren Einheiten hören Vorlesegeräte den Titel.
+ */
+function feedbackKnopfElement(dokument, knopf, { mitTitel, offen }) {
+  const neu = element(dokument, 'button', 'feedback-knopf');
+  neu.type = 'button';
+  neu.setAttribute('data-fokus', `feedback:${knopf.schluessel}`);
+  neu.setAttribute('aria-expanded', String(offen));
+  if (offen) neu.setAttribute('aria-controls', 'feedback-formular');
+  neu.append(knopf.text);
+  if (mitTitel) neu.append(element(dokument, 'span', 'nur-vorlesen', `, ${mitTitel}`));
+  return neu;
 }
 
 /** Liste ohne sichtbare Nummern. role="list", damit Vorlesegeräte sie trotzdem als Liste erkennen. */
@@ -417,7 +444,17 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
     return;
   }
   const mehrere = training.einheiten.length > 1;
-  const blockOptionen = (einheit, satz = '') => ({ satz, mitTitel: mehrere ? einheit.titel : '', umschalten: wahl.umschalten });
+  // Geprüfte Einheiten des Tags, in derselben Reihenfolge wie training.einheiten
+  const roh = trainingsDesTags(wochenplan.einheiten, tagIso);
+  const doppelt = doppelteIds(roh);
+  const blockOptionen = (einheit, satz = '') => ({
+    satz,
+    mitTitel: mehrere ? einheit.titel : '',
+    umschalten: wahl.umschalten,
+    feedback: wahl.feedback?.({
+      anzeige: einheit, einheit: roh[training.einheiten.indexOf(einheit)], doppelt, tagIso, mehrere,
+    }) ?? null,
+  });
 
   const teile = [element(dokument, 'p', 'training-tag', training.tag)];
   if (training.art === 'ruhetag') {
@@ -453,7 +490,11 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
     knopf.textContent = offen ? 'Training schliessen' : 'Training ansehen';
   };
   aufklappen(wahl.offen);
-  knopf.addEventListener('click', () => aufklappen(schritte.hidden));
+  knopf.addEventListener('click', () => {
+    // «Training schliessen» schliesst auch ein offenes Formular (die Nachfrage kommt in 6-5)
+    if (!schritte.hidden && wahl.trainingSchliessen?.()) return;
+    aufklappen(schritte.hidden);
+  });
   teile.push(knopf, schritte);
   bereich.replaceChildren(...teile);
 }
@@ -552,13 +593,20 @@ const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
  * @param {Document} dokument
  * @param {string} heuteStart zum Beispiel «2026-12-31»
  * @param {object} kopf aus kopfBestimmen oder kopfOhneLiveDaten (kopf.js)
- * @param {{ nochmals?: () => void }} [optionen] «nochmals» lädt nach «Nochmals versuchen» neu.
- * @returns {{ planSetzen: (stand: object) => void, heuteSetzen: (iso: string) => void }}
+ * @param {{ nochmals?: () => void, feedback?: { speichern: Function, jetzt: () => Date } | null }} [optionen]
+ *   «nochmals» lädt nach «Nochmals versuchen» neu. Nur mit «feedback» gibt es den Knopf
+ *   «Feedback geben» (Spec 006). speichern(schluessel, dokument) bekommt das fertige Dokument.
+ * @returns {{ planSetzen: (stand: object) => void, heuteSetzen: (iso: string) => void,
+ *   rueckmeldungenSetzen: (stand: object) => void, gespeichertMelden: (meldung: object) => void }}
  *   planSetzen bekommt den Zustand vom Lader. Mit «hintergrund: true» (stilles Neuladen)
  *   bleiben auch offene Schritte offen. Gewählter Tag, «Kurs fällt aus?» und Fokus bleiben immer,
  *   solange es sie im Neubau noch gibt. heuteSetzen wechselt auf einen neuen Tag.
+ *   rueckmeldungenSetzen bekommt den Stand der Rückmeldungen ({ zustand: 'laden' | 'fehler' } oder
+ *   { zustand: 'da', daten }), gespeichertMelden ein gespeichertes Dokument ({ schluessel, dokument }).
+ *   Ein offenes Formular bleibt bei planSetzen und rueckmeldungenSetzen stehen, solange es seine
+ *   Einheit noch gibt.
  */
-export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () => {} } = {}) {
+export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () => {}, feedback = null } = {}) {
   let heuteIso = heuteStart;
   let stand = { zustand: 'laden' };
   let wochenplan = wochenplanAus(stand, heuteIso);
@@ -571,6 +619,9 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   // das Element, das ihn hatte. Mit der Antwort bekommt er genau einmal ein neues Ziel.
   let fokusOffen = null;
   let knoepfe = [];
+  // Rückmeldungen und das offene Formular (immer nur eins): { schluessel, element, platziert }
+  let rueckmeldungStand = { zustand: 'laden' };
+  let formular = null;
   const zeile = dokument.getElementById('tageszeile');
   const woche = dokument.getElementById('woche');
   const bereich = dokument.getElementById('training');
@@ -591,9 +642,75 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   function zeigen(offen) {
     zeile.textContent = ANSAGE[wochenplan.zustand]
       ?? tageszeileBestimmen(wochenplan.einheiten, gewaehlterTag, heuteIso, gewaehlt);
+    if (formular) formular.platziert = false;
     trainingZeigen(dokument, bereich, wochenplan, gewaehlterTag, heuteIso, {
-      gewaehlt, offen, umschalten, nochmals: nochmalsVersuchen,
+      gewaehlt,
+      offen,
+      umschalten,
+      nochmals: nochmalsVersuchen,
+      feedback: feedback ? feedbackTeile : null,
+      trainingSchliessen,
     });
+    // Gibt es die Einheit des Formulars nicht mehr, ist es zu
+    if (formular && !formular.platziert) formular = null;
+    else formular?.hoeheAnpassen();
+  }
+
+  const schritteOffen = () => dokument.getElementById('schritte')?.hidden === false;
+
+  /** Neu bauen und den Fokus auf «Feedback geben» bzw. «Feedback ändern» dieser Einheit. */
+  function zuFeedbackKnopf(schluessel) {
+    zeigen(schritteOffen());
+    fokusSuchen(bereich, `feedback:${schluessel}`)?.focus();
+  }
+
+  function formularOeffnen(einheit, knopf, anzeige) {
+    const neu = formularErstellen(dokument, {
+      einheit,
+      knopf,
+      gewaehlt: anzeige.stattTitel !== null,
+      liste: rueckmeldungStand.zustand === 'da' ? rueckmeldungenOrdnen(rueckmeldungStand.daten) : [],
+      jetzt: feedback.jetzt,
+      speichern: (schluessel, dokumentNeu) => feedback.speichern(schluessel, dokumentNeu),
+      abbrechen: () => {
+        formular = null;
+        zuFeedbackKnopf(knopf.schluessel);
+      },
+    });
+    // Ein anderes offenes Formular schliesst ohne Nachfrage (die Nachfrage kommt in 6-5)
+    formular = { schluessel: knopf.schluessel, platziert: false, ...neu };
+    zeigen(schritteOffen());
+    formular?.fokussieren();
+  }
+
+  /**
+   * Knopf «Feedback geben» und das offene Formular einer Einheit, oder null ohne Knopf.
+   * Gesperrt kommt erst mit dem Datenspeicher (6-4c): bis dahin gibt es dann keinen Knopf.
+   */
+  function feedbackTeile({ anzeige, einheit, doppelt, tagIso, mehrere }) {
+    const knopf = feedbackKnopfBestimmen({ einheit, tagIso, heuteIso, doppelt, stand: rueckmeldungStand });
+    if (knopf === null || knopf.gesperrt !== null) return null;
+    const offen = formular?.schluessel === knopf.schluessel;
+    const element = feedbackKnopfElement(dokument, knopf, { mitTitel: mehrere ? anzeige.titel : '', offen });
+    element.addEventListener('click', () => {
+      if (formular?.schluessel === knopf.schluessel) formular.fokussieren();
+      else formularOeffnen(einheit, knopf, anzeige);
+    });
+    const teile = [element];
+    if (offen) {
+      formular.platziert = true;
+      teile.push(formular.element);
+    }
+    return { erledigt: erledigtBestimmen(knopf.bestehend), teile };
+  }
+
+  /** «Training schliessen» bei offenem Formular: beides zu. true, wenn es so war. */
+  function trainingSchliessen() {
+    if (formular === null) return false;
+    formular = null;
+    zeigen(false);
+    fokusSuchen(bereich, 'training')?.focus();
+    return true;
   }
 
   /** Fokus auf das erste Element im Trainingsbereich, zum Beispiel «Heute» oder «Plan wird geladen». */
@@ -653,8 +770,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   function umschalten(schluessel) {
     if (gewaehlt.has(schluessel)) gewaehlt.delete(schluessel);
     else gewaehlt.add(schluessel);
-    const offen = dokument.getElementById('schritte')?.hidden === false;
-    zeigen(offen);
+    formular = null; // gilt für Kurs oder Ausweichtraining, nicht für beide
+    zeigen(schritteOffen());
     fokusSuchen(bereich, `ausweich:${schluessel}`)?.focus();
   }
 
@@ -662,6 +779,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   function waehlen(iso) {
     for (const { iso: tagIso, knopf } of knoepfe) knopf.setAttribute('aria-pressed', String(tagIso === iso));
     gewaehlterTag = iso;
+    formular = null;
     zeigen(false);
   }
 
@@ -698,15 +816,40 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     if (montagVon(iso) !== montagVon(heuteIso)) stand = { zustand: 'laden' };
     heuteIso = iso;
     gewaehlterTag = iso;
+    formular = null; // ein offenes Formular schützt erst 6-5 beim neuen Tag
     dokument.getElementById('datum').textContent = datumLang(iso);
     neuBauen(false);
     fokusZurueck(gemerkt);
   }
 
+  function rueckmeldungenSetzen(neu) {
+    const gemerkt = fokusMerken();
+    rueckmeldungStand = neu;
+    zeigen(schritteOffen());
+    fokusZurueck(gemerkt);
+  }
+
+  // Ein Dokument ist gespeichert: Es kommt sofort in den Stand. Gehört das offene Formular
+  // dazu, klappt es zu, und der Fokus geht auf «Feedback ändern».
+  function gespeichertMelden({ schluessel, dokument: gespeichert }) {
+    if (rueckmeldungStand.zustand === 'da') {
+      const andere = (rueckmeldungStand.daten ?? []).filter((e) => e?.schluessel !== schluessel);
+      rueckmeldungStand = { ...rueckmeldungStand, daten: [...andere, { schluessel, daten: gespeichert }] };
+    }
+    if (formular?.schluessel === schluessel) {
+      formular = null;
+      zuFeedbackKnopf(schluessel);
+      return;
+    }
+    rueckmeldungenSetzen(rueckmeldungStand);
+  }
+
   kopfFuellen(dokument, kopf, heuteIso);
   wocheBauen();
   zeigen(false);
-  return { planSetzen, heuteSetzen };
+  return {
+    planSetzen, heuteSetzen, rueckmeldungenSetzen, gespeichertMelden,
+  };
 }
 
 /**
@@ -716,10 +859,13 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
  * @param {{ tagesform: object, plan: object | null, karten: object }} daten
  *   «plan» ist das Plan-Dokument der Woche, wie im Datenspeicher (Spec 004).
  * @param {string} heuteIso zum Beispiel «2026-12-31»
+ * @param {{ feedback?: object }} [optionen] wie bei startseiteErstellen. Mit «feedback» gelten
+ *   «daten.rueckmeldungen» als geladene Rückmeldungen ([{ schluessel, daten }]).
  */
-export function startseiteAufbauen(dokument, daten, heuteIso) {
-  const seite = startseiteErstellen(dokument, heuteIso, kopfBestimmen(daten?.tagesform));
+export function startseiteAufbauen(dokument, daten, heuteIso, { feedback = null } = {}) {
+  const seite = startseiteErstellen(dokument, heuteIso, kopfBestimmen(daten?.tagesform), { feedback });
   kartenFuellen(dokument, daten?.karten, heuteIso);
+  if (feedback) seite.rueckmeldungenSetzen({ zustand: 'da', daten: daten?.rueckmeldungen ?? [] });
   seite.planSetzen({ zustand: 'da', daten: daten?.plan ?? null });
   return seite;
 }

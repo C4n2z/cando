@@ -74,7 +74,8 @@ button {
 
 /* Fokusrahmen nur bei Tastatur, für Knöpfe und Links gleich */
 button:focus-visible,
-a:focus-visible {
+a:focus-visible,
+textarea:focus-visible {
   outline: 3px solid var(--fokus);
   outline-offset: 2px;
 }
@@ -822,6 +823,225 @@ a:focus-visible {
   min-height: 44px;
   margin-top: 8px; /* Platz für den Fokusrahmen (3 px plus 2 px Abstand) */
   padding: 0 4px 0 0;
+  border: 0;
+  background: none;
+  color: var(--rot-haupt);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* «Feedback geben»: zurückhaltend wie «Kurs fällt aus?», mit Stift davor (nur fürs Auge) */
+.feedback-knopf {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: none;
+  color: var(--rot-haupt);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.feedback-knopf::before {
+  content: '✎' / '';
+  font-size: 18px;
+  line-height: 1;
+}
+
+/* «Anstrengung 7 von 10» unter Dauer und «Erledigt» */
+.einheit-feedback {
+  margin-top: 4px;
+}
+
+/* Formular «Wie war es?»: eigene Karte mit einer einzigen Hauptaktion */
+.formular {
+  margin: 8px 0 24px;
+  padding: 16px;
+  border: 1px solid var(--linie);
+  border-radius: 16px;
+}
+
+.formular-titel {
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.formular-titel:focus {
+  outline: none;
+}
+
+.formular-einheit {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--nebentext);
+}
+
+.formular-frage {
+  display: block;
+  margin: 20px 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* 5 Spalten, nie schmaler als 44 px: bei 320 px 5 × 44 + 4 × 6 = 244 px von 246 px */
+.skala {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(44px, 1fr));
+  gap: 6px;
+}
+
+.skala-wert {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tag-flaeche);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Gewählt: Farbe und Haken, nie nur Farbe */
+.skala-wert[aria-pressed='true'] {
+  background: var(--rot-haupt);
+  color: var(--weiss);
+}
+
+.skala-wert[aria-pressed='true']::before {
+  content: '✓' / '';
+  margin-right: 2px;
+}
+
+.skala-enden {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--nebentext);
+}
+
+/* Meldung beim Feld: bernstein mit «!» und Wort (Leitsätze 10 und 12) */
+.meldung {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--warnung-text);
+}
+
+.meldung[hidden] {
+  display: none;
+}
+
+.meldung::before {
+  content: '!' / '';
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+/* Schalter «Schmerzen oder krank»: Lage des Knopfs und sichtbares «an»/«aus» */
+.schalter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.schalter-text {
+  flex: 1;
+}
+
+.schalter-wort {
+  font-size: 13px;
+  color: var(--nebentext);
+}
+
+.schalter-bahn {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  border-radius: 14px;
+  background: var(--nebentext);
+}
+
+.schalter-bahn::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--weiss);
+}
+
+.schalter[aria-checked='true'] .schalter-bahn {
+  background: var(--rot-haupt);
+}
+
+.schalter[aria-checked='true'] .schalter-bahn::after {
+  left: 23px;
+}
+
+.schalter-satz--an {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nebentext);
+}
+
+/* Notiz: 16 px, damit iOS beim Antippen nicht heranzoomt */
+.notiz {
+  display: block;
+  width: 100%;
+  min-height: 66px;
+  padding: 12px;
+  border: 1px solid var(--nebentext);
+  border-radius: 12px;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.notiz::placeholder {
+  color: var(--nebentext);
+  opacity: 1;
+}
+
+.formular .hauptknopf {
+  margin-top: 20px;
+}
+
+/* «Abbrechen»: zurückhaltend unter dem Hauptknopf, 44 px */
+.formular-abbrechen {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
   border: 0;
   background: none;
   color: var(--rot-haupt);

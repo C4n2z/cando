@@ -223,7 +223,7 @@ export function uebungVorschlagen({ uebung: plan, planKg = plan?.kg ?? null, ein
   let grund = null;
   if (schmerzen === 'ja') grund = `${davor}. Du hast Schmerzen oder krank gemeldet, darum nicht mehr.`;
   else if (schmerzen === 'unklar') grund = `${davor}. Ob du noch Schmerzen hast oder krank bist, ist unklar, darum nicht mehr.`;
-  else if (unlesbarNeuer) grund = `${davor}. Eine neuere Rückmeldung lässt sich nicht lesen, darum nicht mehr.`;
+  else if (unlesbarNeuer) grund = `${davor}. Ein neueres Feedback lässt sich nicht lesen, darum nicht mehr.`;
   else if (alter > ALT_TAGE) grund = `${davor} vor ${Math.floor(alter / 7)} Wochen. Beginne eher leichter.`;
   else if (spanneGeaendert) grund = `${davor}${spanneText(letzte.von, letzte.bis)}.`;
 

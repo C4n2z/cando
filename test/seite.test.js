@@ -217,6 +217,34 @@ test('Spec 006, Abschnitt 4: beim Start wird nur aus plan und rueckmeldung geles
   }
 });
 
+test('Spec 006, bis 6-4c: im Artefakt gibt es keinen Knopf «Feedback geben», lokal schon', async () => {
+  const { isoAusDatum, wocheBerechnen } = await import('../src/datum.js');
+  // Montag dieser Woche liegt nie in der Zukunft: Dort gäbe es den Knopf, wenn er erlaubt wäre
+  const montag = wocheBerechnen(isoAusDatum(new Date()))[0].iso;
+  const plan = Object.freeze({
+    schema: 1,
+    einheiten: Object.freeze([{ id: 'erfunden-kraft', datum: montag, art: 'kraft', titel: 'Erfundene Einheit', schritte: [{ text: 'Erfunden', dauerMin: 5 }] }]),
+  });
+  const planSnap = Object.freeze({ exists: true, metadata: { fromCache: false }, data: () => plan });
+  const { claude, schreiben } = claudeMitSpeicher(planSnap);
+  const montagWaehlen = (dokument) => dokument.getElementById('woche').children
+    .find((tag) => tag.getAttribute('data-datum') === montag).click();
+  const feedbackKnoepfe = (dokument) => dokument.body.finden((e) => e.classList.contains('feedback-knopf'));
+
+  const artefakt = skriptAusfuehren({ claude });
+  await warten();
+  montagWaehlen(artefakt.dokument);
+  assert.match(artefakt.dokument.getElementById('training').textContent, /Erfundene Einheit/);
+  assert.equal(feedbackKnoepfe(artefakt.dokument).length, 0);
+  assert.doesNotMatch(artefakt.dokument.body.textContent, /Feedback/);
+  assert.deepEqual(schreiben, []);
+  assert.deepEqual(artefakt.fehler, []);
+
+  const lokal = skriptAusfuehren({});
+  montagWaehlen(lokal.dokument);
+  assert.equal(feedbackKnoepfe(lokal.dokument).length, 1, 'Gegenprobe: lokal steht der Knopf da');
+});
+
 test('Kriterium 6: alle Farben aus docs/design.md stehen als Variablen an einer Stelle', () => {
   const farbteil = lesen('docs/design.md').split('### Farben')[1].split('###')[0];
   const designFarben = [...new Set(farbteil.match(/#[0-9A-Fa-f]{6}\b/g))];

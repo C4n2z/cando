@@ -218,7 +218,7 @@ test('Nie mehr: Schmerzen unklar oder neuere Rückmeldung unlesbar', () => {
   const zuNeu = (datum) => ({ schluessel: `rueckmeldung/${datum}_neu`, daten: { schema: 2 } });
   // zu-neu, danach ein klares Nein: Schmerzen sind nein, aber die zu-neue könnte die Übung enthalten
   assert.deepEqual(vorschlag(schrittDruecken(), [basis, zuNeu('2027-01-07'), doc('2027-01-09', { id: 'y' })]),
-    erwartet(50, 'Letztes Mal 50_kg. Eine neuere Rückmeldung lässt sich nicht lesen, darum nicht mehr.'));
+    erwartet(50, 'Letztes Mal 50_kg. Ein neueres Feedback lässt sich nicht lesen, darum nicht mehr.'));
   // Am selben Tag wie «letzte» gilt sie als neuer, am Tag der Einheit zählt sie auch
   assert.equal(vorschlag(schrittDruecken(), [basis, zuNeu('2027-01-05'), doc('2027-01-09', { id: 'y' })]).kg, 50);
   assert.equal(vorschlag(schrittDruecken(), [doc('2027-01-09', { uebungen: [druecken(50, 'oben')] }), zuNeu(TAG)]).kg, 50);

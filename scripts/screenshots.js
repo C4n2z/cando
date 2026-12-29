@@ -36,6 +36,14 @@ const DATENSPEICHER = {
 };
 const artefaktSkript = (art) => `<script>globalThis.claude = { use: ${DATENSPEICHER[art]} };</script>`;
 const warten = (auswahl) => (tab) => tab.waitForSelector(auswahl);
+// Spec 006: Formular «Feedback» (nur lokal bis 6-4c). Erster Knopf «Feedback geben» des gewählten Tags.
+const feedbackOeffnen = async (tab) => tab.click('.feedback-knopf');
+const anstrengungWaehlen = (wert) => (tab) => tab.click(`.skala-wert:nth-child(${wert})`);
+const feedbackSpeichern = (tab) => tab.click('.formular .hauptknopf');
+/** Ist der Fokus auf «auswahl»? Sonst bricht das Skript mit «meldung» ab. */
+const fokusPruefen = async (tab, auswahl, meldung) => {
+  if (!(await tab.evaluate((a) => document.activeElement.matches(a), auswahl))) throw new Error(meldung);
+};
 
 // «fall» wählt erfundene Testdaten mit fehlenden Werten (siehe src/app.js).
 // «schritt» klickt oder tippt nach dem Laden, zum Beispiel auf einen Tag.
@@ -107,6 +115,9 @@ const ANSICHTEN = [
     uhr: MITTWOCH,
     schritt: async (tab) => {
       await tab.focus('.tag[data-datum="2027-01-03"]');
+      // Zuerst «Feedback geben», dann «Kurs fällt aus?» (Spec 006)
+      await tab.keyboard.press('Tab');
+      await fokusPruefen(tab, '.feedback-knopf', 'ausweich-fokus: Fokus liegt nicht zuerst auf «Feedback geben»');
       await tab.keyboard.press('Tab');
       if (!(await tab.evaluate(() => document.activeElement.matches('.ausweich-knopf')))) {
         throw new Error('ausweich-fokus: Fokus liegt nicht auf «Kurs fällt aus?»');
@@ -120,11 +131,13 @@ const ANSICHTEN = [
   },
   // Tastatur: dreimal Tab führt zum Mittwoch, die Tage sind die ersten Knöpfe
   { name: 'startseite-fokus', schritt: async (tab) => { for (let i = 0; i < 3; i += 1) await tab.keyboard.press('Tab'); } },
-  // Tastatur: vom Sonntag mit Tab weiter auf den Hauptknopf
+  // Tastatur: vom Sonntag mit Tab über «Feedback geben» weiter auf den Hauptknopf
   {
     name: 'training-fokus',
     schritt: async (tab) => {
       await tab.focus('.tag[data-datum="2027-01-03"]');
+      await tab.keyboard.press('Tab');
+      await fokusPruefen(tab, '.feedback-knopf', 'training-fokus: Fokus liegt nicht zuerst auf «Feedback geben»');
       await tab.keyboard.press('Tab');
       if (!(await tab.evaluate(() => document.activeElement.matches('.hauptknopf')))) {
         throw new Error('training-fokus: Fokus liegt nicht auf dem Hauptknopf');
@@ -155,6 +168,42 @@ const ANSICHTEN = [
       }
     },
   },
+  // Spec 006, Teil 6-4b1: Formular «Feedback», nur lokal
+  { name: 'formular-leer', schritt: feedbackOeffnen },
+  {
+    name: 'formular-ausgefuellt',
+    schritt: async (tab) => {
+      await feedbackOeffnen(tab);
+      await anstrengungWaehlen(7)(tab);
+      await tab.click('.schalter');
+      await tab.fill('.notiz', 'Erfundene Notiz: Beine noch etwas müde, sonst gut.');
+    },
+  },
+  {
+    name: 'formular-fehler',
+    schritt: async (tab) => {
+      await feedbackOeffnen(tab);
+      await feedbackSpeichern(tab);
+      await fokusPruefen(tab, '.skala-wert:first-child', 'formular-fehler: Fokus liegt nicht auf der Anstrengung 1');
+    },
+  },
+  {
+    name: 'formular-gespeichert',
+    schritt: async (tab) => {
+      await feedbackOeffnen(tab);
+      await anstrengungWaehlen(7)(tab);
+      await feedbackSpeichern(tab);
+      await fokusPruefen(tab, '.feedback-knopf', 'formular-gespeichert: Fokus liegt nicht auf «Feedback ändern»');
+    },
+  },
+  {
+    name: 'formular-aendern',
+    schritt: async (tab) => {
+      await tagWaehlen('2026-12-28')(tab);
+      await feedbackOeffnen(tab);
+    },
+  },
+  { name: 'formular-kurs', uhr: MITTWOCH, schritt: feedbackOeffnen },
 ];
 
 /**
@@ -172,6 +221,11 @@ function seitePruefen({ hoeheMax = null } = {}) {
   }
   for (const knopf of document.querySelectorAll('.hauptknopf')) {
     if (knopf.getBoundingClientRect().height < 52) probleme.push('Hauptknopf ist niedriger als 52 px');
+  }
+  // Spec 006, Kriterium 9: Tippflächen im Formular und «Feedback geben» mindestens 44 px hoch
+  for (const feld of document.querySelectorAll('.feedback-knopf, .formular button, .formular textarea')) {
+    const r = feld.getBoundingClientRect();
+    if (r.height < 44 || r.width < 44) probleme.push(`${feld.className} («${feld.textContent}») ist kleiner als 44 px`);
   }
   for (const e of document.querySelectorAll('.kopf *, .blatt *')) {
     if (e.closest('.nur-vorlesen, svg') || e.getClientRects().length === 0) continue;

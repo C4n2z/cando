@@ -1,7 +1,8 @@
 // Startet CanDo: lokal mit erfundenen Testdaten, im Artefakt mit dem Plan aus dem
 // Datenspeicher (Spec 004, Abschnitte 1 und 2). Im Artefakt nie Testdaten.
 // Kehrt man auf die Seite zurück, springt sie auf einen neuen Tag und lädt den Plan still neu.
-// Im Artefakt lädt sie dazu die Rückmeldungen (Spec 006, Abschnitt 4). Angezeigt werden sie ab 6-4.
+// Im Artefakt lädt sie dazu die Rückmeldungen (Spec 006, Abschnitt 4). Das Formular «Feedback» gibt
+// es bis 6-4c nur lokal: Im Artefakt bekommt die Startseite keine Option «feedback».
 // Fenster, Dokument und Uhr werden übergeben, damit Tests sie nachbauen können.
 import { isoAusDatum } from './datum.js';
 import { kopfOhneLiveDaten } from './kopf.js';
@@ -41,12 +42,27 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   if (umgebung === 'lokal') {
     const fall = FAELLE.includes(fenster?.candoTestfall) ? fenster.candoTestfall : 'normal';
     erfundenesZeigen(dokument, true);
-    startseiteAufbauen(dokument, testdatenErstellen(heute, fall), heute);
+    // Rückmeldungen nur im Arbeitsspeicher, am Anfang die erfundenen aus den Testdaten (Spec 006)
+    let rueckmeldungen = null;
+    let seite = null;
+    const feedback = {
+      jetzt,
+      speichern: (schluessel, dokumentNeu) => {
+        rueckmeldungen = [...rueckmeldungen.filter((e) => e.schluessel !== schluessel), { schluessel, daten: dokumentNeu }];
+        seite.gespeichertMelden({ schluessel, dokument: dokumentNeu });
+      },
+    };
+    const aufbauen = () => {
+      const daten = testdatenErstellen(heute, fall);
+      rueckmeldungen ??= daten.rueckmeldungen;
+      seite = startseiteAufbauen(dokument, { ...daten, rueckmeldungen }, heute, { feedback });
+    };
+    aufbauen();
     // Neuer Tag: alles neu, auch Kopf und Karten, denn die Testdaten hängen am Datum.
     beimZurueckkehren((neu) => {
       if (neu === heute) return;
       heute = neu;
-      startseiteAufbauen(dokument, testdatenErstellen(heute, fall), heute);
+      aufbauen();
     });
     return;
   }
