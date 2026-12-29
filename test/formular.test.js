@@ -362,7 +362,7 @@ test('uebungenZumSpeichern: Ergebnis ersetzt, ohne Ergebnis bleibt nur «gespeic
   assert.deepEqual(uebungenZumSpeichern({ zeilen: [], gewichte: {}, erstellt: [] }), [], 'ohne bestehende Rückmeldung');
 });
 
-test('Testfall «kraft-vorschlag»: fünf Zeilen mit genau den beschriebenen Gewichten, Herkünften und Gründen', () => {
+test('Testfall «kraft-vorschlag»: sechs Zeilen (mit dem Rahmen KOMBI) mit genau den beschriebenen Gewichten, Herkünften und Gründen', () => {
   const daten = testdatenErstellen(HEUTE, 'kraft-vorschlag');
   const dienstag = planPruefen(daten.plan, HEUTE).einheiten.find((e) => e.id === 'erfunden-ganzkoerper');
   assert.equal(dienstag.datum, '2026-12-29');
@@ -373,6 +373,7 @@ test('Testfall «kraft-vorschlag»: fünf Zeilen mit genau den beschriebenen Gew
     ['Rudern am Kabel', '40', 'vorschlag', `Letztes Mal 40${NB}kg, 8 bis 9 Wiederholungen. Darum gleich viel.`, false],
     ['Einarmiges Rudern mit Kurzhantel auf der Bank', '', null, null, false],
     ['Farmer’s Carry', '24', 'vorschlag', `Letztes Mal 24${NB}kg.`, true],
+    ['Erfundene Kombi mit Kurzhantel', '20', 'vorschlag', `Letztes Mal 20${NB}kg.`, false],
   ]);
   assert.ok(Object.values(eingaben.gewichte).every((g) => g.ergebnis === null), 'nie ein Ergebnis vorausgewählt');
   // Ohne das frühere Feedback gibt es keinen Vorschlag

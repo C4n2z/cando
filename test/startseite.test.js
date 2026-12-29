@@ -1392,3 +1392,137 @@ test('6-5b2: Tag gewählt, die Frage steht, inzwischen neue Woche; nach «Verwer
   assert.deepEqual(titelIm(laden.dok), ['Erfunden Montag']);
   assert.equal(laden.dok.activeElement, ersteZeile(laden.dok));
 });
+
+// Spec 006, Teil 6-6: Gewichtsvorschlag mit Grund im Training und Hinweis nach Schmerzen.
+// Alle Daten sind erfunden.
+const grundIn = (li) => li.finden((e) => e.classList.contains('zeile-grund')).map((e) => lesbar(e.textContent));
+const zusaetzeIn = (li) => li.finden((e) => e.classList.contains('gewicht-zusatz')).map((e) => lesbar(e.textContent));
+const schmerzHinweis = (dok) => imTraining(dok, 'schmerz-hinweis').map((e) => lesbar(e.textContent));
+const HINWEIS_REST = 'Schmerzen oder krank gemeldet. Mach nichts Hartes, bis es vorbei ist. Wird es nicht besser, lass es abklären.';
+
+/** Dienstag der Fälle «kraft-…» aufklappen; gibt die Zeilen ausserhalb von Rahmen zurück. */
+function kraftAufklappen(dok) {
+  tagIn(dok, '2026-12-29').click();
+  hauptknopf(dok).click();
+  return imTraining(dok, 'schritte-liste')[0].children.filter((k) => k.classList.contains('zeile'));
+}
+
+test('6-6: Vorschlag mit Grund statt «?», «Letztes Mal …» beim Plan-Gewicht; der Satz zum «?» bleibt für das übrige «?»', () => {
+  const { dok } = mitFeedback(testdatenErstellen(HEUTE, 'kraft-vorschlag'));
+  const zeilen = kraftAufklappen(dok);
+  const [, kreuz, bank, rudern, einarmig, carry] = zeilen;
+  assert.equal(zeileLesen(kreuz).gewicht, '102,5 kg');
+  assert.deepEqual(grundIn(kreuz), ['Letztes Mal 100 kg.']);
+  assert.equal(zeileLesen(bank).gewicht, '52,5 kg');
+  assert.deepEqual(zusaetzeIn(bank), ['Vorschlag']);
+  assert.deepEqual(grundIn(bank), ['Letztes Mal 50 kg, alle Sätze 8. Darum 2,5 kg mehr.']);
+  assert.equal(zeileLesen(bank).vorlesen, 'Bankdrücken: 4 Runden mit 6 bis 8 Wiederholungen, 52,5 kg, Vorschlag');
+  // Der Grund steht vor den übrigen ruhigen Angaben
+  const unten = bank.finden((e) => e.classList.contains('zeile-unten'))[0];
+  assert.ok(unten.children[0].classList.contains('zeile-grund'));
+  assert.deepEqual(grundIn(rudern), ['Letztes Mal 40 kg, 8 bis 9 Wiederholungen. Darum gleich viel.']);
+  assert.equal(zeileLesen(einarmig).gewicht, '?');
+  assert.deepEqual(zusaetzeIn(carry), ['pro Hand', 'Vorschlag'], 'untereinander, ohne «·»');
+  assert.equal(zeileLesen(carry).vorlesen, 'Farmer’s Carry: 4 Runden mit 40 m, 24 kg pro Hand, Vorschlag');
+  // Satz zum «?» genau einmal, bei «Einarmiges Rudern»
+  assert.deepEqual(imTraining(dok, 'info').map((e) => e.textContent), [fragezeichenSatz()]);
+  assert.ok(einarmig.children.some((k) => k.classList.contains('info')));
+  // Rahmen mit eigener Übung: «20 kg · Vorschlag» im Unterkopf, Grund als eigene Zeile
+  const rahmen = imTraining(dok, 'rahmen')[0];
+  assert.deepEqual(stueckeIn(rahmen.finden((e) => e.classList.contains('rahmen-unterkopf'))[0]), ['Erfundene Kombi mit Kurzhantel', '20 kg', 'Vorschlag']);
+  assert.deepEqual(rahmen.finden((e) => e.classList.contains('rahmen-grund')).map((e) => lesbar(e.textContent)), ['Letztes Mal 20 kg.']);
+  // Die Gewichtsspalte reicht für «102,5»
+  assert.equal(imTraining(dok, 'schritte-liste')[0].style.getPropertyValue('--gewicht-breite'), 'calc(66px + 0.6em)');
+  assert.equal(schmerzHinweis(dok).length, 0, 'kein Hinweis ohne Schmerzen');
+});
+
+test('6-6: Rückmeldungen laden → «?» ohne Satz; Ladefehler → «?» und «Deine letzten Gewichte …» in Bernstein', () => {
+  const daten = testdatenErstellen(HEUTE, 'kraft-vorschlag');
+  const { dok, seite } = mitFeedback(daten);
+  seite.rueckmeldungenSetzen({ zustand: 'laden' });
+  kraftAufklappen(dok);
+  assert.equal(imTraining(dok, 'gewicht-zahl--unbekannt').length, 4, 'Bankdrücken, Rudern, Einarmig, Carry');
+  assert.match(lesbar(imTraining(dok, 'rahmen-unterkopf')[0].textContent), /Gewicht noch nicht bekannt/, 'Kombi im Unterkopf');
+  assert.equal(imTraining(dok, 'zeile-grund').length, 0);
+  assert.equal(imTraining(dok, 'gewichte-fehler').length, 0, 'beim Laden kein Satz');
+  seite.rueckmeldungenSetzen({ zustand: 'fehler' });
+  const fehler = imTraining(dok, 'gewichte-fehler');
+  assert.deepEqual(fehler.map((e) => lesbar(e.textContent)), ['Hinweis: Deine letzten Gewichte lassen sich gerade nicht laden.']);
+  assert.ok(fehler[0].classList.contains('warnung'), 'bernstein mit «!»');
+  // Direkt nach dem Satz zum «?», in derselben Zeile
+  const zeile = imTraining(dok, 'zeile').find((z) => z.children.includes(fehler[0]));
+  const stelle = zeile.children.indexOf(fehler[0]);
+  assert.ok(zeile.children[stelle - 1].classList.contains('info'));
+  // Ohne Übung mit Kennung kein Satz (normaler Testplan, Dienstag)
+  const normal = mitFeedback();
+  normal.seite.rueckmeldungenSetzen({ zustand: 'fehler' });
+  kraftAufklappen(normal.dok);
+  assert.equal(imTraining(normal.dok, 'gewichte-fehler').length, 0);
+  // Wieder da: Vorschläge
+  seite.rueckmeldungenSetzen({ zustand: 'da', daten: daten.rueckmeldungen });
+  kraftAufklappen(dok);
+  assert.equal(imTraining(dok, 'gewichte-fehler').length, 0);
+  assert.equal(imTraining(dok, 'gewicht-zahl--unbekannt').length, 1);
+});
+
+test('6-6: Hinweis nach Schmerzen über heute und kommenden Tagen, nicht an vergangenen und nicht am Ruhetag', () => {
+  const { dok } = mitFeedback(testdatenErstellen(HEUTE, 'kraft-schmerzen'));
+  assert.deepEqual(schmerzHinweis(dok), [`Hinweis: Du hast am Dienstag ${HINWEIS_REST}`]);
+  // Er steht unter «Heute», vor der ersten Einheit
+  const kinder = dok.getElementById('training').children;
+  assert.ok(kinder[0].classList.contains('training-tag'));
+  assert.ok(kinder[1].classList.contains('schmerz-hinweis'));
+  assert.ok(kinder[2].classList.contains('einheit'));
+  assert.ok(kinder[1].classList.contains('warnung'));
+  tagIn(dok, '2027-01-01').click();
+  assert.equal(schmerzHinweis(dok).length, 1, 'kommender Tag');
+  tagIn(dok, '2027-01-02').click();
+  assert.equal(schmerzHinweis(dok).length, 0, 'Ruhetag');
+  tagIn(dok, '2026-12-29').click();
+  assert.equal(schmerzHinweis(dok).length, 0, 'vergangener Tag');
+  // Am Dienstag selbst: nie mehr, mit Grund
+  const [, , bank] = kraftAufklappen(dok);
+  assert.equal(zeileLesen(bank).gewicht, '50 kg');
+  assert.deepEqual(grundIn(bank), ['Letztes Mal 50 kg. Du hast Schmerzen oder krank gemeldet, darum nicht mehr.']);
+});
+
+test('6-6: Feedback mit Schmerzen gespeichert → sofort Hinweis «heute» und nie mehr bei derselben Übung am selben Tag', () => {
+  const druecken = (id, titel) => ({
+    id,
+    datum: HEUTE,
+    art: 'kraft',
+    titel,
+    schritte: [{
+      text: 'Erfundenes Drücken', uebung: 'erfunden-druecken', runden: 3, wiederholungen: { von: 6, bis: 8 }, gewicht: { kg: null }, steigerung: 2.5,
+    }],
+  });
+  const frueher = {
+    schluessel: 'rueckmeldung/2026-12-24_erfunden-frueher',
+    daten: {
+      schema: 1,
+      datum: '2026-12-24',
+      einheitId: 'erfunden-frueher',
+      anstrengung: 7,
+      schmerzen: false,
+      uebungen: [{ uebung: 'erfunden-druecken', name: 'Erfundenes Drücken', kg: 50, von: 6, bis: 8, ergebnis: 'oben' }],
+      gespeichert: '2026-12-24T18:00:00.000Z',
+    },
+  };
+  const { dok, gespeichert } = mitFeedback(mitPlan([druecken('erfunden-morgen', 'Erfunden Morgen'), druecken('erfunden-abend', 'Erfunden Abend')], { rueckmeldungen: [frueher] }));
+  hauptknopf(dok).click();
+  assert.deepEqual(imTraining(dok, 'gewicht-zahl').map((e) => lesbar(e.kinder[0].textContent)), ['52,5', '52,5']);
+  assert.equal(schmerzHinweis(dok).length, 0);
+
+  feedbackKnoepfe(dok)[0].click(); // Morgen
+  imTraining(dok, 'skala-wert')[4].click();
+  imTraining(dok, 'schalter')[0].click();
+  knopfMitText(dok, 'Feedback speichern').click();
+  assert.equal(gespeichert.length, 1);
+  assert.equal(gespeichert[0].dokument.schmerzen, true);
+  assert.deepEqual(schmerzHinweis(dok), [`Hinweis: Du hast heute ${HINWEIS_REST}`]);
+  if (schritteBereich(dok).hidden) hauptknopf(dok).click();
+  const abend = imTraining(dok, 'schritte-einheit')[1];
+  assert.equal(lesbar(abend.finden((e) => e.classList.contains('gewicht-zahl'))[0].kinder[0].textContent), '50', 'nie mehr');
+  assert.deepEqual(abend.finden((e) => e.classList.contains('zeile-grund')).map((e) => lesbar(e.textContent)),
+    ['Letztes Mal 50 kg. Du hast Schmerzen oder krank gemeldet, darum nicht mehr.']);
+});
