@@ -77,8 +77,12 @@ function inhaltText(schluessel, dokument) {
  *   auch wenn die Antwort erst nach dem Zeitlimit kommt. Ob das Formular dann zuklappt,
  *   entscheidet die Oberfläche durch Vergleich mit den Eingaben.
  *
- * speichern() während eines laufenden Versuchs merkt sich den neuesten Stand und schickt
- * ihn danach. Ist der laufende Versuch gelungen und der neueste Stand inhaltlich gleich
+ * Jedes speichern() ist ein eigener Versuch mit eigener Uhr, auch wenn er noch warten muss.
+ * Läuft schon ein Versuch, wird der neue vorgemerkt: pro Einheit nur der neueste Stand,
+ * aber jede Einheit für sich, damit keine still verloren geht. Vorgemerkte Stände gehen
+ * danach der Reihe nach hinaus. Wartet für eine Einheit schon ein neuerer Stand, meldet
+ * ein älterer Versuch dieser Einheit kein «fehler» mehr: Dann zählt die Uhr des neueren.
+ * Ist ein Versuch gelungen und der vorgemerkte Stand derselben Einheit inhaltlich gleich
  * (ohne «gespeichert»), wird er nicht nochmals geschickt: Doppeltes Tippen speichert einmal.
  *
  * @param {{ schreiben: (schluessel: string, dokument: object) => Promise<void>,
@@ -88,50 +92,64 @@ function inhaltText(schluessel, dokument) {
 export function rueckmeldungSpeichererErstellen({
   schreiben, melden, wartezeitMs = SPEICHERN_WARTEZEIT_MS, zeitgeber = globalThis,
 }) {
-  let laeuft = false;
-  let vorgemerkt = null; // neuester Stand, der nach dem laufenden Versuch kommt
+  let laufend = null; // der Versuch, der gerade geschrieben wird
+  const vorgemerkt = new Map(); // Schlüssel → neuester wartender Versuch dieser Einheit
 
-  function senden(schluessel, dokument) {
-    laeuft = true;
-    let fehlerGemeldet = false;
-    let uhr = null;
-    melden({ zustand: 'speichert', schluessel });
-    const fehlerMelden = () => {
-      if (fehlerGemeldet) return;
-      fehlerGemeldet = true;
-      melden({ zustand: 'fehler', schluessel });
-    };
-    uhr = zeitgeber.setTimeout(() => {
-      uhr = null;
-      fehlerMelden();
-    }, wartezeitMs);
+  function uhrStoppen(versuch) {
+    if (versuch.uhr !== null) zeitgeber.clearTimeout(versuch.uhr);
+    versuch.uhr = null;
+  }
 
-    const beenden = (gelungen) => {
-      if (uhr !== null) zeitgeber.clearTimeout(uhr);
-      uhr = null;
-      laeuft = false;
-      if (gelungen) melden({ zustand: 'gespeichert', schluessel, dokument });
-      else fehlerMelden();
-      const naechster = vorgemerkt;
-      vorgemerkt = null;
-      if (naechster === null) return;
-      const gleich = gelungen && inhaltText(schluessel, dokument) !== null
-        && inhaltText(schluessel, dokument) === inhaltText(naechster.schluessel, naechster.dokument);
-      if (!gleich) senden(naechster.schluessel, naechster.dokument);
-    };
+  function fehlerMelden(versuch) {
+    if (versuch.fehlerGemeldet) return;
+    const neuester = vorgemerkt.get(versuch.schluessel);
+    if (neuester !== undefined && neuester !== versuch) return; // dessen Uhr meldet selbst
+    versuch.fehlerGemeldet = true;
+    melden({ zustand: 'fehler', schluessel: versuch.schluessel });
+  }
 
+  function gleicherInhalt(a, b) {
+    const text = inhaltText(a.schluessel, a.dokument);
+    return text !== null && text === inhaltText(b.schluessel, b.dokument);
+  }
+
+  function senden(versuch) {
+    laufend = versuch;
     Promise.resolve()
-      .then(() => schreiben(schluessel, dokument))
-      .then(() => beenden(true), () => beenden(false));
+      .then(() => schreiben(versuch.schluessel, versuch.dokument))
+      .then(() => beenden(versuch, true), () => beenden(versuch, false));
+  }
+
+  function beenden(versuch, gelungen) {
+    uhrStoppen(versuch);
+    laufend = null;
+    if (gelungen) melden({ zustand: 'gespeichert', schluessel: versuch.schluessel, dokument: versuch.dokument });
+    else fehlerMelden(versuch);
+    for (const [schluessel, naechster] of vorgemerkt) {
+      vorgemerkt.delete(schluessel);
+      if (gelungen && gleicherInhalt(versuch, naechster)) {
+        uhrStoppen(naechster); // gleicher Inhalt ist schon gespeichert
+        continue;
+      }
+      senden(naechster);
+      return;
+    }
   }
 
   function speichern(schluessel, dokument) {
-    if (laeuft) {
-      vorgemerkt = { schluessel, dokument };
-      melden({ zustand: 'speichert', schluessel });
+    const versuch = { schluessel, dokument, uhr: null, fehlerGemeldet: false };
+    const alt = vorgemerkt.get(schluessel);
+    if (alt !== undefined) uhrStoppen(alt); // wird gleich durch den neuesten Stand ersetzt
+    melden({ zustand: 'speichert', schluessel });
+    versuch.uhr = zeitgeber.setTimeout(() => {
+      versuch.uhr = null;
+      fehlerMelden(versuch);
+    }, wartezeitMs);
+    if (laufend !== null) {
+      vorgemerkt.set(schluessel, versuch);
       return;
     }
-    senden(schluessel, dokument);
+    senden(versuch);
   }
 
   return { speichern };
