@@ -148,8 +148,11 @@ test('Tabelle: darunter einmal → nochmals gleich, zweimal mit gleichem Gewicht
   assert.deepEqual(zweimal(50), erwartet(47.5, 'Zweimal unter 6 Wiederholungen mit 50_kg. Darum weniger.'));
   assert.equal(zweimal(60).kg, 57.5);
   assert.equal(zweimal(51).kg, 47.5, 'Grenze 48,5 abgerundet auf 47,5');
-  assert.equal(zweimal(10).kg, 7.5, 'mindestens eine Stufe tiefer');
-  assert.equal(zweimal(11.5).kg, 7.5, 'Grenze 9 abgerundet auf 7,5, nicht gerundet auf 10');
+  assert.equal(zweimal(47).kg, 45, '44,65 gerundet auf 45, nicht 42,5');
+  assert.equal(zweimal(11.5).kg, 10, '10,925 gerundet auf 10, nicht 7,5');
+  assert.equal(zweimal(10).kg, 7.5, '9,5 gerundet ergäbe 10: nicht tiefer, darum 7,5');
+  assert.equal(zweimal(5).kg, 2.5, '4,75 gerundet ergäbe 5: nicht tiefer, darum 2,5');
+  assert.deepEqual(zweimal(2.5), erwartet(2.5, 'Letztes Mal 2,5_kg, unter 6 Wiederholungen. Darum nochmals gleich viel.'), 'kleiner als eine Stufe');
   assert.equal(zweimal(20, schrittDruecken({ steigerung: undefined })).kg, 19, 'ohne steigerung 1 kg als Stufe');
   assert.deepEqual(zweimal(2), erwartet(2, 'Letztes Mal 2_kg, unter 6 Wiederholungen. Darum nochmals gleich viel.'), 'unter einer Stufe');
   // Anderes Gewicht oder andere Spanne davor: erstes Mal

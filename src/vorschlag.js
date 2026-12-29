@@ -114,11 +114,15 @@ function spanneText(von, bis) {
   return von !== null ? ` mit ${von} Wiederholungen` : '';
 }
 
-/** Rund 5 % weniger, auf ein Vielfaches der Stufe, mindestens eine Stufe tiefer. In Zehntel-kg. */
+/**
+ * 5 % weniger, gerundet auf das nächste Vielfache der Stufe. Ist das nicht
+ * tiefer als das letzte Gewicht, gilt das grösste Vielfache darunter. In Zehntel-kg.
+ * Entscheid Can: «immer tiefer», statt «mindestens eine Stufe tiefer» aus der Spec.
+ */
 function wenigerZehntel(kg10, stufe10) {
   const ziel = Math.floor((2 * kg10 * 95 + 100 * stufe10) / (200 * stufe10)) * stufe10;
-  const grenze = Math.floor((kg10 - stufe10) / stufe10) * stufe10;
-  return Math.min(ziel, grenze);
+  if (ziel < kg10) return ziel;
+  return Math.floor((kg10 - 1) / stufe10) * stufe10;
 }
 
 /** Schritt A: das Gewicht nach der Tabelle, in Zehntel-kg, mit Grund. */
