@@ -152,6 +152,16 @@ test('Artefakt: Fehler beim Anzeigen lässt die Seite nicht leer, sondern zeigt 
   assert.equal(meldungen.mock.callCount(), 1);
 });
 
+test('Artefakt: Fehler beim Anzeigen schreibt nur den Satz in die Konsole, nie das Fehlerobjekt', async (k) => {
+  const meldungen = k.mock.method(console, 'error', () => {});
+  // Der erfundene Inhalt steht in der Fehlermeldung, wie es bei einem echten Plan passieren könnte
+  const boese = { schema: 1, get einheiten() { throw new Error('erfundener Inhalt: Kniebeugen 80 kg'); } };
+  const t = artefakt(() => schnappschuss(boese));
+  await warten();
+  assert.match(t.text(), /^Plan fehlerhaft/);
+  assert.deepEqual(meldungen.mock.calls.map((aufruf) => aufruf.arguments), [['CanDo: Plan lässt sich nicht anzeigen']]);
+});
+
 test('Artefakt: Ladefehler bei jedem Tag; «Nochmals versuchen» führt den Fokus, bis der Plan da ist', async () => {
   let versuche = 0;
   const t = artefakt(() => {

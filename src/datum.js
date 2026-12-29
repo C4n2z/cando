@@ -17,14 +17,17 @@ export function isoAusDatum(datum) {
   return `${datum.getFullYear()}-${zweistellig(datum.getMonth() + 1)}-${zweistellig(datum.getDate())}`;
 }
 
-/** «JJJJ-MM-TT» in Millisekunden (UTC, Mitternacht). Wirft bei ungültigem Datum. */
+/**
+ * «JJJJ-MM-TT» in Millisekunden (UTC, Mitternacht). Wirft bei ungültigem Datum.
+ * Die Meldung nennt den Wert nicht: Er kann aus dem Plan stammen und so in die Konsole kommen.
+ */
 function zerlegen(iso) {
   const teile = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
   if (teile) {
     const ms = Date.UTC(Number(teile[1]), Number(teile[2]) - 1, Number(teile[3]));
     if (new Date(ms).toISOString().slice(0, 10) === iso) return ms;
   }
-  throw new Error(`Ungültiges Datum: «${iso}»`);
+  throw new Error('Ungültiges Datum');
 }
 
 const isoAusMs = (ms) => new Date(ms).toISOString().slice(0, 10);

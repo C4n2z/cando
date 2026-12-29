@@ -89,12 +89,19 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   });
 
   // Ein Fehler beim Anzeigen darf die Seite nicht leer lassen: Dann gilt der Plan als fehlerhaft.
+  // In die Konsole kommt nur der Satz, nie das Fehlerobjekt: Seine Meldung kann Inhalte aus dem
+  // Plan enthalten. Scheitert auch «Plan fehlerhaft», bleibt es beim Satz, ohne Fehler nach aussen.
   function sicherAnzeigen(anzeigen) {
     try {
       anzeigen();
-    } catch (fehler) {
-      console.error('CanDo: Plan lässt sich nicht anzeigen', fehler);
+      return;
+    } catch {
+      console.error('CanDo: Plan lässt sich nicht anzeigen');
+    }
+    try {
       seite.planSetzen({ zustand: 'unlesbar' });
+    } catch {
+      // Der Satz steht schon in der Konsole
     }
   }
 
@@ -122,9 +129,14 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
       if (stand.schluessel !== heute || stand.zustand === 'laden') return;
       try {
         seite.rueckmeldungenSetzen(stand);
+        return;
       } catch {
         console.error('CanDo: Feedback lässt sich nicht anzeigen');
+      }
+      try {
         seite.rueckmeldungenSetzen({ zustand: 'fehler' });
+      } catch {
+        // Der Satz steht schon in der Konsole
       }
     },
     zeitgeber: fenster,
