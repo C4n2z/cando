@@ -186,6 +186,17 @@ function seitePruefen() {
       }
     }
   }
+  // Spec 005, Abschnitt 1: Menge und Gewicht stehen neben oder direkt unter dem Namen,
+  // nie unter km/h oder den ruhigen Angaben
+  for (const zeile of document.querySelectorAll('.zeile')) {
+    const werte = zeile.querySelector(':scope > .zeile-werte');
+    const unten = zeile.querySelector(':scope > .zeile-unten');
+    if (!werte || !unten || zeile.getClientRects().length === 0) continue;
+    if (werte.getBoundingClientRect().bottom > unten.getBoundingClientRect().top + 0.5) {
+      const name = zeile.querySelector('.zeile-name').firstChild.textContent;
+      probleme.push(`Zeile «${name}»: Menge steht neben oder unter den ruhigen Angaben`);
+    }
+  }
   return probleme;
 }
 

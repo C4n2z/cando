@@ -144,24 +144,25 @@ function zahlMitEinheit(dokument, klasse, gross, klein) {
 }
 
 /**
- * Eine Zeile (Spec 005, Abschnitt 1): links Name, km/h und ruhig der Rest,
- * rechts Menge und Gewicht. Die rechte Spalte ist für Vorlesegeräte versteckt,
- * sie hören Menge und Gewicht direkt nach dem Namen.
+ * Eine Zeile (Spec 005, Abschnitt 1): oben links der Name, rechts Menge und
+ * Gewicht. Darunter über die ganze Breite km/h und ruhig der Rest. So hängt
+ * nur am Namen, ob die Werte unter ihn rutschen. Die Werte sind für
+ * Vorlesegeräte versteckt, sie hören Menge und Gewicht direkt nach dem Namen.
+ * Reihenfolge im Code wie auf dem Bildschirm: Name, Werte, darunter der Rest.
  */
 function zeileElement(dokument, zeile) {
   const punkt = element(dokument, 'li', 'zeile');
-  const links = element(dokument, 'div', 'zeile-links');
   const name = element(dokument, 'p', 'zeile-name', zeile.name);
   const vorlesen = [zeile.menge?.vorlesen, zeile.gewicht?.vorlesen].filter(Boolean);
   if (vorlesen.length > 0) name.append(element(dokument, 'span', 'nur-vorlesen', `: ${vorlesen.join(', ')}`));
-  links.append(name);
+  const unten = element(dokument, 'div', 'zeile-unten');
   if (zeile.tempo) {
-    links.append(element(dokument, 'p', 'zeile-tempo', zeile.tempo.kmh));
+    unten.append(element(dokument, 'p', 'zeile-tempo', zeile.tempo.kmh));
     // Pace und Steigung als eigene Stücke, damit der Punkt dazwischen nie am Zeilenende hängt
-    links.append(ruhigZeile(dokument, zeile.tempo.darunter.split(' · ')));
+    unten.append(ruhigZeile(dokument, zeile.tempo.darunter.split(' · ')));
   }
   const rest = ruhigZeile(dokument, zeile.ruhig);
-  if (rest) links.append(rest);
+  if (rest) unten.append(rest);
 
   const werte = element(dokument, 'div', 'zeile-werte');
   werte.setAttribute('aria-hidden', 'true');
@@ -174,7 +175,8 @@ function zeileElement(dokument, zeile) {
     if (zeile.gewicht.zusatz) gewicht.append(element(dokument, 'span', 'gewicht-zusatz', zeile.gewicht.zusatz));
   }
   werte.append(gewicht);
-  punkt.append(links, werte);
+  punkt.append(name, werte);
+  if (unten.children.length > 0) punkt.append(unten);
   return punkt;
 }
 

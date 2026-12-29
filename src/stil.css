@@ -506,11 +506,14 @@ a:focus-visible {
 }
 
 /*
- * Passen Name und Werte nicht nebeneinander (zum Beispiel ein langes Wort bei
- * 320 px), rutschen die Werte als Ganzes unter den Namen und bleiben rechts.
- * Links zählt dafür nur das längste Wort (Grundbreite 0, Mindestbreite ist das
- * längste Wort). break-word verkleinert sie nicht, bricht aber ein Wort, das
- * breiter ist als die ganze Zeile.
+ * Erste Reihe: Name links, Menge und Gewicht rechts. Darunter steht
+ * .zeile-unten (km/h und ruhige Angaben) über die ganze Breite. Darum hängt
+ * nur am Namen, ob die Werte umbrechen: Passen Name und Werte nicht
+ * nebeneinander (zum Beispiel ein langes Wort bei 320 px), rutschen die Werte
+ * als Ganzes direkt unter den Namen und bleiben rechts. Beim Namen zählt dafür
+ * nur das längste Wort (Grundbreite 0, Mindestbreite ist das längste Wort).
+ * break-word verkleinert sie nicht, bricht aber ein Wort, das breiter ist als
+ * die ganze Zeile.
  */
 .zeile {
   display: flex;
@@ -526,14 +529,17 @@ a:focus-visible {
   border-top: 1px solid var(--linie);
 }
 
-.zeile-links {
+.zeile-name {
   flex: 1 1 0;
   max-width: 100%;
   overflow-wrap: break-word;
+  font-weight: 600;
 }
 
-.zeile-name {
-  font-weight: 600;
+.zeile-unten {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 /* km/h gross und rot unter dem Namen, aus Armlänge lesbar */

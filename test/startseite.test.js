@@ -151,7 +151,7 @@ function zeileLesen(li) {
     name: sichtbarTief(teil('zeile-name')),
     vorlesen: lesbar(teil('zeile-name').textContent),
     tempo: teil('zeile-tempo') ? lesbar(teil('zeile-tempo').textContent) : null,
-    ruhig: teil('zeile-links').finden((e) => e.classList.contains('ruhig-stueck')).map((e) => lesbar(e.textContent)),
+    ruhig: stueckeIn(teil('zeile-unten')),
     menge: wert(teil('zeile-menge')),
     gewicht: wert(teil('gewicht-zahl')),
     zusatz: teil('gewicht-zusatz')?.textContent ?? null,
@@ -743,6 +743,33 @@ test('Zeilen: Werte rechts für Vorlesegeräte versteckt, dafür hinter dem Name
   assert.equal(lesbar(menge.kinder[0].textContent), '4 × 5–6');
   assert.equal(menge.children[0].className, 'wert-einheit');
   assert.equal(menge.children[0].textContent, 'Wdh.');
+});
+
+test('Zeilen: Name, Werte, darunter km/h und ruhige Angaben, auch im Rahmen; vorgelesen bleibt alles gleich', () => {
+  for (const [fall, tag] of [[undefined, '2026-12-28'], [undefined, '2026-12-29'], ['runde-mit-teilen', '2026-12-30']]) {
+    const dok = aufbauen(testdatenErstellen(HEUTE, fall));
+    tagIn(dok, tag).click();
+    hauptknopf(dok).click();
+    const zeilen = imTraining(dok, 'zeile');
+    assert.ok(zeilen.length > 0, `${fall ?? 'standard'} ${tag}`);
+    for (const li of zeilen) {
+      const klassen = li.children.map((k) => k.className).filter((k) => k !== 'info');
+      const unten = li.children.find((k) => k.className === 'zeile-unten');
+      const erwartet = unten ? ['zeile-name', 'zeile-werte', 'zeile-unten'] : ['zeile-name', 'zeile-werte'];
+      assert.deepEqual(klassen, erwartet, `${fall ?? 'standard'} ${tag}: ${zeileLesen(li).name}`);
+      if (unten) assert.ok(unten.children.length > 0, 'kein leerer Block unter dem Namen');
+    }
+  }
+  // Schwelle: Vorlesegeräte hören Name mit Menge, dann km/h, Pace und Puls
+  const dok = aufbauen();
+  tagIn(dok, '2026-12-28').click();
+  hauptknopf(dok).click();
+  const schwelle = imTraining(dok, 'zeile').find((li) => li.finden((k) => k.classList.contains('zeile-tempo')).length > 0);
+  const vorgelesen = schwelle.children.filter((k) => k.getAttribute('aria-hidden') !== 'true').map((k) => lesbar(k.textContent));
+  const z = zeileLesen(schwelle);
+  assert.equal(vorgelesen[0], z.vorlesen, 'zuerst der Name mit Menge');
+  assert.ok(vorgelesen[1].startsWith(z.tempo), 'danach km/h');
+  assert.ok(z.ruhig.every((stueck) => vorgelesen[1].includes(stueck)), 'danach die ruhigen Angaben');
 });
 
 test('Gewichtsspalte: gleiche Breite für alle Zeilen einer Einheit, ohne Gewicht fällt sie weg (Kriterium 2)', () => {
