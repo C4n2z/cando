@@ -29,15 +29,15 @@ export const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
 export const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 export const textVon = (x) => (typeof x === 'string' ? x.trim() : '');
 /** Ganze Zahl grösser als 0 nach dem Runden, sonst null. */
-const ganz = (x) => (istZahl(x) && Math.round(x) > 0 ? Math.round(x) : null);
+export const ganz = (x) => (istZahl(x) && Math.round(x) > 0 ? Math.round(x) : null);
 /** Zahl grösser als 0 mit höchstens einer Nachkommastelle, sonst null. */
-const zehntel = (x) => (istZahl(x) && Math.round(x * 10) > 0 ? Math.round(x * 10) / 10 : null);
+export const zehntel = (x) => (istZahl(x) && Math.round(x * 10) > 0 ? Math.round(x * 10) / 10 : null);
 
 /**
  * Bereich { von, bis } aus ganzen Zahlen: [von] oder [von, bis], sonst null.
  * Fehlt «bis» oder ist es gleich «von», bleibt ein Wert.
  */
-function bereichPruefen(bereich, hoechstens = Infinity) {
+export function bereichPruefen(bereich, hoechstens = Infinity) {
   if (!istObjekt(bereich)) return null;
   const von = ganz(bereich.von);
   if (von === null || von > hoechstens) return null;
@@ -47,17 +47,17 @@ function bereichPruefen(bereich, hoechstens = Infinity) {
   return von === bis ? [von] : [von, bis];
 }
 
-const bereichText = (werte) => werte.map((zahl) => zahlText(zahl)).join(BIS);
+export const bereichText = (werte) => werte.map((zahl) => zahlText(zahl)).join(BIS);
 /** Einzahl nur, wenn der einzige Wert 1 ist. */
-const wort = (werte, einzahl, mehrzahl) => (werte.length === 1 && werte[0] === 1 ? einzahl : mehrzahl);
+export const wort = (werte, einzahl, mehrzahl) => (werte.length === 1 && werte[0] === 1 ? einzahl : mehrzahl);
 
-function distanzText(meter) {
+export function distanzText(meter) {
   if (meter >= 1000 && meter % 100 === 0) return `${zahlKurz(meter / 1000)}${NBSP}km`;
   return `${zahlText(meter)}${NBSP}m`;
 }
 
 /** Dauer pro Runde in Sekunden. dauerMin gewinnt, wenn beide gültig sind. */
-function dauerSekunden(schritt) {
+export function dauerSekunden(schritt) {
   if (istZahl(schritt.dauerMin)) {
     const aus = ganz(schritt.dauerMin * 60);
     if (aus !== null) return aus;
@@ -122,7 +122,7 @@ export function tempoZeilen(pace) {
   return [`ca.${NBSP}${paceTeil}`, `ca.${NBSP}${kmhTeil}${einzeln ? ' (geschätzt)' : ''}`];
 }
 
-function pauseText(pause) {
+export function pauseText(pause) {
   if (!istObjekt(pause)) return null;
   const sek = ganz(pause.sek);
   const zusatz = textVon(pause.text);
@@ -198,7 +198,7 @@ function angabenBestimmen(schritt, hatTeile) {
  * Fehlt das eigene Gewicht, zuerst die eigene Reserve, sonst die des ersten Teils
  * ohne Gewicht. Fehlt es nur in einem Teil, zuerst dessen Reserve, sonst die eigene.
  */
-function startgewichtReserveBestimmen(eigenesUnbekannt, reserveOben, teile) {
+export function startgewichtReserveBestimmen(eigenesUnbekannt, reserveOben, teile) {
   const teilReserve = teile.find((t) => t.gewichtUnbekannt)?.reserveOben ?? null;
   return eigenesUnbekannt ? reserveOben ?? teilReserve : teilReserve ?? reserveOben;
 }
