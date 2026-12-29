@@ -18,6 +18,11 @@
   /* Zusatzfarben der Startseite (design.md, Entwurf D): Tag in der Woche, Seite hinter dem Blatt, Zustand «Geplant» */
   --tag-flaeche: #F6F7F9;
   --geplant-flaeche: #EEF1F5;
+  /* Körperbild (Spec 005): «viel» Hauptrot, «etwas» Hauptrot zu 60 % mit Weiss (#D17179, 3.3:1,
+     nur für Flächen, nie für Text), alles andere die Farbe für Linien */
+  --belastung-viel: var(--rot-haupt);
+  --belastung-etwas: color-mix(in srgb, var(--rot-haupt) 60%, white);
+  --belastung-keine: var(--linie);
   /* Selbst gewählt, design.md nennt keinen Wert: Spur des Rings, Fokusrahmen */
   --ring-spur: rgba(255, 255, 255, 0.3);
   --fokus: #1A202C;
@@ -481,6 +486,91 @@ a:focus-visible {
   font-weight: 700;
 }
 
+/*
+ * Körperbild (Spec 005, Abschnitt 3): links die Worte, rechts die Figuren vorne und
+ * hinten. 14 px Einzug wie die Zeilen ausserhalb des Rahmens. Die Linie unten trennt
+ * es von der ersten Zeile, die selbst keine Linie hat.
+ */
+.koerperbild {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 14px 14px;
+  border-bottom: 1px solid var(--linie);
+}
+
+.koerperbild-worte {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+/* Hängender Einzug: umbrochene Zeilen beginnen unter dem Text, nicht unter dem Zeichen */
+.koerperbild-zeile {
+  position: relative;
+  padding-left: 18px;
+}
+
+.koerperbild-wort {
+  font-weight: 600;
+}
+
+.koerperbild-zeile + .koerperbild-zeile {
+  margin-top: 4px;
+}
+
+/* Zeichen vor den Worten: «viel» ein Kreis, «etwas» eine Raute. Farbe und Form verschieden */
+.belastung-zeichen {
+  position: absolute;
+  top: 0.35em;
+  left: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--belastung-viel);
+}
+
+.belastung-zeichen--etwas {
+  top: calc(0.35em + 1px);
+  left: 1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 1px;
+  background: var(--belastung-etwas);
+  transform: rotate(45deg);
+}
+
+.koerperbild-satz {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nebentext);
+}
+
+.koerperbild-figuren {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.koerperbild-figur {
+  display: block;
+}
+
+.kb-form--0 {
+  fill: var(--belastung-keine);
+}
+
+.kb-form--1 {
+  fill: var(--belastung-etwas);
+}
+
+.kb-form--2 {
+  fill: var(--belastung-viel);
+}
+
 /* Keine Nummern: Sie würden neben «3 × 9 min» verwirren */
 .schritte-liste,
 .rahmen-teile,
@@ -907,6 +997,11 @@ a:focus-visible {
     flex-direction: column;
     align-items: flex-start;
     gap: 16px;
+  }
+
+  /* Figuren unter den Worten statt daneben */
+  .koerperbild {
+    flex-direction: column;
   }
 }
 

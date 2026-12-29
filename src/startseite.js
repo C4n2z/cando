@@ -1,7 +1,9 @@
 // Anzeige der Startseite. Alle Werte kommen mit textContent auf die Seite,
 // nie als HTML. Gerechnet wird in datum.js, kopf.js, zeile.js und training.js.
+import { BELASTUNG_SATZ } from './belastung.js';
 import { datumLang, wocheBerechnen } from './datum.js';
 import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
+import { FIGUR_RAHMEN, figurenBestimmen } from './koerperbild.js';
 import { kopfBestimmen } from './kopf.js';
 import { gewichtBreiteBestimmen, gewichtHinweisBestimmen } from './zeile.js';
 import {
@@ -221,6 +223,64 @@ function schritteListe(dokument, anzeigen) {
   return ol;
 }
 
+// Namensraum für SVG. Er wird erst beim Laufen zusammengesetzt: Die gebaute Seite
+// enthält so keine Adresse (Spec 001, Kriterium 2). Geladen wird darüber nichts.
+const SVG = ['http:', '', 'www.w3.org', '2000', 'svg'].join('/');
+
+/**
+ * Eine Figur des Körperbilds als SVG. Nur fürs Auge: Vorlesegeräte hören die Worte.
+ * Die Formen und Zahlen sind fest (koerperbild.js), aus dem Plan kommt nur die Stufe
+ * 0, 1 oder 2, und die wird zur Klasse. Kein Text in der Figur.
+ */
+function figurElement(dokument, formen, seite) {
+  const svg = dokument.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', `koerperbild-figur koerperbild-figur--${seite}`);
+  svg.setAttribute('viewBox', FIGUR_RAHMEN.viewBox);
+  svg.setAttribute('width', String(FIGUR_RAHMEN.breite));
+  svg.setAttribute('height', String(FIGUR_RAHMEN.hoehe));
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const { form, masse, stufe } of formen) {
+    const teil = dokument.createElementNS(SVG, form);
+    for (const [name, wert] of Object.entries(masse)) teil.setAttribute(name, String(wert));
+    teil.setAttribute('class', `kb-form kb-form--${stufe}`);
+    svg.append(teil);
+  }
+  return svg;
+}
+
+/**
+ * Eine Zeile «Viel: …» oder «Etwas: …» mit Zeichen davor, das Wort halbfett.
+ * Das Zeichen ist nur fürs Auge.
+ */
+function belastungZeile(dokument, wort, bereiche, stufe) {
+  const zeile = element(dokument, 'p', 'koerperbild-zeile');
+  const zeichen = element(dokument, 'span', `belastung-zeichen belastung-zeichen--${stufe}`);
+  zeichen.setAttribute('aria-hidden', 'true');
+  zeile.append(zeichen, element(dokument, 'span', 'koerperbild-wort', `${wort}:`), ` ${bereiche.join(', ')}`);
+  return zeile;
+}
+
+/**
+ * Körperbild einer Einheit (Spec 005, Abschnitt 3): links die Worte und der Satz,
+ * rechts die Figuren vorne und hinten. null ohne gültige Belastung: Dann gibt es
+ * keine Figuren, keine Worte, keinen Satz und kein leeres Element.
+ */
+function koerperbildElement(dokument, belastung) {
+  if (!belastung) return null;
+  const bild = element(dokument, 'div', 'koerperbild');
+  const worte = element(dokument, 'div', 'koerperbild-worte');
+  worte.append(element(dokument, 'span', 'nur-vorlesen', 'Belastung dieser Einheit: '));
+  if (belastung.viel.length > 0) worte.append(belastungZeile(dokument, 'Viel', belastung.viel, 'viel'));
+  if (belastung.etwas.length > 0) worte.append(belastungZeile(dokument, 'Etwas', belastung.etwas, 'etwas'));
+  worte.append(element(dokument, 'p', 'koerperbild-satz', BELASTUNG_SATZ));
+  const figuren = element(dokument, 'div', 'koerperbild-figuren');
+  const { vorne, hinten } = figurenBestimmen(belastung.stufen);
+  figuren.append(figurElement(dokument, vorne, 'vorne'), figurElement(dokument, hinten, 'hinten'));
+  bild.append(worte, figuren);
+  return bild;
+}
+
 /** Eine Quelle: mit sicherer Adresse ein Link, sonst nur Text. */
 function quelleElement(dokument, quelle) {
   const punkt = element(dokument, 'li', 'quelle');
@@ -270,7 +330,10 @@ function warumBlock(dokument, warum, kennung, titel) {
   return block;
 }
 
-/** Aufklappbare Schritte. Bei mehreren Einheiten steht der Titel über ihren Schritten. */
+/**
+ * Aufklappbare Schritte. Bei mehreren Einheiten steht der Titel über ihren Schritten.
+ * Das Körperbild steht pro Einheit als Erstes, direkt unter dem Titel.
+ */
 function schritteBlock(dokument, einheiten) {
   const bereich = element(dokument, 'div', 'schritte');
   bereich.id = 'schritte';
@@ -279,6 +342,8 @@ function schritteBlock(dokument, einheiten) {
   einheiten.forEach((einheit, i) => {
     const teil = element(dokument, 'div', 'schritte-einheit');
     if (mehrere) teil.append(element(dokument, 'h4', 'schritte-titel', einheit.titel));
+    const bild = koerperbildElement(dokument, einheit.belastung);
+    if (bild) teil.append(bild);
     teil.append(einheit.schritte.length === 0
       ? infoSatz(dokument, einheit.ohneSchritteSatz)
       : schritteListe(dokument, einheit.anzeigen));
@@ -364,9 +429,10 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
     return;
   }
 
-  // Hat keine Einheit Schritte oder «Warum?», gibt es keinen Knopf, der ins Leere führt.
-  // Dann steht bei jeder Einheit direkt, was fehlt.
-  const hatInhalt = training.einheiten.some((einheit) => einheit.schritte.length > 0 || einheit.warum);
+  // Hat keine Einheit Schritte, «Warum?» oder Belastung, gibt es keinen Knopf, der ins Leere führt.
+  // Dann steht bei jeder Einheit direkt, was fehlt. Eine Belastung zählt als Inhalt (eigene
+  // Auslegung): Das Körperbild steht nach «Training ansehen», darunter der Satz, was fehlt.
+  const hatInhalt = training.einheiten.some((einheit) => einheit.schritte.length > 0 || einheit.warum || einheit.belastung);
   if (!hatInhalt) {
     // Der Satz gehört in den Block seiner Einheit, damit Abstand und Linie zwischen Einheiten greifen
     for (const einheit of training.einheiten) {

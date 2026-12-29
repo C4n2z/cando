@@ -168,6 +168,8 @@ export function dokumentErstellen(kennungen) {
       for (const f of zuhoerer.get(art) ?? []) f({ type: art });
     },
     createElement: (tag) => new Element(tag),
+    // Für SVG: gleiches Element, merkt sich den Namensraum (für Tests)
+    createElementNS: (namensraum, tag) => Object.assign(new Element(tag), { namespaceURI: namensraum }),
     getElementById: (kennung) => body.finden((e) => e.id === kennung)[0] ?? null,
     get activeElement() {
       return fokussiert;
