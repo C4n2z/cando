@@ -755,3 +755,27 @@ test('Gewichts-Regel: unverändertes vorausgefülltes Gewicht ohne Ergebnis, sp�
   assert.equal(imTraining(t, 'formular').length, 0, 'zugeklappt');
   assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern');
 });
+
+// Spec 006, Teil 6-5a: Ein offenes Formular geht beim neuen Tag nie verloren. Alle Daten sind erfunden.
+test('Spec 006, 6-5a: Formular offen, Zurückkehren in neuer Woche, Lader antwortet; nach «Abbrechen» steht der neue Plan', async () => {
+  const wochenplaene = {
+    'plan/2026-12-28': { schema: 1, einheiten: [{ id: 'erfunden-locker', datum: '2026-12-31', titel: 'Erfunden alte Woche', schritte: [{ text: 'Erfunden', dauerMin: 30 }] }] },
+    'plan/2027-01-04': { schema: 1, einheiten: [{ id: 'erfunden-neu', datum: '2027-01-04', titel: 'Erfunden neue Woche', schritte: [{ text: 'Erfunden', dauerMin: 30 }] }] },
+  };
+  const t = artefakt((schluessel) => schnappschuss(wochenplaene[schluessel] ?? null), { rueckmeldungen: LEER });
+  await warten();
+  const notiz = ausfuellen(t);
+  t.zeitSetzen(new Date(2027, 0, 4, 7, 0));
+  t.zurueckkehren();
+  await warten();
+  assert.deepEqual(t.gelesen, ['plan/2026-12-28', 'plan/2027-01-04'], 'der Plan der neuen Woche ist geladen');
+  assert.equal(imTraining(t, 'notiz')[0], notiz, 'das Formular bleibt');
+  assert.equal(notiz.value, 'Erfundene Notiz');
+  assert.match(t.text(), /Erfunden alte Woche/);
+
+  knopfMitText(t, 'Abbrechen').click();
+  assert.equal(imTraining(t, 'formular').length, 0);
+  assert.match(t.text(), /Erfunden neue Woche/);
+  assert.doesNotMatch(t.text(), /Plan wird geladen/);
+  assert.equal(t.tag('2027-01-04').getAttribute('aria-pressed'), 'true');
+});

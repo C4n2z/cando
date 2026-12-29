@@ -3,9 +3,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { datumLang } from '../src/datum.js';
+import { rueckmeldungSpeichererErstellen } from '../src/rueckmeldungspeicher.js';
 import { STARTGEWICHT_SATZ } from '../src/schritt.js';
 import { startseiteAufbauen } from '../src/startseite.js';
 import { testdatenErstellen } from '../src/testdaten.js';
+import { FEHLER_TITEL, UNLESBAR_TITEL } from '../src/training.js';
 import { FRAGEZEICHEN_SATZ } from '../src/zeile.js';
 import { dokumentErstellen, kennungenAus } from './hilfen/mini-dom.js';
 
@@ -940,4 +943,258 @@ test('Spec 006: planSetzen im Hintergrund und rueckmeldungenSetzen lassen ein of
   assert.equal(imTraining(dok, 'notiz')[0].value, 'Erfundene Notiz');
   assert.equal(imTraining(dok, 'skala-wert')[6].getAttribute('aria-pressed'), 'true');
   assert.equal(dok.activeElement, imTraining(dok, 'notiz')[0], 'Fokus bleibt in der Notiz');
+});
+
+// Spec 006, Teil 6-5a: Ein offenes Formular geht nie verloren. Stilles Neuladen und neuer Tag
+// werden erst gebaut, wenn es gespeichert oder geschlossen ist. Alle Pläne sind erfunden.
+const erfundeneEinheit = (datum, titel, id = 'erfunden-zurueck') => ({ id, datum, titel, schritte: [{ text: 'Erfunden locker', dauerMin: 30 }] });
+const erfundenerPlan = (...einheiten) => ({ schema: 1, einheiten });
+const titelIm = (dok) => imTraining(dok, 'training-titel').map((e) => e.textContent);
+const gewaehlterTagIn = (dok) => dok.getElementById('woche').children.find((t) => t.getAttribute('aria-pressed') === 'true')?.getAttribute('data-datum');
+const ersteZeile = (dok) => dok.getElementById('training').children[0];
+const neuerStand = (...einheiten) => ({ zustand: 'da', daten: erfundenerPlan(...einheiten), hintergrund: true });
+
+/** Erstes Formular öffnen, Anstrengung 7 und eine erfundene Notiz eintragen. */
+function formularAusfuellen(dok) {
+  feedbackKnoepfe(dok)[0].click();
+  imTraining(dok, 'skala-wert')[6].click();
+  const notiz = imTraining(dok, 'notiz')[0];
+  notiz.value = 'Erfundene Notiz';
+  notiz.ausloesen('input');
+  return notiz;
+}
+
+test('Spec 006, 6-5a: stilles Neuladen lässt Formular, Eingaben, Fokus und alten Plan stehen; nach «Abbrechen» der neueste', () => {
+  const { dok, seite } = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]));
+  hauptknopf(dok).click(); // Schritte offen
+  const notiz = formularAusfuellen(dok);
+  notiz.focus();
+  const tageszeile = dok.getElementById('tageszeile').textContent;
+  seite.planSetzen(neuerStand(erfundeneEinheit(HEUTE, 'Erfunden Neu A')));
+  seite.planSetzen(neuerStand(erfundeneEinheit(HEUTE, 'Erfunden Neu B')));
+  assert.deepEqual(titelIm(dok), ['Erfunden Alt'], 'der alte Plan bleibt');
+  assert.equal(dok.getElementById('tageszeile').textContent, tageszeile);
+  assert.equal(formulare(dok).length, 1);
+  assert.equal(imTraining(dok, 'notiz')[0], notiz, 'dasselbe Formular');
+  assert.equal(notiz.value, 'Erfundene Notiz');
+  assert.equal(dok.activeElement, notiz, 'Fokus bleibt in der Notiz');
+
+  knopfMitText(dok, 'Abbrechen').click();
+  assert.deepEqual(titelIm(dok), ['Erfunden Neu B'], 'nur der neueste Stand zählt');
+  assert.equal(schritteBereich(dok).hidden, false, 'nach stillem Neuladen bleiben die Schritte offen');
+  assert.equal(dok.activeElement, feedbackKnoepfe(dok)[0], 'Fokus auf «Feedback geben»');
+});
+
+test('Spec 006, 6-5a: zwei Wartezeiten; ein normaler Stand schliesst die Schritte, die nächste stille Wartezeit nicht', () => {
+  const { dok, seite } = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]));
+  hauptknopf(dok).click();
+  formularAusfuellen(dok);
+  seite.planSetzen({ zustand: 'da', daten: erfundenerPlan(erfundeneEinheit(HEUTE, 'Erfunden Neu A')) });
+  knopfMitText(dok, 'Abbrechen').click();
+  assert.deepEqual(titelIm(dok), ['Erfunden Neu A']);
+  assert.equal(schritteBereich(dok).hidden, true, 'nach einem normalen Stand gehen die Schritte zu');
+
+  hauptknopf(dok).click();
+  formularAusfuellen(dok);
+  seite.planSetzen(neuerStand(erfundeneEinheit(HEUTE, 'Erfunden Neu B')));
+  knopfMitText(dok, 'Abbrechen').click();
+  assert.deepEqual(titelIm(dok), ['Erfunden Neu B']);
+  assert.equal(schritteBereich(dok).hidden, false, 'die zweite Wartezeit beginnt wieder mit «offen»');
+  // Danach wartet nichts mehr: Öffnen und Abbrechen baut denselben Stand
+  formularAusfuellen(dok);
+  knopfMitText(dok, 'Abbrechen').click();
+  assert.deepEqual(titelIm(dok), ['Erfunden Neu B']);
+});
+
+test('Spec 006, 6-5a: neuer Tag in derselben Woche wechselt erst nach dem Speichern, der gewählte Tag bleibt', () => {
+  const plan = mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Donnerstag'), erfundeneEinheit('2027-01-01', 'Erfunden Freitag')]);
+  const { dok, seite, gespeichert } = mitFeedback(plan);
+  formularAusfuellen(dok);
+  const datum = dok.getElementById('datum').textContent;
+  const woche = wocheZustand(dok);
+  seite.heuteSetzen('2027-01-01');
+  assert.equal(dok.getElementById('datum').textContent, datum, 'Datum bleibt, solange das Formular offen ist');
+  assert.equal(wocheZustand(dok), woche, 'Woche bleibt');
+  assert.equal(formulare(dok).length, 1);
+
+  knopfMitText(dok, 'Feedback speichern').click();
+  assert.equal(gespeichert.length, 1);
+  assert.equal(dok.getElementById('datum').textContent, datumLang('2027-01-01'), 'jetzt das neue Datum');
+  assert.equal(gewaehlterTagIn(dok), HEUTE, 'der gewählte Tag bleibt in derselben Woche');
+  assert.deepEqual(titelIm(dok), ['Erfunden Donnerstag']);
+  assert.equal(feedbackKnoepfe(dok)[0].textContent, 'Feedback ändern');
+  assert.equal(dok.activeElement, feedbackKnoepfe(dok)[0], 'Fokus auf «Feedback ändern»');
+});
+
+test('Spec 006, 6-5a: neue Woche bei offenem Formular; die Antwort des Laders geht nicht verloren, auch nach zwei neuen Tagen', () => {
+  const { dok, seite } = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]));
+  formularAusfuellen(dok);
+  seite.heuteSetzen('2027-01-04');
+  seite.planSetzen({ zustand: 'laden' });
+  seite.planSetzen({ zustand: 'da', daten: erfundenerPlan(erfundeneEinheit('2027-01-05', 'Erfunden Dienstag')) });
+  seite.heuteSetzen('2027-01-05'); // gleiche Woche wie der gemerkte Tag: der geladene Plan bleibt
+  assert.deepEqual(titelIm(dok), ['Erfunden Alt'], 'bis zum Schliessen die alte Ansicht');
+
+  knopfMitText(dok, 'Abbrechen').click();
+  assert.deepEqual(titelIm(dok), ['Erfunden Dienstag'], 'der neue Plan, nicht «Plan wird geladen»');
+  assert.equal(dok.getElementById('woche').children[0].getAttribute('data-datum'), '2027-01-04');
+  assert.equal(gewaehlterTagIn(dok), '2027-01-05', 'in der neuen Woche gilt der neue Tag');
+  assert.equal(dok.getElementById('datum').textContent, datumLang('2027-01-05'));
+  assert.equal(dok.activeElement, ersteZeile(dok), 'den alten Knopf gibt es nicht mehr: erste Zeile');
+});
+
+test('Spec 006, 6-5a: ein gemerkter Ladefehler zeigt nach dem Schliessen «Plan nicht geladen» mit «Nochmals versuchen»', () => {
+  const { dok, seite } = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]));
+  formularAusfuellen(dok);
+  seite.heuteSetzen('2027-01-04');
+  seite.planSetzen({ zustand: 'fehler' });
+  assert.deepEqual(titelIm(dok), ['Erfunden Alt']);
+  knopfMitText(dok, 'Abbrechen').click();
+  assert.deepEqual(titelIm(dok), [FEHLER_TITEL]);
+  assert.ok(dok.getElementById('training').finden((e) => e.getAttribute('data-fokus') === 'nochmals')[0], '«Nochmals versuchen»');
+});
+
+test('Spec 006, 6-5a: wirft der nachgeholte Bau, steht «Plan fehlerhaft», ohne Inhalt in der Konsole; der Speicherer läuft weiter', async (t) => {
+  const meldungen = t.mock.method(console, 'error', () => {});
+  const werfend = { schema: 1, get einheiten() { throw new Error('erfundener Inhalt'); } };
+  for (const beide of [false, true]) {
+    const dok = dokumentErstellen(kennungenAus(geruest));
+    const geschrieben = [];
+    let seite = null;
+    const speicherer = rueckmeldungSpeichererErstellen({
+      schreiben: async (schluessel) => { geschrieben.push(schluessel); },
+      melden: (meldung) => seite.speicherMelden(meldung),
+      zeitgeber: { setTimeout: () => 0, clearTimeout: () => {} },
+    });
+    const feedback = { jetzt: () => new Date('2026-12-31T17:00:00.000Z'), speichern: speicherer.speichern };
+    seite = startseiteAufbauen(dok, mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]), HEUTE, { feedback });
+    formularAusfuellen(dok);
+    seite.planSetzen({ zustand: 'da', daten: werfend, hintergrund: true });
+    // «beide»: auch der Ersatzbau wirft (die Woche lässt sich nicht bauen)
+    if (beide) dok.getElementById('woche').replaceChildren = () => { throw new Error('erfundener Inhalt'); };
+    knopfMitText(dok, 'Feedback speichern').click();
+    await new Promise((fertig) => { setImmediate(fertig); });
+    if (!beide) assert.deepEqual(titelIm(dok), [UNLESBAR_TITEL]);
+    speicherer.speichern('rueckmeldung/2026-12-30_erfunden-zweit', { erfunden: true });
+    await new Promise((fertig) => { setImmediate(fertig); });
+    assert.deepEqual(geschrieben, ['rueckmeldung/2026-12-31_erfunden-zurueck', 'rueckmeldung/2026-12-30_erfunden-zweit'],
+      `zweites Speichern geht noch hinaus (beide: ${beide})`);
+  }
+  assert.ok(meldungen.mock.calls.length >= 3);
+  for (const aufruf of meldungen.mock.calls) {
+    assert.deepEqual(aufruf.arguments, ['CanDo: Plan lässt sich nicht anzeigen'], 'nur der feste Satz, nie Inhalte');
+  }
+});
+
+test('Spec 006, 6-5a: «Training schliessen» und Tag wählen holen den wartenden Stand nach, mit Fokus', () => {
+  // Training schliessen
+  const zu = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]));
+  hauptknopf(zu.dok).click();
+  formularAusfuellen(zu.dok);
+  zu.seite.planSetzen(neuerStand(erfundeneEinheit(HEUTE, 'Erfunden Neu')));
+  knopfMitText(zu.dok, 'Training schliessen').click();
+  assert.deepEqual(titelIm(zu.dok), ['Erfunden Neu']);
+  assert.equal(formulare(zu.dok).length, 0);
+  assert.equal(schritteBereich(zu.dok).hidden, true);
+  assert.equal(zu.dok.activeElement, knopfMitText(zu.dok, 'Training ansehen'));
+
+  // Tag wählen, gleiche Woche: der neue Knopf des Tags bekommt den Fokus
+  const tag = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]));
+  formularAusfuellen(tag.dok);
+  tag.seite.planSetzen(neuerStand(erfundeneEinheit(HEUTE, 'Erfunden Neu'), erfundeneEinheit('2026-12-30', 'Erfunden Mittwoch neu', 'erfunden-mi')));
+  const mittwoch = tagIn(tag.dok, '2026-12-30');
+  mittwoch.focus();
+  mittwoch.click();
+  assert.deepEqual(titelIm(tag.dok), ['Erfunden Mittwoch neu']);
+  assert.equal(gewaehlterTagIn(tag.dok), '2026-12-30');
+  assert.notEqual(tagIn(tag.dok, '2026-12-30'), mittwoch, 'die Woche ist neu gebaut');
+  assert.equal(tag.dok.activeElement, tagIn(tag.dok, '2026-12-30'));
+
+  // Tag wählen, wartende neue Woche: es gilt der neue Tag, Fokus auf die erste Zeile
+  const neu = mitFeedback(mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]));
+  formularAusfuellen(neu.dok);
+  neu.seite.heuteSetzen('2027-01-04');
+  neu.seite.planSetzen({ zustand: 'da', daten: erfundenerPlan(erfundeneEinheit('2027-01-04', 'Erfunden Montag')) });
+  const alterTag = tagIn(neu.dok, '2026-12-30');
+  alterTag.focus();
+  alterTag.click();
+  assert.equal(gewaehlterTagIn(neu.dok), '2027-01-04');
+  assert.deepEqual(titelIm(neu.dok), ['Erfunden Montag']);
+  assert.equal(neu.dok.activeElement, ersteZeile(neu.dok));
+});
+
+test('Spec 006, 6-5a: «Kurs fällt aus?» holt den wartenden Stand nach und schaltet um', () => {
+  const MI_HEUTE = '2026-12-30';
+  const dok = dokumentErstellen(kennungenAus(geruest));
+  const daten = testdatenErstellen(MI_HEUTE);
+  const seite = startseiteAufbauen(dok, daten, MI_HEUTE, { feedback: { jetzt: () => new Date(), speichern: () => {} } });
+  formularAusfuellen(dok);
+  const neuerPlan = JSON.parse(JSON.stringify(daten.plan));
+  const kurs = neuerPlan.einheiten.find((e) => e.ausweich && e.datum === MI_HEUTE);
+  kurs.ausweich.titel = 'Erfundenes Ausweichtraining neu';
+  seite.planSetzen({ zustand: 'da', daten: neuerPlan, hintergrund: true });
+  ausweichKnoepfe(dok)[0].click();
+  assert.equal(formulare(dok).length, 0);
+  assert.ok(titelIm(dok).includes('Erfundenes Ausweichtraining neu'), 'der neue Stand, schon umgeschaltet');
+  assert.equal(dok.activeElement, ausweichKnoepfe(dok)[0], 'Fokus auf «Zurück zum Kurs»');
+});
+
+test('Spec 006, 6-5a: ein anderes Formular bei wartendem Stand öffnet mit den neuen Daten; fehlt oder gesperrt: Fokus', () => {
+  const a = erfundeneEinheit(HEUTE, 'Erfunden A', 'erfunden-a');
+  const b = erfundeneEinheit(HEUTE, 'Erfunden B', 'erfunden-b');
+  // Die Einheit gibt es noch, mit neuem Titel
+  const da = mitFeedback(mitPlan([a, b]));
+  formularAusfuellen(da.dok);
+  da.seite.planSetzen(neuerStand(a, { ...b, titel: 'Erfunden B neu' }));
+  feedbackKnoepfe(da.dok)[0].click(); // der Knopf von B aus der alten Ansicht
+  assert.equal(formulare(da.dok).length, 1);
+  assert.equal(imTraining(da.dok, 'formular-einheit')[0].textContent, 'Erfunden B neu');
+  assert.equal(da.dok.activeElement, imTraining(da.dok, 'formular-titel')[0]);
+
+  // Die Einheit fehlt im neuen Stand
+  const weg = mitFeedback(mitPlan([a, b]));
+  formularAusfuellen(weg.dok);
+  weg.seite.planSetzen(neuerStand(a));
+  feedbackKnoepfe(weg.dok)[0].click();
+  assert.equal(formulare(weg.dok).length, 0);
+  assert.equal(weg.dok.activeElement, ersteZeile(weg.dok));
+
+  // Der Knopf ist inzwischen gesperrt (die Rückmeldungen laden): kein Formular, Fokus darauf
+  const gesperrt = mitFeedback(mitPlan([a, b]));
+  formularAusfuellen(gesperrt.dok);
+  const alterKnopf = feedbackKnoepfe(gesperrt.dok)[0];
+  gesperrt.seite.planSetzen(neuerStand(a, b));
+  gesperrt.seite.rueckmeldungenSetzen({ zustand: 'laden' });
+  alterKnopf.click();
+  assert.equal(formulare(gesperrt.dok).length, 0);
+  const knopfB = feedbackKnoepfe(gesperrt.dok).find((k) => k.getAttribute('data-fokus') === 'feedback:rueckmeldung/2026-12-31_erfunden-b');
+  assert.equal(knopfB.getAttribute('aria-disabled'), 'true');
+  assert.equal(gesperrt.dok.activeElement, knopfB);
+});
+
+test('Spec 006, 6-5a: rueckmeldungenSetzen bei wartendem Stand lässt alte Ansicht und Formular stehen', () => {
+  const daten = mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]);
+  const { dok, seite } = mitFeedback(daten);
+  const notiz = formularAusfuellen(dok);
+  seite.planSetzen(neuerStand(erfundeneEinheit(HEUTE, 'Erfunden Neu')));
+  seite.rueckmeldungenSetzen({ zustand: 'da', daten: [] });
+  assert.deepEqual(titelIm(dok), ['Erfunden Alt']);
+  assert.equal(imTraining(dok, 'notiz')[0], notiz);
+  assert.equal(notiz.value, 'Erfundene Notiz');
+});
+
+test('Spec 006, 6-5a: späte Meldung «gespeichert» nach «Abbrechen» und Neubau zeigt «Feedback ändern»', () => {
+  const dok = dokumentErstellen(kennungenAus(geruest));
+  const gesendet = [];
+  const feedback = { jetzt: () => new Date('2026-12-31T17:00:00.000Z'), speichern: (schluessel, dokument) => gesendet.push({ schluessel, dokument }) };
+  const seite = startseiteAufbauen(dok, mitPlan([erfundeneEinheit(HEUTE, 'Erfunden Alt')]), HEUTE, { feedback });
+  formularAusfuellen(dok);
+  knopfMitText(dok, 'Feedback speichern').click();
+  seite.planSetzen(neuerStand(erfundeneEinheit(HEUTE, 'Erfunden Neu')));
+  knopfMitText(dok, 'Abbrechen').click();
+  assert.deepEqual(titelIm(dok), ['Erfunden Neu']);
+  assert.equal(feedbackKnoepfe(dok)[0].textContent, 'Feedback geben');
+  seite.speicherMelden({ zustand: 'gespeichert', ...gesendet[0] });
+  assert.equal(feedbackKnoepfe(dok)[0].textContent, 'Feedback ändern');
+  assert.deepEqual(titelIm(dok), ['Erfunden Neu']);
 });

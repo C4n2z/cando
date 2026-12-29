@@ -506,7 +506,7 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
   };
   aufklappen(wahl.offen);
   knopf.addEventListener('click', () => {
-    // «Training schliessen» schliesst auch ein offenes Formular (die Nachfrage kommt in 6-5)
+    // «Training schliessen» schliesst auch ein offenes Formular (die Nachfrage kommt in 6-5b)
     if (!schritte.hidden && wahl.trainingSchliessen?.()) return;
     aufklappen(schritte.hidden);
   });
@@ -620,8 +620,8 @@ const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
  *   rueckmeldungenSetzen bekommt den Stand der Rückmeldungen ({ zustand: 'laden' | 'fehler' } oder
  *   { zustand: 'da', daten }), gespeichertMelden ein gespeichertes Dokument ({ schluessel, dokument }).
  *   speicherMelden bekommt jede Meldung des Speicherers aus rueckmeldungspeicher.js.
- *   Ein offenes Formular bleibt bei planSetzen und rueckmeldungenSetzen stehen, solange es seine
- *   Einheit noch gibt.
+ *   Ist ein Formular offen, merken sich planSetzen und heuteSetzen den neuen Stand nur. Gebaut wird
+ *   erst, wenn es gespeichert oder geschlossen ist. Bei rueckmeldungenSetzen bleibt es stehen.
  */
 export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () => {}, feedback = null } = {}) {
   let heuteIso = heuteStart;
@@ -641,6 +641,13 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   let formular = null;
   // Selbst gespeicherte Dokumente: Schlüssel → Dokument (siehe eigeneDarueber)
   const eigene = new Map();
+  // Ein offenes Formular geht nie verloren (Spec 006, Abschnitt 4): Neuer Plan und neuer Tag
+  // werden nur gemerkt und erst gebaut, wenn das Formular zu ist (siehe nachholen).
+  // «tagWartet»: der neue Tag, noch nicht angezeigt. «wartetOffen»: alle gemerkten Stände kamen
+  // vom stillen Neuladen, dann bleiben offene Schritte offen.
+  let neubauWartet = false;
+  let tagWartet = null;
+  let wartetOffen = true;
   const zeile = dokument.getElementById('tageszeile');
   const woche = dokument.getElementById('woche');
   const bereich = dokument.getElementById('training');
@@ -678,13 +685,86 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
 
   const schritteOffen = () => dokument.getElementById('schritte')?.hidden === false;
 
-  /** Neu bauen und den Fokus auf «Feedback geben» bzw. «Feedback ändern» dieser Einheit. */
+  /**
+   * Training neu zeigen. Fällt dabei die Einheit des Formulars weg, während ein Neubau wartet,
+   * wird er gleich danach nachgeholt. Den Fokus setzt der Aufrufer erst danach.
+   */
+  function bauen(offen) {
+    zeigen(offen);
+    if (formular === null && neubauWartet) nachholen(offen);
+  }
+
+  /**
+   * Woche und Training aus «stand» bauen, ohne dass ein Fehler nach aussen geht: Wirft der Bau,
+   * gilt der Plan als unlesbar. Wirft auch das, bleibt es bei der Zeile in der Konsole.
+   * Nie Inhalte in die Konsole. So läuft zum Beispiel der Speicherer nach «gespeichert» weiter.
+   */
+  function sicherNeuBauen(offen) {
+    try {
+      neuBauen(offen);
+      return;
+    } catch {
+      console.error('CanDo: Plan lässt sich nicht anzeigen');
+    }
+    stand = { zustand: 'unlesbar' };
+    try {
+      neuBauen(false);
+    } catch {
+      console.error('CanDo: Plan lässt sich nicht anzeigen');
+    }
+  }
+
+  /**
+   * Gemerkten Tag und Stand anzeigen. Der gewählte Tag bleibt, wenn er in der Woche des neuen
+   * Tags liegt (so findet der Fokus «Feedback ändern»), sonst gilt der neue Tag.
+   * «offen»: Schritte bleiben offen, wenn alle gemerkten Stände vom stillen Neuladen kamen.
+   */
+  function nachholen(offen) {
+    const tag = tagWartet;
+    const schritteBleiben = offen && wartetOffen;
+    // Zuerst zurücksetzen, damit nie doppelt gebaut wird
+    neubauWartet = false;
+    tagWartet = null;
+    wartetOffen = true;
+    fokusOffen = null;
+    if (tag !== null) {
+      heuteIso = tag;
+      if (montagVon(gewaehlterTag) !== montagVon(heuteIso)) gewaehlterTag = heuteIso;
+      dokument.getElementById('datum').textContent = datumLang(heuteIso);
+    }
+    sicherNeuBauen(schritteBleiben);
+  }
+
+  /** Formular zu. Wartet ein Neubau, kommt er jetzt, sonst wird nur das Training neu gezeigt. */
+  function formularSchliessen(offen) {
+    formular = null;
+    if (neubauWartet) nachholen(offen);
+    else zeigen(offen);
+  }
+
+  /** Fokus auf das Bedienelement mit dieser Kennung, sonst auf die erste Zeile im Training. */
+  function fokusNach(kennung) {
+    const ziel = fokusSuchen(bereich, kennung);
+    if (ziel && !ziel.closest?.('[hidden]')) ziel.focus();
+    else ersteZeileFokussieren();
+  }
+
+  /** Formular zu, neu bauen und den Fokus auf «Feedback geben» bzw. «Feedback ändern» dieser Einheit. */
   function zuFeedbackKnopf(schluessel) {
-    zeigen(schritteOffen());
-    fokusSuchen(bereich, `feedback:${schluessel}`)?.focus();
+    formularSchliessen(schritteOffen());
+    fokusNach(`feedback:${schluessel}`);
   }
 
   function formularOeffnen(einheit, knopf, anzeige) {
+    // Wartet ein Neubau, stammt der Knopf aus der alten Ansicht: erst neu bauen, dann mit den
+    // aktuellen Daten öffnen. Gesperrt bekommt er den Fokus, fehlt er, die erste Zeile.
+    if (neubauWartet) {
+      formularSchliessen(schritteOffen());
+      const aktuell = fokusSuchen(bereich, `feedback:${knopf.schluessel}`);
+      if (aktuell && aktuell.getAttribute('aria-disabled') !== 'true') aktuell.click();
+      else fokusNach(`feedback:${knopf.schluessel}`);
+      return;
+    }
     const neu = formularErstellen(dokument, {
       einheit,
       knopf,
@@ -692,12 +772,9 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       liste: rueckmeldungStand.zustand === 'da' ? rueckmeldungenOrdnen(rueckmeldungStand.daten) : [],
       jetzt: feedback.jetzt,
       speichern: (schluessel, dokumentNeu) => feedback.speichern(schluessel, dokumentNeu),
-      abbrechen: () => {
-        formular = null;
-        zuFeedbackKnopf(knopf.schluessel);
-      },
+      abbrechen: () => zuFeedbackKnopf(knopf.schluessel),
     });
-    // Ein anderes offenes Formular schliesst ohne Nachfrage (die Nachfrage kommt in 6-5)
+    // Ein anderes offenes Formular schliesst ohne Nachfrage (die Nachfrage kommt in 6-5b)
     formular = { schluessel: knopf.schluessel, platziert: false, ...neu };
     zeigen(schritteOffen());
     formular?.fokussieren();
@@ -728,9 +805,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   /** «Training schliessen» bei offenem Formular: beides zu. true, wenn es so war. */
   function trainingSchliessen() {
     if (formular === null) return false;
-    formular = null;
-    zeigen(false);
-    fokusSuchen(bereich, 'training')?.focus();
+    formularSchliessen(false);
+    fokusNach('training');
     return true;
   }
 
@@ -796,20 +872,35 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   function umschalten(schluessel) {
     if (gewaehlt.has(schluessel)) gewaehlt.delete(schluessel);
     else gewaehlt.add(schluessel);
-    formular = null; // gilt für Kurs oder Ausweichtraining, nicht für beide
-    zeigen(schritteOffen());
-    fokusSuchen(bereich, `ausweich:${schluessel}`)?.focus();
+    // Das Formular gilt für Kurs oder Ausweichtraining, nicht für beide. Ein wartender Neubau
+    // kommt nach der neuen Wahl (neuBauen lässt sie nur, wenn es das Ausweichtraining noch gibt).
+    formularSchliessen(schritteOffen());
+    fokusNach(`ausweich:${schluessel}`);
   }
 
   // Nur Woche und Training ändern sich, der Kopfbereich bleibt auf heute.
   function waehlen(iso) {
     for (const { iso: tagIso, knopf } of knoepfe) knopf.setAttribute('aria-pressed', String(tagIso === iso));
     gewaehlterTag = iso;
+    if (neubauWartet) {
+      // Die Tagesknöpfe werden neu gebaut: Der Fokus sucht denselben Tag, sonst die erste Zeile
+      const gemerkt = fokusMerken();
+      formularSchliessen(false);
+      fokusZurueck(gemerkt);
+      return;
+    }
     formular = null;
     zeigen(false);
   }
 
   function planSetzen(neu) {
+    // Offenes Formular: nur merken, gebaut wird beim Schliessen
+    if (formular !== null) {
+      stand = neu;
+      neubauWartet = true;
+      wartetOffen &&= neu?.hintergrund === true;
+      return;
+    }
     const gemerkt = fokusMerken();
     const offen = neu.hintergrund === true && dokument.getElementById('schritte')?.hidden === false;
     stand = neu;
@@ -836,13 +927,23 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
 
   // Neuer Tag (zum Beispiel nach Mitternacht): Datum, Woche und Training auf den neuen Tag.
   // In einer neuen Woche gilt der alte Plan nicht mehr: Dann steht «Plan wird geladen».
+  // Offenes Formular: Der neue Tag wird nur gemerkt. In einer neuen Woche gilt der Stand trotzdem
+  // sofort als «laden», damit die folgende Antwort des Laders ihn ersetzt und nichts sie überschreibt.
   function heuteSetzen(iso) {
+    if (formular !== null) {
+      const bisher = tagWartet ?? heuteIso;
+      if (iso === bisher) return;
+      if (montagVon(iso) !== montagVon(bisher)) stand = { zustand: 'laden' };
+      tagWartet = iso;
+      neubauWartet = true;
+      wartetOffen = false;
+      return;
+    }
     if (iso === heuteIso) return;
     const gemerkt = fokusMerken();
     if (montagVon(iso) !== montagVon(heuteIso)) stand = { zustand: 'laden' };
     heuteIso = iso;
     gewaehlterTag = iso;
-    formular = null; // ein offenes Formular schützt erst 6-5 beim neuen Tag
     dokument.getElementById('datum').textContent = datumLang(iso);
     neuBauen(false);
     fokusZurueck(gemerkt);
@@ -875,7 +976,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     if (neu?.zustand !== 'da' && neu?.zustand === rueckmeldungStand.zustand) return;
     const gemerkt = fokusMerken();
     rueckmeldungStand = eigeneDarueber(neu);
-    zeigen(schritteOffen());
+    bauen(schritteOffen());
     fokusZurueck(gemerkt);
   }
 
@@ -886,7 +987,6 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     eigene.set(schluessel, gespeichert);
     if (formular?.schluessel === schluessel && formular.gleicheEingaben(gespeichert)) {
       rueckmeldungStand = eigeneDarueber(rueckmeldungStand);
-      formular = null;
       zuFeedbackKnopf(schluessel);
       return;
     }
