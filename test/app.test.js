@@ -1160,3 +1160,38 @@ test('6-7: claude.use("dictation") liefert null, etwas Falsches oder hängt: For
   assert.ok(haengt.training().finden((e) => e.classList.contains('sprechen'))[0].classList.contains('sprechen--platz'));
   assert.equal(haengt.training().finden((e) => e.classList.contains('formular')).length, 1);
 });
+
+test('Spec 006, Kriterium 2 und 12: nach dem Neuladen ist das Feedback da, mit gesprochener und getippter Notiz, und lässt sich ändern', async () => {
+  // Gespeichertes geht in einen erfundenen Datenspeicher, den ein zweiter Start (anderes Gerät) liest
+  const ablage = new Map();
+  const abfrage = () => ({
+    docs: [...ablage].map(([schluessel, daten]) => ({ exists: true, id: schluessel.split('/')[1], data: () => daten })),
+    metadata: { fromCache: false },
+  });
+  const schreiben = async (schluessel, dokument) => { ablage.set(schluessel, JSON.parse(JSON.stringify(dokument))); };
+  const nachbau = diktatNachbauen();
+  const erstes = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: abfrage, schreiben, diktat: nachbau.api });
+  await warten();
+  ausfuellen(erstes, 'Getippt erfunden.');
+  imTraining(erstes, 'sprechen-knopf')[0].click();
+  nachbau.zustand('listening');
+  nachbau.sagen(' Gesprochen erfunden.');
+  formularHauptknopf(erstes).click();
+  await warten();
+  await warten();
+  assert.equal(ablage.size, 1);
+
+  const zweites = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: abfrage, schreiben });
+  await warten();
+  assert.equal(zweites.feedbackKnopf().textContent, 'Feedback ändern');
+  zweites.feedbackKnopf().click();
+  const notiz = imTraining(zweites, 'notiz')[0];
+  assert.equal(notiz.value, 'Getippt erfunden. Gesprochen erfunden.');
+  assert.equal(imTraining(zweites, 'skala-wert')[6].getAttribute('aria-pressed'), 'true');
+  imTraining(zweites, 'skala-wert')[4].click();
+  formularHauptknopf(zweites).click();
+  await warten();
+  assert.equal(zweites.geschrieben.length, 1);
+  assert.equal(zweites.geschrieben[0].dokument.anstrengung, 5);
+  assert.equal(zweites.geschrieben[0].dokument.notiz, 'Getippt erfunden. Gesprochen erfunden.');
+});

@@ -758,3 +758,32 @@ test('Nachfrage: Eingaben während der offenen Frage ändern den Satz sofort (No
   tippen(g.notiz(), '');
   assert.equal(satzVon(g), SATZ_SPEICHERT);
 });
+
+test('Spec 006, Kriterium 1: Anstrengung und zwei Gewichte mit stimmenden Gewichten sind mit 5 Berührungen gespeichert', () => {
+  const plan = {
+    schema: 1,
+    einheiten: [{
+      id: 'erfunden-kraft', datum: HEUTE, art: 'kraft', titel: 'Erfundene Kraft',
+      schritte: [
+        { text: 'Erfundenes Drücken', uebung: 'druecken', runden: 3, wiederholungen: { von: 6, bis: 8 }, gewicht: { kg: 50 }, steigerung: 2.5 },
+        { text: 'Erfundenes Rudern', uebung: 'rudern', runden: 3, wiederholungen: { von: 8, bis: 10 }, gewicht: { kg: 40 }, steigerung: 2.5 },
+      ],
+    }],
+  };
+  const einheit = planPruefen(plan, HEUTE).einheiten[0];
+  const f = bauen({ einheit });
+  // Berührung 1 ist «Feedback geben» (öffnet dieses Formular), dann:
+  let beruehrungen = 1;
+  const tippen = (knopf) => { beruehrungen += 1; knopf.click(); };
+  tippen(f.werte()[6]); // Anstrengung 7
+  const ergebnisse = f.finden('ergebnis');
+  tippen(ergebnisse[2]); // Drücken: alle Sätze 8
+  tippen(ergebnisse[4]); // Rudern: 8 bis 9
+  tippen(f.knopfMit('Feedback speichern'));
+  assert.ok(beruehrungen <= 10);
+  assert.equal(beruehrungen, 5);
+  assert.equal(f.gespeichertListe.length, 1);
+  assert.deepEqual(f.gespeichertListe[0].dokument.uebungen.map((u) => [u.uebung, u.kg, u.ergebnis]), [
+    ['druecken', 50, 'oben'], ['rudern', 40, 'mitte'],
+  ]);
+});
