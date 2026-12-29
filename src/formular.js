@@ -96,9 +96,11 @@ export function feedbackKnopfBestimmen({ einheit, tagIso, heuteIso, doppelt = ne
 /**
  * Was bei einer Einheit mit gespeicherter Rückmeldung steht: das Wort «Erledigt» und ruhig
  * zum Beispiel «Ausweichtraining» und «Anstrengung 7 von 10». Gilt vor «erledigt» aus dem Plan.
+ * Spec 007: Ohne Rückmeldung, aber mit Auswertung («mitAuswertung») steht «Erledigt» ohne ruhige Angaben.
+ * Reihenfolge: Rückmeldung vor Auswertung vor «erledigt» aus dem Plan (null heisst: der Plan entscheidet).
  */
-export function erledigtBestimmen(bestehend) {
-  if (!istObjekt(bestehend)) return null;
+export function erledigtBestimmen(bestehend, mitAuswertung = false) {
+  if (!istObjekt(bestehend)) return mitAuswertung === true ? { wort: ERLEDIGT_WORT, ruhig: [] } : null;
   const ruhig = [];
   if (bestehend.ausweich === true) ruhig.push('Ausweichtraining');
   if (Number.isInteger(bestehend.anstrengung)) ruhig.push(`Anstrengung ${bestehend.anstrengung} von 10`);
