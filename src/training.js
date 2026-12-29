@@ -153,6 +153,8 @@ function inhaltBestimmen(einheit, art) {
     schritte: Array.isArray(einheit.schritte) ? einheit.schritte : [],
     anzeigen: Array.isArray(einheit.anzeigen) ? einheit.anzeigen : [],
     warum: warumBestimmen(einheit),
+    // Geprüft aus planPruefen. Beim Ausweichtraining dessen eigene oder null, nie die des Kurses.
+    belastung: einheit.belastung ?? null,
     ohneSchritteSatz: art === 'kurs' ? KURS_OHNE_SCHRITTE_SATZ : OHNE_SCHRITTE_SATZ,
   };
 }

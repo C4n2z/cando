@@ -212,6 +212,21 @@ test('Kurs fällt aus: nichts wird vom Kurs geliehen (Regel 7)', () => {
     ['Einheit ohne Titel', 'Dauer unbekannt', [], null]);
 });
 
+test('Kurs fällt aus: Körperbild nur aus der Belastung des Ausweichtrainings (Spec 005)', () => {
+  const KURS_BELASTUNG = { gesaess: 2, schultern: 1 };
+  const wahl = new Set(['id:erfunden-kurs']);
+  const zeigen = (ausweich, gewaehlt) => trainingBestimmen(
+    geprueft([kursMit(HEUTE, ausweich, { belastung: KURS_BELASTUNG })]), HEUTE, HEUTE, gewaehlt,
+  ).einheiten[0].belastung;
+  assert.deepEqual(zeigen(AUSWEICH, new Set()).worte, ['Viel: Gesäss', 'Etwas: Schultern'], 'Kurs zeigt seine eigene');
+  assert.equal(zeigen(AUSWEICH, wahl), null, 'Ausweichtraining ohne Belastung: kein Körperbild');
+  assert.equal(zeigen({ ...AUSWEICH, belastung: { knie: 2, brust: 'viel' } }, wahl), null, 'nur ungültige: kein Körperbild');
+  assert.deepEqual(zeigen({ ...AUSWEICH, belastung: { waden: 2 } }, wahl).worte, ['Viel: Waden']);
+  // Auch ungeprüft: ein leeres Ausweichtraining übernimmt die Belastung des Kurses nicht
+  const [ungeprueft] = trainingBestimmen([kursMit(HEUTE, {}, { belastung: KURS_BELASTUNG })], HEUTE, HEUTE, wahl).einheiten;
+  assert.equal(ungeprueft.belastung, null);
+});
+
 test('Kurs fällt aus: Schlüssel über die id, auch wenn sich die Reihenfolge ändert', () => {
   assert.equal(einheitSchluessel({ id: ' a ' }, HEUTE, 0), 'id:a');
   assert.equal(einheitSchluessel({ id: '' }, HEUTE, 1), `${HEUTE}#1`);
