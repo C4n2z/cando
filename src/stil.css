@@ -1234,6 +1234,76 @@ textarea:focus-visible {
   opacity: 1;
 }
 
+/* Spec 006, Abschnitt 5: vorläufig Gesprochenes, ruhig und kursiv mit «…»; leer ohne Abstand */
+.notiz-vorlaeufig {
+  margin-top: 6px;
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.4;
+  color: var(--nebentext);
+}
+
+.notiz-vorlaeufig:empty {
+  margin-top: 0;
+}
+
+/* Zeile «Notiz sprechen»: Knopf und ruhiger Satz, bricht um, sobald der Satz nicht daneben passt.
+   Solange claude.use("dictation") läuft, hält sie 44 px frei, damit nichts springt. */
+.sprechen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+  margin-top: 4px;
+}
+
+.sprechen--platz {
+  min-height: 44px;
+}
+
+.sprechen[hidden],
+.sprechen-knopf[hidden] {
+  display: none;
+}
+
+/* Zurückhaltend wie «Abbrechen»: rote Schrift ohne Fläche, 44 px hoch, links */
+.sprechen-knopf {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-left: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--rot-haupt);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sprechen-symbol {
+  flex: none;
+}
+
+.sprechen-satz,
+.sprechen-hinweis {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nebentext);
+}
+
+/* Die Statuszeile bleibt auch leer im Baum, damit Vorlesegeräte neuen Text ansagen */
+.sprechen-hinweis:empty {
+  display: none;
+}
+
+/* Der Satz zur Tastatur steht allein in der Zeile, mittig in den freien 44 px */
+.sprechen-hinweis {
+  flex-basis: 100%;
+  padding: 4px 0;
+}
+
 .formular .hauptknopf {
   margin-top: 20px;
 }

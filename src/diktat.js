@@ -155,7 +155,10 @@ export function diktatErstellen({ zeitgeber = globalThis } = {}) {
         aktuell = null;
         sicher(rufe.zustand, 'idle');
       }
-      if (wartend === sitzung) wartend = null;
+      if (wartend === sitzung) {
+        wartend = null;
+        sicher(rufe.zustand, 'idle');
+      }
       folgen(sitzung, code);
     });
     return true;
