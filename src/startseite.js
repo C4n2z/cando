@@ -43,16 +43,19 @@ function kopfFuellen(dokument, kopf, heuteIso) {
 /**
  * Knopf für einen Tag der Woche. Sichtbar sind Kürzel und Kurzwort,
  * Vorlesegeräte hören einen ganzen Satz, zum Beispiel «Donnerstag, heute, Locker».
+ * «offen»: Es ist noch unklar, ob es einen Plan gibt (laden, Ladefehler). Dann steht
+ * kein Kurzwort da, und Vorlesegeräte hören diesen Text statt «kein Plan».
  */
-function tagKnopf(dokument, tag, wort) {
+function tagKnopf(dokument, tag, wort, offen = '') {
   const knopf = element(dokument, 'button', 'tag');
   knopf.type = 'button';
   knopf.setAttribute('data-datum', tag.iso);
   if (tag.istHeute) knopf.setAttribute('aria-current', 'date');
 
-  const vorlesen = `${tag.name}${tag.istHeute ? ', heute' : ''}, ${wort ?? 'kein Plan'}`;
+  const vorlesen = `${tag.name}${tag.istHeute ? ', heute' : ''}, ${offen || (wort ?? 'kein Plan')}`;
   const kuerzel = element(dokument, 'span', 'tag-kuerzel', tag.kuerzel);
-  const wortTeil = element(dokument, 'span', 'tag-wort', wort ?? '–');
+  // Geschütztes Leerzeichen, damit der Knopf gleich hoch bleibt
+  const wortTeil = element(dokument, 'span', 'tag-wort', offen ? ' ' : (wort ?? '–'));
   kuerzel.setAttribute('aria-hidden', 'true');
   wortTeil.setAttribute('aria-hidden', 'true');
   knopf.append(kuerzel, wortTeil, element(dokument, 'span', 'nur-vorlesen', vorlesen));
@@ -407,6 +410,9 @@ function wochenplanAus(stand, heuteIso) {
   return wochenplan;
 }
 
+/** Solange unklar ist, ob es einen Plan gibt, hören Vorlesegeräte bei jedem Tag diesen Text. */
+const OFFEN = { laden: LADEN_TITEL, fehler: FEHLER_TITEL };
+
 /** Satz für Vorlesegeräte, wenn kein Plan zu zeigen ist. */
 const ANSAGE = {
   laden: LADEN_TITEL,
@@ -438,7 +444,7 @@ export function startseiteErstellen(dokument, heuteIso, kopf, { nochmals = () =>
 
   function wocheBauen() {
     knoepfe = wocheBerechnen(heuteIso).map((tag) => {
-      const knopf = tagKnopf(dokument, tag, tagWort(wochenplan.einheiten, tag.iso));
+      const knopf = tagKnopf(dokument, tag, tagWort(wochenplan.einheiten, tag.iso), OFFEN[wochenplan.zustand]);
       knopf.setAttribute('aria-pressed', String(tag.iso === gewaehlterTag));
       knopf.addEventListener('click', () => waehlen(tag.iso));
       return { iso: tag.iso, knopf };

@@ -55,7 +55,9 @@ test('Artefakt: «Plan wird geladen», dann der Plan; Kopf ohne Tagesform, keine
   const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')));
   assert.equal(t.text(), 'Plan wird geladen');
   assert.equal(t.dokument.getElementById('tageszeile').textContent, 'Plan wird geladen');
-  assert.ok(t.dokument.getElementById('woche').children.every((k) => k.textContent.includes('–')), 'sieben «–» beim Laden');
+  const tage = () => t.dokument.getElementById('woche').children;
+  assert.ok(tage().every((k) => !k.textContent.includes('–') && !k.textContent.includes('kein Plan')), 'beim Laden kein «–»');
+  assert.match(t.tag('2026-12-31').textContent, /Donnerstag, heute, Plan wird geladen$/);
   assert.equal(t.dokument.documentElement.dataset.umgebung, 'artefakt');
   assert.equal(t.dokument.getElementById('karten-bereich').hidden, true);
   assert.equal(t.dokument.getElementById('hinweis').hidden, true);
@@ -77,6 +79,7 @@ test('Artefakt: Plan fehlt → Satz der Spec und wen man fragt, kein Knopf', asy
   assert.equal(t.text(), 'Noch kein Plan daFür diese Woche ist noch kein Plan da.Frag Claude im Chat danach.');
   assert.equal(t.hauptknopf(), undefined);
   assert.equal(t.dokument.getElementById('tageszeile').textContent, 'Für diese Woche ist noch kein Plan da.');
+  assert.match(t.tag('2026-12-31').textContent, /–Donnerstag, heute, kein Plan$/, 'Plan fehlt sicher: «–» und «kein Plan»');
 });
 
 test('Artefakt: Dokument fehlt nur im Zwischenspeicher → Ladefehler mit «Nochmals versuchen»', async () => {
@@ -84,6 +87,8 @@ test('Artefakt: Dokument fehlt nur im Zwischenspeicher → Ladefehler mit «Noch
   await warten();
   assert.match(t.text(), /^Plan nicht geladenDer Plan lässt sich gerade nicht laden\./);
   assert.equal(t.hauptknopf().textContent, 'Nochmals versuchen Plan laden');
+  assert.match(t.tag('2026-12-31').textContent, /Donnerstag, heute, Plan nicht geladen$/);
+  assert.ok(!t.tag('2026-12-31').textContent.includes('–'));
 });
 
 test('Artefakt: unlesbarer Plan → «Plan fehlerhaft», auch ohne Liste der Einheiten', async () => {
