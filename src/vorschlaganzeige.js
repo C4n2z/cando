@@ -67,7 +67,7 @@ function zeileMitVorschlag(zeile, kontext) {
  */
 function rahmenMitVorschlag(rahmen, kontext) {
   const teile = Array.isArray(rahmen.teile) ? rahmen.teile.map((teil) => zeileMitVorschlag(teil, kontext)) : [];
-  let { unterKopf, eigenesUnbekannt } = rahmen;
+  let { unterKopf, eigenesUnbekannt, gewicht } = rahmen;
   let grund = rahmen.grund ?? null;
   const vorschlag = vorschlagFuer(rahmen.uebung, rahmen.gewicht, kontext);
   const stelle = rahmen.gewichtStelle;
@@ -75,6 +75,7 @@ function rahmenMitVorschlag(rahmen, kontext) {
     const text = gewichtVorlesen(zahlKurz(vorschlag.kg), rahmen.uebung.anzahl).replaceAll(' ', NBSP);
     unterKopf = [...unterKopf.slice(0, stelle), text, VORSCHLAG_WORT, ...unterKopf.slice(stelle + 1)];
     eigenesUnbekannt = false;
+    gewicht = { ...gewicht, kg: vorschlag.kg, unbekannt: false, vorschlag: true };
     grund = vorschlag.grund;
   } else if (vorschlag?.art === 'plan' && vorschlag.hinweis) {
     grund = vorschlag.hinweis;
@@ -83,6 +84,7 @@ function rahmenMitVorschlag(rahmen, kontext) {
     ...rahmen,
     unterKopf,
     teile,
+    gewicht,
     grund,
     eigenesUnbekannt,
     gewichtUnbekannt: eigenesUnbekannt === true || teile.some((teil) => teil?.gewichtUnbekannt === true),

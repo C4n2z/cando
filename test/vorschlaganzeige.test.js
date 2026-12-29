@@ -122,6 +122,8 @@ test('Rahmen mit eigener Übung: Unterkopf «20 kg · Vorschlag», Grund als eig
   assert.deepEqual(rahmen.unterKopf.map(lesbar), ['Erfundene Kombi', '20 kg', 'Vorschlag']);
   assert.equal(lesbar(rahmen.grund), 'Letztes Mal 20 kg.');
   assert.equal(rahmen.gewichtUnbekannt, false);
+  assert.equal(rahmen.gewicht.unbekannt, false, 'auch das Gewicht selbst gilt nicht mehr als unbekannt');
+  assert.equal(rahmen.gewicht.kg, 20);
   const [ohne] = mit([schritt], []);
   assert.deepEqual(ohne.unterKopf.map(lesbar), ['Erfundene Kombi', 'Gewicht noch nicht bekannt']);
 });
