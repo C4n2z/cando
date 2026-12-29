@@ -577,6 +577,76 @@ test('Spec 006, 6-4c: speichern mit «Wird gespeichert», ein set, dann zu mit �
   assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern');
 });
 
+/** Sammelt unbehandelte Ablehnungen (Promise), solange der Test läuft. */
+function ablehnungenSammeln(k) {
+  const liste = [];
+  const fangen = (grund) => liste.push(grund);
+  process.on('unhandledRejection', fangen);
+  k.after(() => process.off('unhandledRejection', fangen));
+  return liste;
+}
+
+/** Lässt das Training ab jetzt beim Bauen werfen, mit erfundenem Inhalt in der Meldung. */
+function bauenWirft(t, wieOft = Infinity) {
+  const bereich = t.training();
+  const echt = bereich.replaceChildren.bind(bereich);
+  let rest = wieOft;
+  bereich.replaceChildren = (...teile) => {
+    if (rest <= 0) return echt(...teile);
+    rest -= 1;
+    throw new Error('erfundener Inhalt: Notiz Knie');
+  };
+}
+
+test('Konsole: Fehler beim Anzeigen der Rückmeldungen → nur der Satz, das Training steht, Knopf gesperrt', async (k) => {
+  const meldungen = k.mock.method(console, 'error', () => {});
+  let antworten;
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), {
+    rueckmeldungen: () => new Promise((fertig) => { antworten = fertig; }),
+  });
+  await warten();
+  bauenWirft(t, 1);
+  antworten({ docs: [], metadata: { fromCache: false } });
+  await warten();
+  assert.deepEqual(meldungen.mock.calls.map((aufruf) => aufruf.arguments), [['CanDo: Feedback lässt sich nicht anzeigen']]);
+  assert.match(t.text(), /^Heute/);
+  assert.equal(t.feedbackGrund(), GESPERRT_FEHLER);
+});
+
+test('Konsole: scheitert auch der Rückfall, geht kein Fehler nach aussen, nur die Sätze stehen in der Konsole', async (k) => {
+  const meldungen = k.mock.method(console, 'error', () => {});
+  const ablehnungen = ablehnungenSammeln(k);
+  let antworten;
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), {
+    rueckmeldungen: () => new Promise((fertig) => { antworten = fertig; }),
+  });
+  bauenWirft(t);
+  await warten(); // Plan: Bau und «Plan fehlerhaft» werfen beide
+  antworten({ docs: [], metadata: { fromCache: false } });
+  await warten(); // Rückmeldungen: Bau und «fehler» werfen beide
+  assert.deepEqual(meldungen.mock.calls.map((aufruf) => aufruf.arguments), [
+    ['CanDo: Plan lässt sich nicht anzeigen'], ['CanDo: Feedback lässt sich nicht anzeigen'],
+  ]);
+  assert.deepEqual(ablehnungen, []);
+});
+
+test('Konsole: wirft die Seite bei einer Meldung des Speicherers → nur der Satz, und weiteres Speichern geht hinaus', async (k) => {
+  const meldungen = k.mock.method(console, 'error', () => {});
+  const ablehnungen = ablehnungenSammeln(k);
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER });
+  await warten();
+  ausfuellen(t);
+  bauenWirft(t, 1); // der Neubau nach «gespeichert» wirft
+  formularHauptknopf(t).click();
+  await warten();
+  assert.deepEqual(meldungen.mock.calls.map((aufruf) => aufruf.arguments), [['CanDo: Feedback lässt sich nicht anzeigen']]);
+  assert.deepEqual(ablehnungen, []);
+  // Der Speicherer hängt nicht: Ein weiteres Speichern (das Formular steht noch da) geht gleich hinaus
+  formularHauptknopf(t).click();
+  await warten();
+  assert.equal(t.geschrieben.length, 2);
+});
+
 test('Spec 006, 6-4c: Fehler → Warnung über dem Hauptknopf, «Nochmals speichern», Eingaben bleiben', async () => {
   const antwort = gesteuert();
   const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
