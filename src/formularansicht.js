@@ -36,22 +36,21 @@ function uebungWieGespeichert({ uebung, name, kg, anzahl, von, bis, ergebnis }) 
 }
 
 /**
- * Meldung beim Feld: bernstein mit «!» (stil.css). Versteckt, solange es nichts zu melden gibt.
- * «feld» bekommt aria-invalid und ist über aria-describedby mit der Meldung verbunden.
+ * Meldung beim Feld: bernstein mit «!» (stil.css), leer, solange es nichts zu melden gibt.
+ * Sie wird angesagt (aria-live), und jedes Element in «felder» ist über aria-describedby mit ihr
+ * verbunden, auch die Taste, die den Fokus bekommt. «ungueltig» bekommt aria-invalid.
  */
-function meldungErstellen(dokument, id, feld) {
+function meldungErstellen(dokument, id, ungueltig, felder = () => [ungueltig]) {
   const meldung = element(dokument, 'p', 'meldung');
   meldung.id = id;
-  meldung.hidden = true;
+  meldung.setAttribute('aria-live', 'polite');
   const setzen = (text) => {
-    meldung.textContent = text ?? '';
-    meldung.hidden = !text;
-    if (text) {
-      feld.setAttribute('aria-invalid', 'true');
-      feld.setAttribute('aria-describedby', id);
-    } else {
-      feld.removeAttribute('aria-invalid');
-      feld.removeAttribute('aria-describedby');
+    if (meldung.textContent !== (text ?? '')) meldung.textContent = text ?? '';
+    if (text) ungueltig.setAttribute('aria-invalid', 'true');
+    else ungueltig.removeAttribute('aria-invalid');
+    for (const feld of felder()) {
+      if (text) feld.setAttribute('aria-describedby', id);
+      else feld.removeAttribute('aria-describedby');
     }
   };
   return { meldung, setzen };
@@ -88,7 +87,8 @@ export function formularErstellen(dokument, {
   const skala = element(dokument, 'div', 'skala');
   skala.setAttribute('role', 'group');
   skala.setAttribute('aria-labelledby', frage.id);
-  const anstrengungMeldung = meldungErstellen(dokument, 'feedback-anstrengung-meldung', skala);
+  // Die Tasten entstehen gleich danach, die Meldung fragt sie erst beim Setzen ab
+  const anstrengungMeldung = meldungErstellen(dokument, 'feedback-anstrengung-meldung', skala, () => [skala, ...werte]);
   const werte = [];
   for (let wert = 1; wert <= 10; wert += 1) {
     const taste = knopf(dokument, 'skala-wert', String(wert));

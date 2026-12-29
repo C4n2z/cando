@@ -135,13 +135,16 @@ test('Ohne Anstrengung: Meldung bei der Skala, nichts gespeichert, Fokus auf 1',
   f.speichern();
   assert.deepEqual(f.gespeichertListe, []);
   const meldung = f.finden('meldung').find((m) => m.id === 'feedback-anstrengung-meldung');
-  assert.equal(meldung.hidden, false);
   assert.equal(meldung.textContent, ANSTRENGUNG_FEHLER);
+  assert.equal(meldung.getAttribute('aria-live'), 'polite', 'wird angesagt');
   assert.equal(f.finden('skala')[0].getAttribute('aria-describedby'), meldung.id);
   assert.equal(f.dok.activeElement, f.werte()[0]);
+  // Auch die Taste mit dem Fokus ist mit der Meldung verbunden
+  assert.ok(f.werte().every((w) => w.getAttribute('aria-describedby') === meldung.id));
   // Gewählt: Meldung weg
   f.werte()[4].click();
-  assert.equal(meldung.hidden, true);
+  assert.equal(meldung.textContent, '');
+  assert.ok(f.werte().every((w) => w.getAttribute('aria-describedby') === null));
   assert.equal(f.finden('skala')[0].getAttribute('aria-invalid'), null);
 });
 
@@ -152,13 +155,15 @@ test('Notiz zu lang: Meldung schon beim Tippen, nichts gespeichert, Fokus auf di
   const meldung = f.finden('meldung').find((m) => m.id === 'feedback-notiz-meldung');
   assert.equal(meldung.textContent, '40 Zeichen zu viel. Kürze die Notiz.');
   assert.equal(f.notiz().getAttribute('aria-invalid'), 'true');
+  assert.equal(f.notiz().getAttribute('aria-describedby'), meldung.id);
+  assert.equal(meldung.getAttribute('aria-live'), 'polite', 'wird schon beim Tippen angesagt');
   f.speichern();
   assert.deepEqual(f.gespeichertListe, []);
   assert.equal(f.dok.activeElement, f.notiz());
   // Nichts wird abgeschnitten: gekürzt geht es
   assert.equal(f.notiz().value.length, 2040);
   tippen(f.notiz(), 'x'.repeat(2000));
-  assert.equal(meldung.hidden, true);
+  assert.equal(meldung.textContent, '');
   f.speichern();
   assert.equal(f.gespeichertListe.length, 1);
 });

@@ -922,3 +922,20 @@ test('Spec 006: immer nur ein Formular; Tag wählen, «Kurs fällt aus?» und «
   assert.equal(imTraining(offen, 'schritte')[0].hidden, true);
   assert.equal(offen.activeElement, knopfMitText(offen, 'Training ansehen'));
 });
+
+test('Spec 006: planSetzen im Hintergrund und rueckmeldungenSetzen lassen ein offenes Formular stehen, mit Eingaben und Fokus', () => {
+  const daten = testdatenErstellen(HEUTE);
+  const { dok, seite } = mitFeedback(daten);
+  feedbackKnoepfe(dok)[0].click();
+  imTraining(dok, 'skala-wert')[6].click();
+  const notiz = imTraining(dok, 'notiz')[0];
+  notiz.value = 'Erfundene Notiz';
+  notiz.ausloesen('input');
+  notiz.focus();
+  seite.planSetzen({ zustand: 'da', daten: daten.plan, hintergrund: true });
+  seite.rueckmeldungenSetzen({ zustand: 'da', daten: daten.rueckmeldungen });
+  assert.equal(formulare(dok).length, 1);
+  assert.equal(imTraining(dok, 'notiz')[0].value, 'Erfundene Notiz');
+  assert.equal(imTraining(dok, 'skala-wert')[6].getAttribute('aria-pressed'), 'true');
+  assert.equal(dok.activeElement, imTraining(dok, 'notiz')[0], 'Fokus bleibt in der Notiz');
+});

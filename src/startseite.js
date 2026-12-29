@@ -747,6 +747,11 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
    */
   function fokusZurueck(gemerkt) {
     if (gemerkt === null) return;
+    // Steht das Element nach dem Neubau wieder da (zum Beispiel im offenen Formular), behält es den Fokus
+    if (bereich.contains(gemerkt.element) && !gemerkt.element.closest?.('[hidden]')) {
+      gemerkt.element.focus();
+      return;
+    }
     const ziel = gemerkt.kennung ? fokusSuchen(woche, gemerkt.kennung) ?? fokusSuchen(bereich, gemerkt.kennung) : null;
     if (ziel && !ziel.closest?.('[hidden]')) ziel.focus();
     else if (wochenplan.zustand === 'laden') fokusOffen = gemerkt.element;

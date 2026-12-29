@@ -940,11 +940,12 @@ textarea:focus-visible {
   color: var(--warnung-text);
 }
 
-.meldung[hidden] {
-  display: none;
+/* Leer bleibt sie stehen, damit Vorlesegeräte sie ansagen, wenn Text dazukommt */
+.meldung:empty {
+  margin-top: 0;
 }
 
-.meldung::before {
+.meldung:not(:empty)::before {
   content: '!' / '';
   flex: none;
   width: 18px;
