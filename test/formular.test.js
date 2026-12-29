@@ -6,6 +6,7 @@ import {
   doppelteIds, ergebnisFehlt, ergebnisWahl, erledigtBestimmen, feedbackKnopfBestimmen, formularQuelleBestimmen,
   formularStartwerte, gespeichertText, gleicherStand, kgFehlerText, kgSchritt, notizFehlerText, uebungWieGespeichert,
   gleichesGewicht, uebungenZumSpeichern, vorschlagZeigen, eingabenGeaendert, nachfrageSatz, NACHFRAGE_FRAGE,
+  gesprochenAnfuegen,
 } from '../src/formular.js';
 import { NBSP as NB } from '../src/format.js';
 import { planPruefen } from '../src/plan.js';
@@ -456,4 +457,25 @@ test('nachfrageSatz: die drei Sätze von Can', () => {
     'Dein Feedback wird gerade gespeichert. Verwerfen schliesst nur das Formular.', 'älterer Stand gespeichert, jetzt läuft genau dieser');
   assert.equal(nachfrageSatz({ speichert: true, geaendertSeitSenden: true, frueherGespeichert: true }),
     'Deine letzten Änderungen sind nicht gespeichert.');
+});
+
+test('gesprochenAnfuegen: Leerzeichen nach Getipptem oder beim ersten Stück, nie vor einem Satzzeichen', () => {
+  // Der Fehler aus Spec 007: Getipptes ohne Leerraum am Ende klebte am Gesprochenen
+  assert.equal(gesprochenAnfuegen('Getippt.', 'Es lief gut', true), ' Es lief gut');
+  // Erstes Stück an einer vorausgefüllten Notiz (getipptSeither ist am Anfang wahr)
+  assert.equal(gesprochenAnfuegen('Erfundene Notiz', 'mehr', true), ' mehr');
+  // Nie vor einem Satzzeichen
+  for (const zeichen of ['.', ',', '!', '?', ':', ';', '…', ')', '»']) {
+    assert.equal(gesprochenAnfuegen('Getippt', `${zeichen} weiter`, true), `${zeichen} weiter`, zeichen);
+  }
+  // Zwischen zwei gesprochenen Stücken ohne Tippen fügt die App nichts ein
+  assert.equal(gesprochenAnfuegen('Gesprochen', 'weiter', false), 'weiter');
+  assert.equal(gesprochenAnfuegen('Gesprochen', ' weiter', false), ' weiter');
+  // Hat das Stück schon ein Leerzeichen, kommt kein zweites dazu
+  assert.equal(gesprochenAnfuegen('Getippt.', ' Es lief gut', true), ' Es lief gut');
+  // Leere Notiz oder Leerraum am Ende: Leerzeichen am Anfang fällt weg
+  assert.equal(gesprochenAnfuegen('', ' Erfunden', true), 'Erfunden');
+  assert.equal(gesprochenAnfuegen('Zeile\n', ' Erfunden', true), 'Erfunden');
+  assert.equal(gesprochenAnfuegen('Getippt ', 'Erfunden', true), 'Erfunden');
+  assert.equal(gesprochenAnfuegen('Getippt', '', true), '');
 });

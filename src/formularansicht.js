@@ -6,6 +6,7 @@
 // Vorschlag allein wird nie gespeichert (Kriterium 4).
 import {
   ERGEBNIS_FEHLT, NACHFRAGE_FRAGE, eingabenGeaendert, ergebnisFehlt, formularQuelleBestimmen, formularStartwerte,
+  gesprochenAnfuegen,
   gespeichertText, gleicherStand, kgFehlerText, kgSchritt, nachfrageSatz, notizFehlerText, uebungenZumSpeichern,
   vorschlagZeigen,
 } from './formular.js';
@@ -305,7 +306,10 @@ export function formularErstellen(dokument, {
       notiz.style.setProperty('height', `${notiz.scrollHeight + 2}px`);
     }
   };
+  // Hat Can seit dem letzten gesprochenen Stück getippt? Am Anfang ja: Das erste Stück gilt wie nach Getipptem.
+  let getipptSeither = true;
   notiz.addEventListener('input', () => {
+    getipptSeither = true;
     eingaben.notiz = notiz.value;
     notizMeldung.setzen(notizFehlerText(eingaben.notiz));
     hoeheAnpassen();
@@ -314,14 +318,15 @@ export function formularErstellen(dokument, {
   notizMeldung.setzen(notizFehlerText(eingaben.notiz));
 
   /**
-   * Gesprochenes ans Ende der Notiz, Getipptes bleibt. Ein Leerzeichen am Anfang fällt weg, wenn die
-   * Notiz leer ist oder schon auf Leerraum endet. Tippt Can gerade im Feld, bleibt der Cursor stehen.
-   * Gesprochenes zählt wie Getipptes als geänderte Eingabe.
+   * Gesprochenes ans Ende der Notiz, Getipptes bleibt. Die Leerzeichen regelt gesprochenAnfuegen
+   * (formular.js). Tippt Can gerade im Feld, bleibt der Cursor stehen. Gesprochenes zählt wie
+   * Getipptes als geänderte Eingabe.
    */
   function notizAnhaengen(text) {
     const alt = notiz.value;
-    const teil = alt === '' || /\s$/.test(alt) ? text.replace(/^\s+/, '') : text;
+    const teil = gesprochenAnfuegen(alt, text, getipptSeither);
     if (teil === '') return;
+    getipptSeither = false;
     const imFeld = dokument.activeElement === notiz && typeof notiz.selectionStart === 'number';
     const auswahl = imFeld ? [notiz.selectionStart, notiz.selectionEnd] : null;
     notiz.value = alt + teil;

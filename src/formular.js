@@ -312,6 +312,27 @@ export function notizFehlerText(notiz) {
   return zuViel > 0 ? `${zuViel} Zeichen zu viel. Kürze die Notiz.` : null;
 }
 
+/** Satzzeichen, vor denen nie ein Leerzeichen eingefügt wird. */
+const SATZZEICHEN_AM_ANFANG = /^[.,;:!?…)\]»]/;
+
+/**
+ * Gesprochenes ans Ende der Notiz (Spec 006, Abschnitt 5). Die Schnittstelle «dictation» kennt
+ * getippte Änderungen nicht: Ein Stück direkt nach Getipptem kann ohne Leerzeichen kommen.
+ * - Leerzeichen am Anfang des Stücks fallen weg, wenn die Notiz leer ist oder auf Leerraum endet.
+ * - Ein Leerzeichen kommt genau dann dazu, wenn «getipptSeither» (Can hat seit dem letzten gesprochenen
+ *   Stück getippt, oder es ist das erste Stück) und die Notiz nicht leer ist, nicht auf Leerraum endet
+ *   und das Stück weder mit Leerraum noch mit einem Satzzeichen beginnt.
+ * - Zwischen zwei gesprochenen Stücken ohne Tippen fügt die App nichts ein.
+ * Gibt den Teil zurück, der angefügt wird (leer, wenn nichts dazukommt).
+ */
+export function gesprochenAnfuegen(alt, text, getipptSeither) {
+  const notiz = typeof alt === 'string' ? alt : '';
+  const stueck = typeof text === 'string' ? text : '';
+  if (notiz === '' || /\s$/.test(notiz)) return stueck.replace(/^\s+/, '');
+  if (getipptSeither && stueck !== '' && !/^\s/.test(stueck) && !SATZZEICHEN_AM_ANFANG.test(stueck)) return ` ${stueck}`;
+  return stueck;
+}
+
 /** true, wenn zwei Dokumente bis auf «gespeichert» gleich sind («Der frühere Stand ist gespeichert.»). */
 export function gleicherStand(a, b) {
   if (!istObjekt(a) || !istObjekt(b)) return false;

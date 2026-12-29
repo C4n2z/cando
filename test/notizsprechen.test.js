@@ -371,3 +371,25 @@ test('Speichern beim Zuhören ohne Anstrengung: Zeit läuft ab, Formular bleibt,
   f.sprechKnopf().click();
   assert.equal(nachbau.aufrufe.filter(([n]) => n === 'start').length, 2);
 });
+
+test('Spec 007, Fix: Getippter Text ohne Leerraum am Ende klebt nicht am Gesprochenen', () => {
+  const f = bauen();
+  f.notiz().value = 'Getippt.';
+  f.notiz().ausloesen('input');
+  f.sprechKnopf().click();
+  f.nachbau.zustand('listening');
+  f.nachbau.sagen('Es lief gut');
+  assert.equal(f.notiz().value, 'Getippt. Es lief gut');
+  // Weiteres Gesprochenes ohne Tippen dazwischen: so, wie die Schnittstelle es liefert
+  f.nachbau.sagen(', erfunden');
+  assert.equal(f.notiz().value, 'Getippt. Es lief gut, erfunden');
+  // Nach erneutem Tippen gilt wieder ein Leerzeichen, aber nie vor einem Satzzeichen
+  f.notiz().value += ' Mehr';
+  f.notiz().ausloesen('input');
+  f.nachbau.sagen('. Ende');
+  assert.equal(f.notiz().value, 'Getippt. Es lief gut, erfunden Mehr. Ende');
+  f.notiz().value += '!';
+  f.notiz().ausloesen('input');
+  f.nachbau.sagen('Noch erfunden');
+  assert.equal(f.notiz().value, 'Getippt. Es lief gut, erfunden Mehr. Ende! Noch erfunden');
+});
