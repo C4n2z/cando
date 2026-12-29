@@ -5,7 +5,8 @@ import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
 import { kopfBestimmen } from './kopf.js';
 import { GEWICHT_UNBEKANNT, angabenTeilen, startgewichtSatz } from './schritt.js';
 import {
-  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, ZU_NEU_SATZ, ZU_NEU_TITEL, ZU_NEU_TUN,
+  FEHLER_SATZ, FEHLER_TITEL, FEHLT_SATZ, IM_CHAT_FRAGEN, LADEN_TITEL, NOCHMALS_KNOPF,
+  OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, UNLESBAR_SATZ, UNLESBAR_TITEL, ZU_NEU_SATZ, ZU_NEU_TITEL, ZU_NEU_TUN,
   tagWort, tageszeileBestimmen, trainingBestimmen, wochenplanBestimmen,
 } from './training.js';
 
@@ -17,9 +18,11 @@ function element(dokument, tag, klasse, text) {
   return neu;
 }
 
-/** Kopfbereich: Datum, Ring und Empfehlung. Wird beim Tageswechsel nicht angefasst. */
-function kopfFuellen(dokument, tagesform, heuteIso) {
-  const kopf = kopfBestimmen(tagesform);
+/**
+ * Kopfbereich: Datum, Ring und Empfehlung. Wird beim Wechsel des gewählten Tags nicht angefasst.
+ * «kopf» kommt aus kopfBestimmen oder kopfOhneLiveDaten (kopf.js).
+ */
+function kopfFuellen(dokument, kopf, heuteIso) {
   dokument.getElementById('datum').textContent = datumLang(heuteIso);
 
   const ring = dokument.getElementById('ring');
@@ -77,6 +80,7 @@ function ausweichKnopf(dokument, einheit, mitTitel) {
   const knopf = element(dokument, 'button', 'ausweich-knopf');
   knopf.type = 'button';
   knopf.setAttribute('data-schluessel', einheit.schluessel);
+  knopf.setAttribute('data-fokus', `ausweich:${einheit.schluessel}`);
   const was = einheit.stattTitel ? 'Kurstraining zeigen' : 'Ersatztraining zeigen';
   const satzende = einheit.ausweichKnopf.endsWith('?') ? '' : '.';
   knopf.append(einheit.ausweichKnopf);
@@ -238,38 +242,68 @@ function schritteBlock(dokument, einheiten) {
   return bereich;
 }
 
+/** Hauptknopf: volle Breite, einzige Hauptaktion im Bereich. «vorlesen» hören nur Vorlesegeräte. */
+function hauptknopf(dokument, text, vorlesen = '') {
+  const knopf = element(dokument, 'button', 'hauptknopf');
+  knopf.type = 'button';
+  knopf.append(text);
+  if (vorlesen) knopf.append(element(dokument, 'span', 'nur-vorlesen', vorlesen));
+  return knopf;
+}
+
+/**
+ * Trainingsbereich, wenn kein Plan zu zeigen ist: beim Laden, bei einem Fehler,
+ * wenn der Plan fehlt, unlesbar oder zu neu ist. Gibt false zurück, wenn ein Plan da ist.
+ * «nochmals» wird bei «Nochmals versuchen» gerufen.
+ */
+function ohnePlanZeigen(dokument, bereich, zustand, nochmals) {
+  const titel = (text) => element(dokument, 'h3', 'training-titel', text);
+  const satz = (text) => element(dokument, 'p', 'training-satz', text);
+  switch (zustand) {
+    case 'laden':
+      bereich.replaceChildren(titel(LADEN_TITEL));
+      return true;
+    case 'fehler': {
+      // Ruhiger Hinweis in Bernstein, mit «!» und Wort (Leitsätze 10 und 12)
+      const kasten = element(dokument, 'div', 'warnung');
+      kasten.append(element(dokument, 'h3', 'training-titel warnung-titel', FEHLER_TITEL), satz(FEHLER_SATZ));
+      const knopf = hauptknopf(dokument, NOCHMALS_KNOPF, ' Plan laden');
+      knopf.setAttribute('data-fokus', 'nochmals');
+      knopf.addEventListener('click', nochmals);
+      bereich.replaceChildren(kasten, knopf);
+      return true;
+    }
+    case 'fehlt':
+      bereich.replaceChildren(titel(OHNE_PLAN_TITEL), satz(FEHLT_SATZ), satz(IM_CHAT_FRAGEN));
+      return true;
+    case 'unlesbar':
+      bereich.replaceChildren(titel(UNLESBAR_TITEL), satz(UNLESBAR_SATZ), satz(IM_CHAT_FRAGEN));
+      return true;
+    case 'zu-neu':
+      bereich.replaceChildren(titel(ZU_NEU_TITEL), satz(ZU_NEU_SATZ), satz(ZU_NEU_TUN));
+      return true;
+    default:
+      return false;
+  }
+}
+
 /**
  * Trainingsbereich für einen Tag. Wird bei jedem Tageswechsel neu gebaut,
  * darum sind die Schritte danach wieder zugeklappt.
- * «wahl»: { gewaehlt, offen, umschalten }. gewaehlt sind die Einheiten mit
+ * «wahl»: { gewaehlt, offen, umschalten, nochmals }. gewaehlt sind die Einheiten mit
  * «Kurs fällt aus?», offen heisst: die Schritte stehen aufgeklappt da (nach
  * «Kurs fällt aus?»). umschalten wird mit dem Schlüssel der Einheit gerufen.
- * Gibt die Knöpfe «Kurs fällt aus?» pro Schlüssel zurück, damit der Fokus
- * nach dem Neubau wieder auf den Knopf kommt.
+ * Knöpfe tragen «data-fokus», damit der Fokus nach dem Neubau zurückfindet.
  */
 function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
-  const knoepfe = new Map();
-  const merken = (block) => {
-    for (const knopf of block.children) {
-      if (knopf.classList.contains('ausweich-knopf')) knoepfe.set(knopf.getAttribute('data-schluessel'), knopf);
-    }
-    return block;
-  };
-  if (wochenplan.zustand === 'zu-neu') {
-    bereich.replaceChildren(
-      element(dokument, 'h3', 'training-titel', ZU_NEU_TITEL),
-      element(dokument, 'p', 'training-satz', ZU_NEU_SATZ),
-      element(dokument, 'p', 'training-satz', ZU_NEU_TUN),
-    );
-    return knoepfe;
-  }
+  if (ohnePlanZeigen(dokument, bereich, wochenplan.zustand, wahl.nochmals)) return;
   const training = trainingBestimmen(wochenplan.einheiten, tagIso, heuteIso, wahl.gewaehlt);
   if (training.art === 'ohne-plan') {
     bereich.replaceChildren(
       element(dokument, 'h3', 'training-titel', OHNE_PLAN_TITEL),
       element(dokument, 'p', 'training-satz', OHNE_PLAN_KURZ),
     );
-    return knoepfe;
+    return;
   }
   const mehrere = training.einheiten.length > 1;
   const blockOptionen = (einheit, satz = '') => ({ satz, mitTitel: mehrere ? einheit.titel : '', umschalten: wahl.umschalten });
@@ -281,7 +315,7 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
       element(dokument, 'p', 'training-satz', 'Kein Training geplant.'),
     );
     bereich.replaceChildren(...teile);
-    return knoepfe;
+    return;
   }
 
   // Hat keine Einheit Schritte oder «Warum?», gibt es keinen Knopf, der ins Leere führt.
@@ -290,15 +324,14 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
   if (!hatInhalt) {
     // Der Satz gehört in den Block seiner Einheit, damit Abstand und Linie zwischen Einheiten greifen
     for (const einheit of training.einheiten) {
-      teile.push(merken(einheitBlock(dokument, einheit, blockOptionen(einheit, einheit.ohneSchritteSatz))));
+      teile.push(einheitBlock(dokument, einheit, blockOptionen(einheit, einheit.ohneSchritteSatz)));
     }
     bereich.replaceChildren(...teile);
-    return knoepfe;
+    return;
   }
 
-  teile.push(...training.einheiten.map((einheit) => merken(einheitBlock(dokument, einheit, blockOptionen(einheit)))));
-  const knopf = element(dokument, 'button', 'hauptknopf');
-  knopf.type = 'button';
+  teile.push(...training.einheiten.map((einheit) => einheitBlock(dokument, einheit, blockOptionen(einheit))));
+  const knopf = hauptknopf(dokument, '');
   knopf.setAttribute('aria-controls', 'schritte');
   const schritte = schritteBlock(dokument, training.einheiten);
   const aufklappen = (offen) => {
@@ -310,7 +343,6 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
   knopf.addEventListener('click', () => aufklappen(schritte.hidden));
   teile.push(knopf, schritte);
   bereich.replaceChildren(...teile);
-  return knoepfe;
 }
 
 /**
@@ -350,39 +382,90 @@ function kartenFuellen(dokument, kartendaten, heuteIso) {
   dokument.getElementById('karten').replaceChildren(...karten.map((karte) => karteElement(dokument, karte)));
 }
 
+/** Erstes Element mit diesem «data-fokus» unter «wurzel», oder null. */
+function fokusSuchen(wurzel, wert) {
+  for (const kind of wurzel.children) {
+    if (kind.getAttribute('data-fokus') === wert) return kind;
+    const tiefer = fokusSuchen(kind, wert);
+    if (tiefer) return tiefer;
+  }
+  return null;
+}
+
 /**
- * Baut die Startseite auf. Das heutige Datum wird übergeben, damit Tests und
- * Screenshots ein festes Datum nutzen können.
- * @param {Document} dokument
- * @param {{ tagesform: object, plan: object | null, karten: object }} daten
- *   «plan» ist das Plan-Dokument der Woche, wie im Datenspeicher (Spec 004).
- * @param {string} heuteIso zum Beispiel «2026-12-31»
+ * Was der Trainingsbereich zeigt. «stand» kommt vom Lader (planspeicher.js):
+ * laden, fehler, fehlt, unlesbar oder da (mit «daten», dem Plan-Dokument).
+ * Ein Dokument, das sich nicht lesen lässt, heisst «unlesbar». Ohne Dokument
+ * (lokal ohne Testplan) bleibt es bei «ohne-plan».
  */
-export function startseiteAufbauen(dokument, daten, heuteIso) {
-  kopfFuellen(dokument, daten?.tagesform, heuteIso);
-  kartenFuellen(dokument, daten?.karten, heuteIso);
+function wochenplanAus(stand, heuteIso) {
+  if (stand.zustand !== 'da') return { zustand: stand.zustand, einheiten: null };
+  const wochenplan = wochenplanBestimmen(stand.daten, heuteIso);
+  if (wochenplan.zustand === 'ohne-plan' && stand.daten !== null && stand.daten !== undefined) {
+    return { zustand: 'unlesbar', einheiten: null };
+  }
+  return wochenplan;
+}
 
-  const wochenplan = wochenplanBestimmen(daten?.plan, heuteIso);
-  const trainings = wochenplan.einheiten;
-  const zeile = dokument.getElementById('tageszeile');
-  const bereich = dokument.getElementById('training');
-  const knoepfe = wocheBerechnen(heuteIso).map((tag) => {
-    const knopf = tagKnopf(dokument, tag, tagWort(trainings, tag.iso));
-    knopf.addEventListener('click', () => waehlen(tag.iso));
-    return { iso: tag.iso, knopf };
-  });
-  dokument.getElementById('woche').replaceChildren(...knoepfe.map((k) => k.knopf));
+/** Satz für Vorlesegeräte, wenn kein Plan zu zeigen ist. */
+const ANSAGE = {
+  laden: LADEN_TITEL,
+  fehler: FEHLER_SATZ,
+  fehlt: FEHLT_SATZ,
+  unlesbar: UNLESBAR_SATZ,
+  'zu-neu': ZU_NEU_SATZ,
+};
 
+/**
+ * Startseite, die später den Plan bekommt. Am Anfang steht im Trainingsbereich «Plan wird geladen».
+ * @param {Document} dokument
+ * @param {string} heuteIso zum Beispiel «2026-12-31»
+ * @param {object} kopf aus kopfBestimmen oder kopfOhneLiveDaten (kopf.js)
+ * @param {{ nochmals?: () => void }} [optionen] «nochmals» lädt nach «Nochmals versuchen» neu.
+ * @returns {{ planSetzen: (stand: object) => void }} planSetzen bekommt den Zustand vom Lader.
+ */
+export function startseiteErstellen(dokument, heuteIso, kopf, { nochmals = () => {} } = {}) {
+  let wochenplan = wochenplanAus({ zustand: 'laden' }, heuteIso);
   // «Kurs fällt aus?» gilt nur, bis die Seite geschlossen wird. Gespeichert wird nichts.
   const gewaehlt = new Set();
   let gewaehlterTag = heuteIso;
+  // Nach «Nochmals versuchen» folgt der Fokus dem Laden, bis eine Antwort da ist.
+  let fokusFolgen = false;
+  let knoepfe = [];
+  const zeile = dokument.getElementById('tageszeile');
+  const woche = dokument.getElementById('woche');
+  const bereich = dokument.getElementById('training');
+
+  function wocheBauen() {
+    knoepfe = wocheBerechnen(heuteIso).map((tag) => {
+      const knopf = tagKnopf(dokument, tag, tagWort(wochenplan.einheiten, tag.iso));
+      knopf.setAttribute('aria-pressed', String(tag.iso === gewaehlterTag));
+      knopf.addEventListener('click', () => waehlen(tag.iso));
+      return { iso: tag.iso, knopf };
+    });
+    woche.replaceChildren(...knoepfe.map((k) => k.knopf));
+  }
 
   // Training und Ansage neu bauen. «offen»: Schritte bleiben aufgeklappt.
   function zeigen(offen) {
-    zeile.textContent = wochenplan.zustand === 'zu-neu'
-      ? ZU_NEU_SATZ
-      : tageszeileBestimmen(trainings, gewaehlterTag, heuteIso, gewaehlt);
-    return trainingZeigen(dokument, bereich, wochenplan, gewaehlterTag, heuteIso, { gewaehlt, offen, umschalten });
+    zeile.textContent = ANSAGE[wochenplan.zustand]
+      ?? tageszeileBestimmen(wochenplan.einheiten, gewaehlterTag, heuteIso, gewaehlt);
+    trainingZeigen(dokument, bereich, wochenplan, gewaehlterTag, heuteIso, {
+      gewaehlt, offen, umschalten, nochmals: nochmalsVersuchen,
+    });
+  }
+
+  /** Fokus auf das erste Element im Trainingsbereich, zum Beispiel «Heute» oder «Plan wird geladen». */
+  function ersteZeileFokussieren() {
+    const erste = bereich.children[0];
+    if (!erste) return;
+    erste.setAttribute('tabindex', '-1');
+    erste.focus();
+  }
+
+  function nochmalsVersuchen() {
+    fokusFolgen = true;
+    nochmals();
   }
 
   // Kurs ↔ Ausweichtraining. Kopfbereich und Tagesknöpfe bleiben, wie sie sind (Kriterium 7).
@@ -390,7 +473,8 @@ export function startseiteAufbauen(dokument, daten, heuteIso) {
     if (gewaehlt.has(schluessel)) gewaehlt.delete(schluessel);
     else gewaehlt.add(schluessel);
     const offen = dokument.getElementById('schritte')?.hidden === false;
-    zeigen(offen).get(schluessel)?.focus();
+    zeigen(offen);
+    fokusSuchen(bereich, `ausweich:${schluessel}`)?.focus();
   }
 
   // Nur Woche und Training ändern sich, der Kopfbereich bleibt auf heute.
@@ -399,5 +483,34 @@ export function startseiteAufbauen(dokument, daten, heuteIso) {
     gewaehlterTag = iso;
     zeigen(false);
   }
-  waehlen(heuteIso);
+
+  function planSetzen(neu) {
+    wochenplan = wochenplanAus(neu, heuteIso);
+    wocheBauen();
+    zeigen(false);
+    if (!fokusFolgen) return;
+    if (neu.zustand === 'fehler') fokusSuchen(bereich, 'nochmals')?.focus();
+    else ersteZeileFokussieren();
+    if (neu.zustand !== 'laden') fokusFolgen = false;
+  }
+
+  kopfFuellen(dokument, kopf, heuteIso);
+  wocheBauen();
+  zeigen(false);
+  return { planSetzen };
+}
+
+/**
+ * Baut die Startseite mit Daten auf, die schon da sind (lokal, Tests, Screenshots).
+ * Das heutige Datum wird übergeben, damit Tests und Screenshots ein festes Datum nutzen können.
+ * @param {Document} dokument
+ * @param {{ tagesform: object, plan: object | null, karten: object }} daten
+ *   «plan» ist das Plan-Dokument der Woche, wie im Datenspeicher (Spec 004).
+ * @param {string} heuteIso zum Beispiel «2026-12-31»
+ */
+export function startseiteAufbauen(dokument, daten, heuteIso) {
+  const seite = startseiteErstellen(dokument, heuteIso, kopfBestimmen(daten?.tagesform));
+  kartenFuellen(dokument, daten?.karten, heuteIso);
+  seite.planSetzen({ zustand: 'da', daten: daten?.plan ?? null });
+  return seite;
 }

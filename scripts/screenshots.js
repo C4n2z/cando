@@ -5,6 +5,7 @@
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { testdatenErstellen } from '../src/testdaten.js';
 import { bauen } from './bauen.js';
 
 const GROESSEN = [
@@ -24,11 +25,42 @@ const aufklappen = (iso) => async (tab) => {
   await tab.click('.hauptknopf');
 };
 
-// «fall» wählt erfundene Testdaten mit fehlenden Werten (siehe src/main.js).
+// Nachgebautes «claude» für die Ansichten im Artefakt. Der Plan sind dieselben erfundenen Testdaten.
+// laden: keine Antwort, fehler: kein Datenspeicher, fehlt: kein Dokument, plan: Plan da.
+const TESTPLAN = JSON.stringify(testdatenErstellen('2026-12-31').plan).replace(/</g, '\\u003c');
+const DATENSPEICHER = {
+  laden: '() => new Promise(() => {})',
+  fehler: 'async () => null',
+  fehlt: 'async () => ({ doc: () => ({ get: async () => ({ exists: false }) }) })',
+  plan: `async () => ({ doc: () => ({ get: async () => ({ exists: true, data: () => Object.freeze(${TESTPLAN}) }) }) })`,
+};
+const artefaktSkript = (art) => `<script>globalThis.claude = { use: ${DATENSPEICHER[art]} };</script>`;
+const warten = (auswahl) => (tab) => tab.waitForSelector(auswahl);
+
+// «fall» wählt erfundene Testdaten mit fehlenden Werten (siehe src/app.js).
 // «schritt» klickt oder tippt nach dem Laden, zum Beispiel auf einen Tag.
 // «uhr» stellt ein anderes Datum als FESTE_ZEIT ein.
+// «artefakt» lässt die Seite wie im Artefakt laufen, mit DATENSPEICHER[artefakt].
 const ANSICHTEN = [
   { name: 'startseite' },
+  { name: 'artefakt-laden', artefakt: 'laden', schritt: warten('.training-titel') },
+  { name: 'artefakt-fehler', artefakt: 'fehler', schritt: warten('.warnung') },
+  { name: 'artefakt-fehlt', artefakt: 'fehlt', schritt: warten('.training-satz') },
+  { name: 'artefakt-plan', artefakt: 'plan', schritt: warten('.hauptknopf') },
+  // Tastatur: «Nochmals versuchen» mit Enter, nach dem neuen Fehler liegt der Fokus wieder auf dem Knopf
+  {
+    name: 'artefakt-nochmals-fokus',
+    artefakt: 'fehler',
+    schritt: async (tab) => {
+      await tab.waitForSelector('.warnung');
+      await tab.focus('.hauptknopf');
+      await tab.keyboard.press('Enter');
+      await tab.waitForSelector('.warnung');
+      if (!(await tab.evaluate(() => document.activeElement.matches('.hauptknopf')))) {
+        throw new Error('artefakt-nochmals-fokus: Fokus liegt nicht auf «Nochmals versuchen»');
+      }
+    },
+  },
   { name: 'anderer-tag', schritt: tagWaehlen('2026-12-30') },
   { name: 'ausgelassen', schritt: tagWaehlen('2026-12-29') },
   { name: 'geplant', schritt: tagWaehlen('2027-01-01') },
@@ -171,10 +203,12 @@ try {
         if (meldung.type() === 'error') probleme.push(`${name}: ${meldung.text()}`);
       });
       await tab.clock.setFixedTime(ansicht.uhr ?? FESTE_ZEIT);
-      // Für fehlende Daten: Testfall nur in diese Kopie der Seite schreiben.
-      const inhalt = ansicht.fall
-        ? seite.replace('<script>', () => `<script>globalThis.candoTestfall = ${JSON.stringify(ansicht.fall)};</script><script>`)
-        : seite;
+      // Für fehlende Daten oder das Artefakt: Vorspann nur in diese Kopie der Seite schreiben.
+      const vorspann = [
+        ansicht.fall ? `<script>globalThis.candoTestfall = ${JSON.stringify(ansicht.fall)};</script>` : '',
+        ansicht.artefakt ? artefaktSkript(ansicht.artefakt) : '',
+      ].join('');
+      const inhalt = vorspann ? seite.replace('<script>', () => `${vorspann}<script>`) : seite;
       await tab.setContent(inhalt, { waitUntil: 'load' });
       if (ansicht.schritt) await ansicht.schritt(tab);
 

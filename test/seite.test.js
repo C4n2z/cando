@@ -106,7 +106,8 @@ function skriptAusfuehren(fenster) {
   const dokument = dokumentErstellen(kennungenAus(seite));
   const fehler = [];
   const konsole = { error: (...teile) => fehler.push(teile.join(' ')), log() {}, warn() {} };
-  vm.runInNewContext(skript, { document: dokument, console: konsole, ...fenster });
+  // Wie im Browser gibt es eine Uhr. Sie wird gestoppt, sobald eine Antwort da ist.
+  vm.runInNewContext(skript, { document: dokument, console: konsole, setTimeout, clearTimeout, ...fenster });
   return { dokument, fehler };
 }
 
@@ -126,6 +127,53 @@ test('Spec 002: unbekannter Testfall gilt als normal', () => {
 test('Kriterium 5: mit claude wird das Artefakt erkannt', () => {
   const { dokument } = skriptAusfuehren({ claude: { use: async () => null } });
   assert.equal(dokument.documentElement.dataset.umgebung, 'artefakt');
+});
+
+/** Wartet, bis alle offenen Versprechen (Promises) erledigt sind. */
+const warten = () => new Promise((fertig) => { setImmediate(fertig); });
+
+/** Nachgebautes claude. Wer schreiben will, wird aufgeschrieben. «snap» ist, was get() liefert. */
+function claudeMitSpeicher(snap) {
+  const schreiben = [];
+  const schreibFunktionen = Object.fromEntries(['set', 'update', 'delete', 'add', 'batch']
+    .map((f) => [f, () => { schreiben.push(f); throw new Error('nicht schreiben'); }]));
+  const db = { ...schreibFunktionen, doc: () => ({ ...schreibFunktionen, get: async () => snap }) };
+  return { claude: { use: async () => db }, schreiben };
+}
+
+test('Spec 004, Kriterium 2: im Artefakt nie Testdaten, auch nicht mit Testfall', async () => {
+  const erfunden = JSON.parse(JSON.stringify((await import('../src/testdaten.js')).testdatenErstellen('2026-12-31')));
+  const { claude, schreiben } = claudeMitSpeicher({ exists: false, metadata: { fromCache: false }, data: () => undefined });
+  const { dokument, fehler } = skriptAusfuehren({ claude, candoTestfall: 'normal' });
+  const pruefen = () => {
+    assert.equal(dokument.getElementById('karten-bereich').hidden, true);
+    assert.equal(dokument.getElementById('hinweis').hidden, true);
+    assert.equal(dokument.getElementById('empfehlung-titel').textContent, 'Noch keine Tagesform');
+    const text = dokument.body.textContent;
+    assert.doesNotMatch(text, /Durchziehen|Schwellenlauf|erfunden/i);
+    for (const einheit of erfunden.plan.einheiten) assert.ok(!text.includes(einheit.titel), einheit.titel);
+  };
+  pruefen();
+  assert.equal(dokument.getElementById('training').textContent, 'Plan wird geladen');
+  await warten();
+  pruefen();
+  assert.match(dokument.getElementById('training').textContent, /Für diese Woche ist noch kein Plan da./);
+  assert.deepEqual(schreiben, [], 'Spec 004, Kriterium 3: nie schreiben');
+  assert.deepEqual(fehler, []);
+});
+
+test('Spec 004: im Artefakt erscheint der Plan aus dem Datenspeicher, lokal bleiben Karten sichtbar', async () => {
+  const plan = Object.freeze({ schema: 1, einheiten: Object.freeze([]) });
+  const { claude, schreiben } = claudeMitSpeicher(Object.freeze({ exists: true, data: () => plan }));
+  const { dokument, fehler } = skriptAusfuehren({ claude });
+  await warten();
+  assert.match(dokument.getElementById('training').textContent, /Ruhetag/);
+  assert.deepEqual(schreiben, []);
+  assert.deepEqual(fehler, []);
+
+  const lokal = skriptAusfuehren({});
+  assert.equal(lokal.dokument.getElementById('karten-bereich').hidden, false);
+  assert.equal(lokal.dokument.getElementById('hinweis').hidden, false);
 });
 
 test('Kriterium 6: alle Farben aus docs/design.md stehen als Variablen an einer Stelle', () => {

@@ -320,6 +320,44 @@ a:focus-visible {
   color: var(--nebentext);
 }
 
+/* Plan nicht geladen: ruhiger Kasten in Bernstein, mit «!» und Wort (Leitsätze 10 und 12) */
+.warnung {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--warnung-flaeche);
+  color: var(--warnung-text);
+}
+
+.warnung .training-satz {
+  color: var(--warnung-text);
+}
+
+.warnung-titel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 0;
+  font-size: 19px;
+}
+
+.warnung-titel::before {
+  content: '!' / '';
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* Titel, die nach «Nochmals versuchen» den Fokus bekommen, zeigen keinen Rahmen */
+.training [tabindex="-1"]:focus {
+  outline: none;
+}
+
 /* Mehrere Einheiten untereinander, durch eine Linie getrennt */
 .einheit + .einheit {
   margin-top: 14px;
