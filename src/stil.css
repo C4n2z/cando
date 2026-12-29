@@ -1385,3 +1385,23 @@ textarea:focus-visible {
     border-radius: var(--blatt-rundung);
   }
 }
+
+/* Gesperrt (Spec 006, Abschnitt 4): grau mit Schloss statt Stift, der Grund ruhig darunter.
+   Mit der Tastatur erreichbar (aria-disabled), darum bleibt der Fokusrahmen wie bei allen Knöpfen. */
+.feedback-knopf--gesperrt {
+  color: var(--nebentext);
+  cursor: default;
+}
+
+.feedback-knopf--gesperrt::before {
+  content: '🔒︎' / '';
+  font-size: 15px;
+}
+
+.feedback-grund {
+  /* 6 px oben: Platz für den Fokusrahmen des Knopfs (3 px Rahmen und 2 px Abstand) */
+  margin: 6px 0 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nebentext);
+}

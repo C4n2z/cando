@@ -27,19 +27,36 @@ const aufklappen = (iso) => async (tab) => {
 
 // Nachgebautes «claude» für die Ansichten im Artefakt. Der Plan sind dieselben erfundenen Testdaten.
 // laden: keine Antwort, fehler: kein Datenspeicher, fehlt: kein Dokument, plan: Plan da.
+// Spec 006, 6-4c: feedback-laden und feedback-ladefehler betreffen die Rückmeldungen.
 const TESTPLAN = JSON.stringify(testdatenErstellen('2026-12-31').plan).replace(/</g, '\\u003c');
+/** Datenspeicher mit Plan. «abfrage» liefert die Rückmeldungen (leer), «setzen» ist set(). */
+function mitPlan({ abfrage = 'async () => ({ docs: [], metadata: { fromCache: false } })', setzen = 'async () => {}' } = {}) {
+  return `async () => ({
+    doc: () => ({ get: async () => ({ exists: true, data: () => Object.freeze(${TESTPLAN}) }), set: ${setzen} }),
+    collection: () => { const a = { where: () => a, get: ${abfrage} }; return a; },
+  })`;
+}
 const DATENSPEICHER = {
   laden: '() => new Promise(() => {})',
   fehler: 'async () => null',
   fehlt: 'async () => ({ doc: () => ({ get: async () => ({ exists: false }) }) })',
-  plan: `async () => ({ doc: () => ({ get: async () => ({ exists: true, data: () => Object.freeze(${TESTPLAN}) }) }) })`,
+  plan: mitPlan(),
+  'feedback-laden': mitPlan({ abfrage: '() => new Promise(() => {})' }),
+  'feedback-ladefehler': mitPlan({ abfrage: "async () => { throw new Error('erfunden'); }" }),
 };
 const artefaktSkript = (art) => `<script>globalThis.claude = { use: ${DATENSPEICHER[art]} };</script>`;
 const warten = (auswahl) => (tab) => tab.waitForSelector(auswahl);
-// Spec 006: Formular «Feedback» (nur lokal bis 6-4c). Erster Knopf «Feedback geben» des gewählten Tags.
+// Spec 006: Formular «Feedback». Erster Knopf «Feedback geben» des gewählten Tags.
 const feedbackOeffnen = async (tab) => tab.click('.feedback-knopf');
 const anstrengungWaehlen = (wert) => (tab) => tab.click(`.skala-wert:nth-child(${wert})`);
 const feedbackSpeichern = (tab) => tab.click('.formular .hauptknopf');
+// Im Artefakt: warten, bis die Rückmeldungen da sind, dann wie lokal öffnen und Anstrengung 7 wählen
+const artefaktAusfuellen = async (tab) => {
+  await tab.waitForSelector('.feedback-knopf:not(.feedback-knopf--gesperrt)');
+  await feedbackOeffnen(tab);
+  await anstrengungWaehlen(7)(tab);
+  await tab.fill('.notiz', 'Erfundene Notiz');
+};
 // Dienstag (vergangen): Krafteinheit der Fälle «kraft-uebungen» und «kraft-vorschlag»
 const kraftOeffnen = async (tab) => {
   await tagWaehlen('2026-12-29')(tab);
@@ -243,6 +260,31 @@ const ANSICHTEN = [
       if (!(await tab.evaluate(() => document.activeElement === document.querySelectorAll('.formular .kg-feld')[1]))) {
         throw new Error('formular-kraft-fehler: Fokus liegt nicht im Feld «Bankdrücken»');
       }
+    },
+  },
+  // Spec 006, Teil 6-4c1: gesperrter Knopf und Speichern im Artefakt
+  { name: 'artefakt-feedback-laden', artefakt: 'feedback-laden', schritt: warten('.feedback-grund') },
+  { name: 'artefakt-feedback-ladefehler', artefakt: 'feedback-ladefehler', schritt: warten('.feedback-grund') },
+  {
+    name: 'artefakt-feedback-gesperrt-fokus',
+    artefakt: 'feedback-ladefehler',
+    schritt: async (tab) => {
+      await tab.waitForSelector('.feedback-grund');
+      // Vom letzten Tag (Sonntag) führt Tab ins Training von heute
+      await tab.focus('.tag[data-datum="2027-01-03"]');
+      await tab.keyboard.press('Tab');
+      await fokusPruefen(tab, '.feedback-knopf--gesperrt', 'artefakt-feedback-gesperrt-fokus: Fokus liegt nicht auf dem gesperrten Knopf');
+    },
+  },
+  // Gespeichert im Artefakt: «Erledigt · Anstrengung 7 von 10», Fokus auf «Feedback ändern»
+  {
+    name: 'artefakt-gespeichert',
+    artefakt: 'plan',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await feedbackSpeichern(tab);
+      await tab.waitForSelector('.einheit-feedback');
+      await fokusPruefen(tab, '.feedback-knopf', 'artefakt-gespeichert: Fokus liegt nicht auf «Feedback ändern»');
     },
   },
   // Tastatur: Nach «Abbrechen» ist «Feedback geben» wieder da und hat den Fokus

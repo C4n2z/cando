@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { appStarten } from '../src/app.js';
+import { GESPERRT_FEHLER, GESPERRT_LADEN, GESPERRT_ZU_NEU } from '../src/formular.js';
 import { LIVE_DATEN_SATZ } from '../src/kopf.js';
 import { AUFFRISCHEN_NACH_MS, WARTEZEIT_MS } from '../src/planspeicher.js';
 import { testdatenErstellen } from '../src/testdaten.js';
@@ -23,15 +24,24 @@ const schnappschuss = (daten) => Object.freeze({ exists: daten !== null, metadat
  * «antwort(schluessel)» liefert, was get() gibt; «speicher: null» lässt claude.use null liefern.
  * «rueckmeldungen()» liefert, was die Abfrage der Rückmeldungen gibt (oder wirft). Ohne sie gibt es
  * keine Abfrage, und das Laden der Rückmeldungen scheitert still. Abfragen stehen in «abgefragt».
+ * «schreiben(schluessel, dokument)» ist, was set() tut (ein Versprechen). Jedes set steht in «geschrieben».
  * Die Uhr läuft nur mit «vorspulen».
  */
-function artefakt(antwort, { start = new Date(2026, 11, 31, 9, 0), speicher, rueckmeldungen } = {}) {
+function artefakt(antwort, {
+  start = new Date(2026, 11, 31, 9, 0), speicher, rueckmeldungen, schreiben = async () => {},
+} = {}) {
   let zeit = start.getTime();
   let nummer = 0;
   const uhren = new Map();
   const gelesen = [];
   const abgefragt = [];
-  const db = { doc: (schluessel) => ({ get: async () => { gelesen.push(schluessel); return antwort(schluessel); } }) };
+  const geschrieben = [];
+  const db = {
+    doc: (schluessel) => ({
+      get: async () => { gelesen.push(schluessel); return antwort(schluessel); },
+      set: (dokument) => { geschrieben.push({ schluessel, dokument }); return schreiben(schluessel, dokument); },
+    }),
+  };
   if (rueckmeldungen) {
     db.collection = (pfad) => {
       const abfrage = {
@@ -52,9 +62,14 @@ function artefakt(antwort, { start = new Date(2026, 11, 31, 9, 0), speicher, rue
     dokument,
     gelesen,
     abgefragt,
+    geschrieben,
     training: () => dokument.getElementById('training'),
     text: () => dokument.getElementById('training').textContent,
     hauptknopf: () => dokument.getElementById('training').finden((e) => e.classList.contains('hauptknopf'))[0],
+    /** Erster Knopf «Feedback geben» oder «Feedback ändern» im Training. */
+    feedbackKnopf: () => dokument.getElementById('training').finden((e) => e.classList.contains('feedback-knopf'))[0],
+    /** Grund unter dem gesperrten Knopf, oder null. */
+    feedbackGrund: () => dokument.getElementById('training').finden((e) => e.classList.contains('feedback-grund'))[0]?.textContent ?? null,
     tag: (iso) => dokument.getElementById('woche').children.find((k) => k.getAttribute('data-datum') === iso),
     vorspulen(ms) {
       zeit += ms;
@@ -442,15 +457,22 @@ test('Spec 006: scheitert das erste Laden der Rückmeldungen, lädt das Zurückk
     },
   });
   await warten();
+  // Ab 6-4c sichtbar: nach dem Fehler gesperrt mit Grund, nach der Antwort frei
+  assert.equal(t.feedbackKnopf().getAttribute('aria-disabled'), 'true');
+  assert.equal(t.feedbackGrund(), GESPERRT_FEHLER);
   const vorher = t.dokument.body.textContent;
   t.zurueckkehren();
   await warten();
   assert.equal(t.abgefragt.length, 2, 'ohne Antwort wird beim Zurückkehren nochmals geladen');
   assert.equal(t.gelesen.length, 1, 'der Plan wird deswegen nicht neu geladen');
+  assert.equal(t.feedbackKnopf().getAttribute('aria-disabled'), null, 'nach der Antwort frei');
+  assert.equal(t.feedbackGrund(), null);
+  const nachher = t.dokument.body.textContent;
+  assert.equal(nachher, vorher.replace(GESPERRT_FEHLER, ''), 'sonst bleibt die Seite gleich');
   t.zurueckkehren();
   await warten();
   assert.equal(t.abgefragt.length, 2, 'mit Antwort erst wieder nach 5 Minuten');
-  assert.equal(t.dokument.body.textContent, vorher);
+  assert.equal(t.dokument.body.textContent, nachher);
 });
 
 test('Spec 006: am neuen Tag gelten die Rückmeldungen ab dem neuen Tag', async () => {
@@ -460,4 +482,76 @@ test('Spec 006: am neuen Tag gelten die Rückmeldungen ab dem neuen Tag', async 
   t.zurueckkehren();
   await warten();
   assert.deepEqual(t.abgefragt, ['rueckmeldung datum >= 2026-11-01', 'rueckmeldung datum >= 2026-11-02']);
+});
+
+// Spec 006, Teil 6-4c: Speichern im Artefakt. Alle Rückmeldungen sind erfunden.
+const LEER = () => ({ docs: [], metadata: { fromCache: false } });
+const HEUTE_SCHLUESSEL = 'rueckmeldung/2026-12-31_erfunden-locker';
+const imTraining = (t, klasse) => t.training().finden((e) => e.classList.contains(klasse));
+const formularHauptknopf = (t) => imTraining(t, 'formular')[0]?.finden((e) => e.classList.contains('hauptknopf'))[0];
+
+/** Formular von heute öffnen, Anstrengung 7 und eine erfundene Notiz eintragen. */
+function ausfuellen(t, notizText = 'Erfundene Notiz') {
+  t.feedbackKnopf().click();
+  imTraining(t, 'skala-wert')[6].click();
+  const notiz = imTraining(t, 'notiz')[0];
+  notiz.value = notizText;
+  notiz.ausloesen('input');
+  return notiz;
+}
+
+/** Antwort auf set, die erst auf Befehl kommt. */
+function gesteuert() {
+  const offen = [];
+  return {
+    schreiben: () => new Promise((ja, nein) => { offen.push({ ja, nein }); }),
+    gelingt: () => offen.shift().ja(),
+  };
+}
+
+test('Spec 006, 6-4c: gesperrt, solange die Rückmeldungen laden; Tippen öffnet nichts, mit der Tastatur erreichbar', async () => {
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: () => new Promise(() => {}) });
+  await warten();
+  const knopf = t.feedbackKnopf();
+  assert.equal(knopf.tagName, 'BUTTON', 'ein Knopf, darum mit der Tastatur erreichbar');
+  assert.equal(knopf.getAttribute('aria-disabled'), 'true');
+  assert.ok(knopf.classList.contains('feedback-knopf--gesperrt'));
+  assert.equal(t.feedbackGrund(), GESPERRT_LADEN);
+  const grund = imTraining(t, 'feedback-grund')[0];
+  assert.equal(knopf.getAttribute('aria-describedby'), grund.id, 'der Grund hängt am Knopf');
+  knopf.click();
+  assert.equal(imTraining(t, 'formular').length, 0, 'Tippen öffnet nichts');
+});
+
+test('Spec 006, 6-4c: höheres schema sperrt «Feedback ändern» ohne «Erledigt»', async () => {
+  const neuer = Object.freeze({ schema: 2, datum: '2026-12-31', einheitId: 'erfunden-locker', anstrengung: 7 });
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), {
+    rueckmeldungen: () => ({ docs: [{ id: '2026-12-31_erfunden-locker', exists: true, data: () => neuer }], metadata: { fromCache: false } }),
+  });
+  await warten();
+  assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern');
+  assert.equal(t.feedbackKnopf().getAttribute('aria-disabled'), 'true');
+  assert.equal(t.feedbackGrund(), GESPERRT_ZU_NEU);
+  assert.equal(imTraining(t, 'einheit-feedback').length, 0);
+  assert.doesNotMatch(t.text(), /Erledigt/);
+});
+
+test('Spec 006, 6-4c: speichern schickt ein set, dann zu mit «Erledigt» und Fokus auf «Feedback ändern»', async () => {
+  const antwort = gesteuert();
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, schreiben: antwort.schreiben });
+  await warten();
+  ausfuellen(t);
+  formularHauptknopf(t).click();
+  formularHauptknopf(t).click(); // doppeltes Tippen
+  await warten();
+  assert.equal(imTraining(t, 'formular').length, 1, 'offen, bis die Antwort da ist');
+  antwort.gelingt();
+  await warten();
+  assert.equal(t.geschrieben.length, 1, 'doppeltes Tippen speichert einmal');
+  assert.equal(t.geschrieben[0].schluessel, HEUTE_SCHLUESSEL);
+  assert.equal(t.geschrieben[0].dokument.anstrengung, 7);
+  assert.equal(imTraining(t, 'formular').length, 0);
+  assert.equal(imTraining(t, 'einheit-feedback')[0].textContent, 'Anstrengung 7 von 10');
+  assert.equal(t.dokument.activeElement, t.feedbackKnopf());
+  assert.equal(t.feedbackKnopf().textContent, 'Feedback ändern');
 });

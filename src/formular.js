@@ -15,8 +15,8 @@ import { uebungVorschlagen } from './vorschlag.js';
 export const FEEDBACK_GEBEN = 'Feedback geben';
 export const FEEDBACK_AENDERN = 'Feedback ändern';
 export const GESPERRT_LADEN = 'Dein Feedback wird geladen.';
-/** Eigene Auslegung: Die Spec nennt für den Ladefehler keinen Satz beim Knopf. */
-export const GESPERRT_FEHLER = 'Dein früheres Feedback lässt sich gerade nicht laden.';
+/** Eigene Auslegung: Die Spec nennt für den Ladefehler keinen Satz beim Knopf. Mit nächstem Schritt. */
+export const GESPERRT_FEHLER = 'Dein früheres Feedback lässt sich gerade nicht laden. Versuch es später nochmals.';
 export const GESPERRT_ZU_NEU = 'Dieses Feedback braucht eine neuere Version der App.';
 export const KOMMA_FEHLER = 'Gib höchstens eine Stelle nach dem Komma ein.';
 export const ERLEDIGT_WORT = 'Erledigt';

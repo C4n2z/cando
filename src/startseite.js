@@ -141,6 +141,20 @@ function feedbackKnopfElement(dokument, knopf, { mitTitel }) {
   return neu;
 }
 
+/**
+ * Gesperrter Knopf mit Grund darunter (Spec 006, Abschnitt 4): grau mit Schloss statt Stift,
+ * aria-disabled und mit der Tastatur erreichbar. Tippen tut nichts. Der Grund hängt am Knopf.
+ */
+function gesperrtTeile(dokument, knopf, { mitTitel }) {
+  const neu = feedbackKnopfElement(dokument, knopf, { mitTitel });
+  neu.classList.add('feedback-knopf--gesperrt');
+  neu.setAttribute('aria-disabled', 'true');
+  const grund = element(dokument, 'p', 'feedback-grund', knopf.gesperrt);
+  grund.id = `feedback-grund-${knopf.schluessel.replace('/', '-')}`;
+  neu.setAttribute('aria-describedby', grund.id);
+  return [neu, grund];
+}
+
 /** Liste ohne sichtbare Nummern. role="list", damit Vorlesegeräte sie trotzdem als Liste erkennen. */
 function liste(dokument, tag, klasse) {
   const neu = element(dokument, tag, klasse);
@@ -598,12 +612,14 @@ const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
  *   «nochmals» lädt nach «Nochmals versuchen» neu. Nur mit «feedback» gibt es den Knopf
  *   «Feedback geben» (Spec 006). speichern(schluessel, dokument) bekommt das fertige Dokument.
  * @returns {{ planSetzen: (stand: object) => void, heuteSetzen: (iso: string) => void,
- *   rueckmeldungenSetzen: (stand: object) => void, gespeichertMelden: (meldung: object) => void }}
+ *   rueckmeldungenSetzen: (stand: object) => void, gespeichertMelden: (meldung: object) => void,
+ *   speicherMelden: (meldung: object) => void }}
  *   planSetzen bekommt den Zustand vom Lader. Mit «hintergrund: true» (stilles Neuladen)
  *   bleiben auch offene Schritte offen. Gewählter Tag, «Kurs fällt aus?» und Fokus bleiben immer,
  *   solange es sie im Neubau noch gibt. heuteSetzen wechselt auf einen neuen Tag.
  *   rueckmeldungenSetzen bekommt den Stand der Rückmeldungen ({ zustand: 'laden' | 'fehler' } oder
  *   { zustand: 'da', daten }), gespeichertMelden ein gespeichertes Dokument ({ schluessel, dokument }).
+ *   speicherMelden bekommt jede Meldung des Speicherers aus rueckmeldungspeicher.js.
  *   Ein offenes Formular bleibt bei planSetzen und rueckmeldungenSetzen stehen, solange es seine
  *   Einheit noch gibt.
  */
@@ -687,16 +703,20 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
 
   /**
    * Knopf «Feedback geben» und das offene Formular einer Einheit, oder null ohne Knopf.
-   * Gesperrt kommt erst mit dem Datenspeicher (6-4c): bis dahin gibt es dann keinen Knopf.
+   * Gesperrt (laden, Ladefehler, zu neues schema) steht er grau mit Grund da.
    */
   function feedbackTeile({ anzeige, einheit, doppelt, tagIso, mehrere }) {
     const knopf = feedbackKnopfBestimmen({ einheit, tagIso, heuteIso, doppelt, stand: rueckmeldungStand });
-    if (knopf === null || knopf.gesperrt !== null) return null;
+    if (knopf === null) return null;
     const erledigt = erledigtBestimmen(knopf.bestehend);
-    // Das offene Formular ersetzt den Knopf, nach «Abbrechen» ist er wieder da
+    // Das offene Formular ersetzt den Knopf, nach «Abbrechen» ist er wieder da. Es bleibt auch,
+    // wenn der Knopf inzwischen gesperrt wäre: Ein offenes Formular geht nie verloren.
     if (formular?.schluessel === knopf.schluessel) {
       formular.platziert = true;
       return { erledigt, teile: [formular.element] };
+    }
+    if (knopf.gesperrt !== null) {
+      return { erledigt: null, teile: gesperrtTeile(dokument, knopf, { mitTitel: mehrere ? anzeige.titel : '' }) };
     }
     const element = feedbackKnopfElement(dokument, knopf, { mitTitel: mehrere ? anzeige.titel : '' });
     element.addEventListener('click', () => formularOeffnen(einheit, knopf, anzeige));
@@ -827,6 +847,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   }
 
   function rueckmeldungenSetzen(neu) {
+    // Derselbe Zustand ohne Daten (zum Beispiel wieder ein Ladefehler): nichts neu bauen
+    if (neu?.zustand !== 'da' && neu?.zustand === rueckmeldungStand.zustand) return;
     const gemerkt = fokusMerken();
     rueckmeldungStand = neu;
     zeigen(schritteOffen());
@@ -848,11 +870,19 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     rueckmeldungenSetzen(rueckmeldungStand);
   }
 
+  /**
+   * Meldung vom Speicherer aus rueckmeldungspeicher.js: { zustand, schluessel, dokument? }.
+   * «gespeichert» kommt in den Stand. «speichert» und «fehler» zeigt das Formular ab 6-4c2.
+   */
+  function speicherMelden(meldung) {
+    if (meldung?.zustand === 'gespeichert') gespeichertMelden(meldung);
+  }
+
   kopfFuellen(dokument, kopf, heuteIso);
   wocheBauen();
   zeigen(false);
   return {
-    planSetzen, heuteSetzen, rueckmeldungenSetzen, gespeichertMelden,
+    planSetzen, heuteSetzen, rueckmeldungenSetzen, gespeichertMelden, speicherMelden,
   };
 }
 
