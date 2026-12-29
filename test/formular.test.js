@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  FEEDBACK_AENDERN, FEEDBACK_GEBEN, GESPERRT_FEHLER, GESPERRT_LADEN, GESPERRT_ZU_NEU, KOMMA_FEHLER,
-  doppelteIds, ergebnisWahl, erledigtBestimmen, feedbackKnopfBestimmen, formularQuelleBestimmen,
+  ERGEBNIS_FEHLT, FEEDBACK_AENDERN, FEEDBACK_GEBEN, GESPERRT_FEHLER, GESPERRT_LADEN, GESPERRT_ZU_NEU, KOMMA_FEHLER,
+  doppelteIds, ergebnisFehlt, ergebnisWahl, erledigtBestimmen, feedbackKnopfBestimmen, formularQuelleBestimmen,
   formularStartwerte, gespeichertText, gleicherStand, kgFehlerText, kgSchritt, notizFehlerText, uebungWieGespeichert,
-  uebungenZumSpeichern, vorschlagZeigen,
+  gleichesGewicht, uebungenZumSpeichern, vorschlagZeigen,
 } from '../src/formular.js';
 import { NBSP as NB } from '../src/format.js';
 import { planPruefen } from '../src/plan.js';
@@ -380,4 +380,29 @@ test('Testfall «kraft-vorschlag»: fünf Zeilen mit genau den beschriebenen Gew
   const ohne = planPruefen(leer.plan, HEUTE).einheiten.find((e) => e.id === 'erfunden-ganzkoerper');
   const start = formularStartwerte({ quelle: ohne, liste: rueckmeldungenOrdnen(leer.rueckmeldungen), datum: ohne.datum });
   assert.deepEqual(start.zeilen.map((z) => z.startKgText), ['102,5', '', '', '', '']);
+});
+
+// Gewichts-Regel von Can (nach 6-4c2). Alle Gewichte sind erfunden.
+test('gleichesGewicht: «50», «50,0», «50.0» und «50 kg» sind gleich, sonst nur gleicher Text', () => {
+  for (const text of ['50', '50,0', '50.0', '50 kg', ' 50 ']) assert.equal(gleichesGewicht(text, '50'), true, text);
+  assert.equal(gleichesGewicht('52,5', '52.5'), true);
+  assert.equal(gleichesGewicht('50,5', '50'), false);
+  assert.equal(gleichesGewicht('', ''), true, 'beide leer');
+  assert.equal(gleichesGewicht('abc', 'abc'), true, 'gleicher ungültiger Text');
+  assert.equal(gleichesGewicht('abc', '50'), false);
+  assert.equal(gleichesGewicht('50', ''), false);
+});
+
+test('ergebnisFehlt: nur geändertes Gewicht ohne Ergebnis; leer, unverändert oder mit Ergebnis nicht', () => {
+  const zeile = { startKgText: '50' };
+  assert.equal(ergebnisFehlt(zeile, { kgText: '52,5', ergebnis: null }), true, 'geändert');
+  assert.equal(ergebnisFehlt(zeile, { kgText: 'abc', ergebnis: null }), true, 'ungültiger Text weicht auch ab');
+  assert.equal(ergebnisFehlt(zeile, { kgText: '', ergebnis: null }), false, 'leer');
+  assert.equal(ergebnisFehlt(zeile, { kgText: '  ', ergebnis: null }), false, 'nur Leerzeichen');
+  assert.equal(ergebnisFehlt(zeile, { kgText: '50', ergebnis: null }), false, 'unverändert');
+  assert.equal(ergebnisFehlt(zeile, { kgText: '50,0', ergebnis: null }), false, '«50,0» wie «50»');
+  assert.equal(ergebnisFehlt(zeile, { kgText: '52,5', ergebnis: 'oben' }), false, 'mit Ergebnis');
+  assert.equal(ergebnisFehlt({ startKgText: '' }, { kgText: '40', ergebnis: null }), true, 'ohne Vorausfüllung getippt');
+  assert.equal(ergebnisFehlt(null, { kgText: '40', ergebnis: null }), false);
+  assert.equal(ERGEBNIS_FEHLT, 'Tippe noch an, wie es ging, oder leere das Feld.');
 });

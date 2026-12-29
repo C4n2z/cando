@@ -19,6 +19,7 @@ export const GESPERRT_LADEN = 'Dein Feedback wird geladen.';
 export const GESPERRT_FEHLER = 'Dein früheres Feedback lässt sich gerade nicht laden. Versuch es später nochmals.';
 export const GESPERRT_ZU_NEU = 'Dieses Feedback braucht eine neuere Version der App.';
 export const KOMMA_FEHLER = 'Gib höchstens eine Stelle nach dem Komma ein.';
+export const ERGEBNIS_FEHLT = 'Tippe noch an, wie es ging, oder leere das Feld.';
 export const ERLEDIGT_WORT = 'Erledigt';
 
 /** Mitte einer Spanne: 6 bis 8 → «6 bis 7», 8 bis 9 → «8». */
@@ -199,6 +200,29 @@ export function vorschlagZeigen(zeile, kgText) {
   if (!istObjekt(zeile) || zeile.herkunft !== 'vorschlag') return null;
   const jetzt = kgLesen(kgText);
   return jetzt !== null && jetzt === kgLesen(zeile.startKgText) ? { grund: zeile.grund } : null;
+}
+
+/**
+ * true, wenn zwei Texte im Feld dasselbe Gewicht meinen: beide gültig und gleich («50», «50,0»,
+ * «50.0» und «50 kg» sind gleich) oder ohne Leerzeichen am Rand genau gleich.
+ */
+export function gleichesGewicht(a, b) {
+  const textA = typeof a === 'string' ? a.trim() : '';
+  const textB = typeof b === 'string' ? b.trim() : '';
+  const kgA = kgLesen(textA);
+  return (kgA !== null && kgA === kgLesen(textB)) || textA === textB;
+}
+
+/**
+ * Gewichts-Regel von Can: true, wenn kein Ergebnis gewählt ist, das Feld nicht leer ist und das
+ * Gewicht vom vorausgefüllten Wert (zeile.startKgText) abweicht. Dann wird nicht gespeichert.
+ * Leer oder unverändert ohne Ergebnis: false, die Übung fällt still weg wie bisher.
+ * Auch ungültiger Text weicht ab: Ohne Ergebnis gibt es keine Meldung zum Gewicht selbst.
+ */
+export function ergebnisFehlt(zeile, eingabe) {
+  if (!istObjekt(zeile) || !istObjekt(eingabe) || eingabe.ergebnis) return false;
+  const text = typeof eingabe.kgText === 'string' ? eingabe.kgText.trim() : '';
+  return text !== '' && !gleichesGewicht(text, zeile.startKgText);
 }
 
 /** Gespeicherte Übung im Speicherformat: anzahl, von und bis nur, wenn bekannt. */
