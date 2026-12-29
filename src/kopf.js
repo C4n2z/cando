@@ -4,6 +4,9 @@
 
 export const EMPFEHLUNGEN = ['Durchziehen', 'Anpassen', 'Locker machen'];
 
+/** Satz im Artefakt, solange die Live-Daten fehlen (Spec 004, Abschnitt 2). */
+export const LIVE_DATEN_SATZ = 'Sie kommt mit den Live-Daten. Fühlst du dich heute schlecht, mach es lockerer.';
+
 const nichtLeer = (text) => typeof text === 'string' && text.trim() !== '';
 
 /**
@@ -34,4 +37,9 @@ export function kopfBestimmen(tagesform) {
     };
   }
   return { ...ring, einleitung: 'Heute kannst du', titel: empfehlung, satz: begruendung };
+}
+
+/** Kopf im Artefakt: Ring ohne Wert, «Noch keine Tagesform» und der Satz zu den Live-Daten. */
+export function kopfOhneLiveDaten() {
+  return { ...kopfBestimmen(null), satz: LIVE_DATEN_SATZ };
 }

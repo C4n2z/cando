@@ -87,6 +87,17 @@ const textOder = (wert, ersatz) => {
   return text === '' ? ersatz : text;
 };
 
+/** Texte beim Laden aus dem Datenspeicher (Spec 004, Abschnitt 1). «Fehlt» nutzt OHNE_PLAN_TITEL. */
+export const LADEN_TITEL = 'Plan wird geladen';
+export const FEHLER_TITEL = 'Plan nicht geladen';
+export const FEHLER_SATZ = 'Der Plan lässt sich gerade nicht laden.';
+export const NOCHMALS_KNOPF = 'Nochmals versuchen';
+export const FEHLT_SATZ = 'Für diese Woche ist noch kein Plan da.';
+/** Eigene Auslegung: Die Spec nennt für einen unlesbaren Plan keinen Satz. */
+export const UNLESBAR_TITEL = 'Plan fehlerhaft';
+export const UNLESBAR_SATZ = 'Der Plan dieser Woche lässt sich nicht lesen.';
+export const IM_CHAT_FRAGEN = 'Frag Claude im Chat danach.';
+
 /** Titel und Satz, wenn der Plan neuer ist als die App (Satz aus Spec 004). */
 export const ZU_NEU_TITEL = 'Neuere App nötig';
 export const ZU_NEU_SATZ = 'Dieser Plan braucht eine neuere Version der App.';
