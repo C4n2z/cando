@@ -3,7 +3,9 @@
 // Alle Daten sind erfunden.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WARTEZEIT_MS, planLaderErstellen, planLesen } from '../src/planspeicher.js';
+import {
+  AUFFRISCHEN_NACH_MS, WARTEZEIT_MS, planLaderErstellen, planLesen,
+} from '../src/planspeicher.js';
 
 const WOCHE = 'plan/2026-12-28';
 const NAECHSTE_WOCHE = 'plan/2027-01-04';
@@ -345,4 +347,197 @@ test('Kriterium 3: der Quelltext von planspeicher.js ruft keine Schreib-Funktion
   const code = readFileSync(new URL('../src/planspeicher.js', import.meta.url), 'utf8')
     .replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(code, /\.(set|update|delete|add|batch|runTransaction|collection|onSnapshot)\s*\(/);
+});
+
+test('planLesen: fehlt das Dokument nur im Zwischenspeicher, ist das ein Fehler', async () => {
+  const ausZwischenspeicher = claudeNachbauen(async () => Object.freeze({
+    exists: false, metadata: Object.freeze({ fromCache: true }), data: () => undefined,
+  }));
+  await assert.rejects(planLesen(ausZwischenspeicher.claude, WOCHE), /Zwischenspeicher/);
+
+  // Vom Server bestätigt: Der Plan fehlt wirklich.
+  const vomServer = claudeNachbauen(async () => Object.freeze({
+    exists: false, metadata: Object.freeze({ fromCache: false }), data: () => undefined,
+  }));
+  assert.deepEqual(await planLesen(vomServer.claude, WOCHE), { zustand: 'fehlt' });
+
+  // Ein Plan aus dem Zwischenspeicher wird gezeigt.
+  const planAusZwischenspeicher = claudeNachbauen(async () => Object.freeze({
+    exists: true, metadata: Object.freeze({ fromCache: true }), data: () => ERFUNDENER_PLAN,
+  }));
+  assert.deepEqual(await planLesen(planAusZwischenspeicher.claude, WOCHE), { zustand: 'da', daten: ERFUNDENER_PLAN });
+});
+
+test('Lader: fehlt das Dokument nur im Zwischenspeicher → «fehler» statt «fehlt»', async () => {
+  const { claude } = claudeNachbauen(async () => ({ exists: false, metadata: { fromCache: true }, data: () => undefined }));
+  const { lader, zustaende } = laderMit((s) => planLesen(claude, s));
+  lader.laden(WOCHE);
+  await warten();
+  assert.deepEqual(zustaende(), ['laden', 'fehler']);
+});
+
+/** Lader mit nachgebauter Uhr und Zeit, die der Test vorstellt. «antworten» liefert der Reihe nach, was lesen gibt. */
+function auffrischLader(antworten) {
+  const uhr = uhrNachbauen();
+  const meldungen = [];
+  let jetzt = 1000;
+  let aufrufe = 0;
+  const lesen = async () => {
+    const antwort = antworten[Math.min(aufrufe, antworten.length - 1)];
+    aufrufe += 1;
+    return typeof antwort === 'function' ? antwort() : antwort;
+  };
+  const lader = planLaderErstellen({ lesen, melden: (m) => meldungen.push(m), zeitgeber: uhr, zeit: () => jetzt });
+  return {
+    lader,
+    uhr,
+    meldungen,
+    zustaende: () => meldungen.map((m) => m.zustand),
+    vorstellen: (ms) => { jetzt += ms; },
+    get aufrufe() { return aufrufe; },
+  };
+}
+
+const ANDERER_PLAN = Object.freeze({ schema: 1, montag: '2026-12-28', stand: '2026-12-29', einheiten: Object.freeze([]) });
+const da = (daten) => ({ zustand: 'da', daten });
+
+test('Auffrischen: erst nach 5 Minuten, still, und ein neuer Plan ersetzt den alten', async () => {
+  const t = auffrischLader([da(ERFUNDENER_PLAN), da(ANDERER_PLAN)]);
+  t.lader.laden(WOCHE);
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da']);
+
+  t.vorstellen(AUFFRISCHEN_NACH_MS);
+  assert.equal(t.lader.auffrischen(WOCHE), false, 'genau 5 Minuten sind noch nicht älter');
+  t.vorstellen(1);
+  assert.equal(t.lader.auffrischen(WOCHE), true);
+  assert.equal(t.lader.auffrischen(WOCHE), false, 'höchstens ein Neuladen gleichzeitig');
+  assert.deepEqual(t.zustaende(), ['laden', 'da'], 'kein «laden» beim Auffrischen');
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da', 'da']);
+  assert.equal(t.meldungen[2].daten, ANDERER_PLAN);
+  assert.equal(t.meldungen[2].hintergrund, true);
+  assert.equal(t.meldungen[2].schluessel, WOCHE);
+  assert.equal(t.uhr.offen, 0);
+  assert.equal(t.lader.auffrischen(WOCHE), false, 'die neue Antwort ist frisch');
+});
+
+test('Auffrischen: gleicher Inhalt meldet nichts, auch als neue Kopie', async () => {
+  const kopie = () => Object.freeze(JSON.parse(JSON.stringify(ERFUNDENER_PLAN)));
+  const t = auffrischLader([da(ERFUNDENER_PLAN), () => da(kopie())]);
+  t.lader.laden(WOCHE);
+  await warten();
+  t.vorstellen(AUFFRISCHEN_NACH_MS + 1);
+  assert.equal(t.lader.auffrischen(WOCHE), true);
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da']);
+  assert.equal(t.aufrufe, 2);
+  assert.equal(t.lader.auffrischen(WOCHE), false, 'die Zeit der Antwort ist neu');
+});
+
+test('Auffrischen: Fehler und Zeitlimit lassen den alten Plan stehen, später wird es wieder versucht', async () => {
+  const haengt = offenesVersprechen();
+  const t = auffrischLader([
+    da(ERFUNDENER_PLAN),
+    () => { throw new Error('erfundener Fehler'); },
+    () => haengt.versprechen,
+    da(ANDERER_PLAN),
+  ]);
+  t.lader.laden(WOCHE);
+  await warten();
+  t.vorstellen(AUFFRISCHEN_NACH_MS + 1);
+
+  assert.equal(t.lader.auffrischen(WOCHE), true);
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da'], 'kein «fehler»');
+  assert.equal(t.uhr.offen, 0);
+
+  assert.equal(t.lader.auffrischen(WOCHE), true, 'nach dem Fehler gilt die alte Zeit weiter');
+  t.uhr.vorspulen(WARTEZEIT_MS);
+  assert.deepEqual(t.zustaende(), ['laden', 'da'], 'kein «fehler» nach dem Zeitlimit');
+  haengt.erfuellen(da(ANDERER_PLAN));
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da'], 'die späte Antwort nach dem Zeitlimit fällt weg');
+
+  assert.equal(t.lader.auffrischen(WOCHE), true, 'nach dem Zeitlimit ist wieder ein Versuch frei');
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da', 'da']);
+});
+
+test('Auffrischen: «fehlt» nach einem Plan lässt den Plan stehen, ein neuer Plan nach «fehlt» erscheint', async () => {
+  const mitPlan = auffrischLader([da(ERFUNDENER_PLAN), { zustand: 'fehlt' }]);
+  mitPlan.lader.laden(WOCHE);
+  await warten();
+  mitPlan.vorstellen(AUFFRISCHEN_NACH_MS + 1);
+  mitPlan.lader.auffrischen(WOCHE);
+  await warten();
+  assert.deepEqual(mitPlan.zustaende(), ['laden', 'da']);
+
+  const ohnePlan = auffrischLader([{ zustand: 'fehlt' }, { zustand: 'fehlt' }, da(ERFUNDENER_PLAN)]);
+  ohnePlan.lader.laden(WOCHE);
+  await warten();
+  ohnePlan.vorstellen(AUFFRISCHEN_NACH_MS + 1);
+  ohnePlan.lader.auffrischen(WOCHE);
+  await warten();
+  assert.deepEqual(ohnePlan.zustaende(), ['laden', 'fehlt'], 'noch immer kein Plan: nichts Neues');
+  ohnePlan.vorstellen(AUFFRISCHEN_NACH_MS + 1);
+  ohnePlan.lader.auffrischen(WOCHE);
+  await warten();
+  assert.deepEqual(ohnePlan.zustaende(), ['laden', 'fehlt', 'da']);
+});
+
+test('Auffrischen: nicht ohne Antwort, nicht für eine andere Woche, alte Woche fällt weg', async () => {
+  const haengt = offenesVersprechen();
+  const t = auffrischLader([() => { throw new Error('erfundener Fehler'); }, da(ERFUNDENER_PLAN), () => haengt.versprechen, da(ANDERER_PLAN)]);
+  assert.equal(t.lader.auffrischen(WOCHE), false, 'noch nie geladen');
+  t.lader.laden(WOCHE);
+  await warten();
+  t.vorstellen(AUFFRISCHEN_NACH_MS + 1);
+  assert.equal(t.lader.auffrischen(WOCHE), false, 'bei «fehler» gibt es «Nochmals versuchen»');
+  t.lader.laden(WOCHE);
+  await warten();
+  t.vorstellen(AUFFRISCHEN_NACH_MS + 1);
+  assert.equal(t.lader.auffrischen(NAECHSTE_WOCHE), false, 'nur die Woche, die gilt');
+  assert.equal(t.lader.auffrischen(WOCHE), true);
+  t.lader.laden(NAECHSTE_WOCHE);
+  haengt.erfuellen(da(ANDERER_PLAN));
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'fehler', 'laden', 'da', 'laden', 'da']);
+  assert.equal(t.meldungen.at(-1).schluessel, NAECHSTE_WOCHE, 'die Antwort der alten Woche fällt weg');
+});
+
+test('Auffrischen: kommt inzwischen ein neuer Ladeversuch derselben Woche, fällt die Antwort weg', async () => {
+  const haengt = offenesVersprechen();
+  const neuLaden = offenesVersprechen();
+  const t = auffrischLader([da(ERFUNDENER_PLAN), () => haengt.versprechen, da(ERFUNDENER_PLAN), () => neuLaden.versprechen]);
+  t.lader.laden(WOCHE);
+  await warten();
+  t.vorstellen(AUFFRISCHEN_NACH_MS + 1);
+  assert.equal(t.lader.auffrischen(WOCHE), true);
+  t.lader.laden(NAECHSTE_WOCHE);
+  await warten();
+  t.lader.laden(WOCHE);
+  haengt.erfuellen(da(ANDERER_PLAN));
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da', 'laden', 'da', 'laden'], 'die Antwort des Auffrischens gehört nicht zum neuen Versuch');
+  neuLaden.erfuellen(da(ANDERER_PLAN));
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da', 'laden', 'da', 'laden', 'da'], 'genau eine Antwort pro Versuch');
+  t.uhr.vorspulen(WARTEZEIT_MS);
+  assert.equal(t.zustaende().at(-1), 'da', 'kein «fehler» nach dem Plan');
+});
+
+test('Auffrischen: Inhalt, der sich nicht als Text schreiben lässt, gilt immer als neu', async () => {
+  const kreis = () => {
+    const daten = { schema: 1, einheiten: [] };
+    daten.selbst = daten; // erfunden: enthält sich selbst
+    return daten;
+  };
+  const t = auffrischLader([() => da(kreis()), () => da(kreis())]);
+  t.lader.laden(WOCHE);
+  await warten();
+  t.vorstellen(AUFFRISCHEN_NACH_MS + 1);
+  t.lader.auffrischen(WOCHE);
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da', 'da']);
 });
