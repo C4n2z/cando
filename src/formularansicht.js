@@ -1,10 +1,12 @@
 // Anzeige des Formulars «Feedback» (Spec 006, Abschnitt 1). Gerechnet wird in formular.js
 // und rueckmeldung.js. Alle Werte kommen mit textContent oder value auf die Seite, nie als HTML.
 //
-// Teil 6-4b1: ohne Gewichtszeilen. Gibt es schon eine Rückmeldung, gehen ihre Übungen genau
-// wie gespeichert mit. Sonst sind es keine: Ein Gewicht aus Plan oder Vorschlag wird nie gespeichert.
+// Gewichte: eine Zeile pro Übung mit «−», Feld, «+» und dem Ergebnis zum Antippen. Gespeichert
+// wird eine Übung nur mit gültigem Gewicht und gewähltem Ergebnis: Ein Gewicht aus Plan oder
+// Vorschlag allein wird nie gespeichert (Kriterium 4).
 import {
-  formularQuelleBestimmen, formularStartwerte, notizFehlerText, uebungWieGespeichert,
+  formularQuelleBestimmen, formularStartwerte, gespeichertText, kgFehlerText, kgSchritt, notizFehlerText,
+  uebungenZumSpeichern, vorschlagZeigen,
 } from './formular.js';
 import { rueckmeldungErstellen } from './rueckmeldung.js';
 
@@ -12,6 +14,8 @@ export const FORMULAR_TITEL = 'Wie war es?';
 export const ANSTRENGUNG_FEHLER = 'Wähle die Anstrengung von 1 bis 10.';
 export const SCHMERZEN_SATZ = 'Mach Pause oder nur Lockeres. Wird es nicht besser, lass es abklären.';
 export const NOTIZ_BEISPIEL = 'Zum Beispiel: Schultern noch müde';
+export const GEWICHTE_ERKLAERUNG = 'Tippe an, wie viele Wiederholungen dein schwächster Satz hatte. '
+  + 'Was du offen lässt, wird nicht gespeichert.';
 const ENDEN = { 1: 'sehr leicht', 10: 'alles gegeben' };
 
 function element(dokument, tag, klasse, text) {
@@ -27,12 +31,19 @@ function knopf(dokument, klasse, text) {
   return neu;
 }
 
+/** aria-describedby aus allen gerade gültigen ids, ohne Attribut, wenn es keine gibt. */
+function verweiseSetzen(feld, ids) {
+  const liste = ids.filter(Boolean);
+  if (liste.length > 0) feld.setAttribute('aria-describedby', liste.join(' '));
+  else feld.removeAttribute('aria-describedby');
+}
+
 /**
  * Meldung beim Feld: bernstein mit «!» (stil.css), leer, solange es nichts zu melden gibt.
- * Sie wird angesagt (aria-live), und jedes Element in «felder» ist über aria-describedby mit ihr
- * verbunden, auch die Taste, die den Fokus bekommt. «ungueltig» bekommt aria-invalid.
+ * Sie wird angesagt (aria-live). «ungueltig» bekommt aria-invalid. Nach jedem Setzen ruft sie
+ * «danach», damit das Feld seine Verweise (aria-describedby) neu zusammensetzt.
  */
-function meldungErstellen(dokument, id, ungueltig, felder = () => [ungueltig]) {
+function meldungErstellen(dokument, id, ungueltig, danach = () => {}) {
   const meldung = element(dokument, 'p', 'meldung');
   meldung.id = id;
   meldung.setAttribute('aria-live', 'polite');
@@ -40,12 +51,107 @@ function meldungErstellen(dokument, id, ungueltig, felder = () => [ungueltig]) {
     if (meldung.textContent !== (text ?? '')) meldung.textContent = text ?? '';
     if (text) ungueltig.setAttribute('aria-invalid', 'true');
     else ungueltig.removeAttribute('aria-invalid');
-    for (const feld of felder()) {
-      if (text) feld.setAttribute('aria-describedby', id);
-      else feld.removeAttribute('aria-describedby');
-    }
+    danach();
   };
-  return { meldung, setzen };
+  return { meldung, setzen, id: () => (meldung.textContent ? id : null) };
+}
+
+/**
+ * Eine Zeile «Gewichte»: Name, «−», Feld mit «kg», «+», darunter ruhig «pro Hand» und «Vorschlag»
+ * mit Grund oder «Gespeichert: …», die Meldung und die Ergebnisknöpfe.
+ * Gibt { element, feld, pruefen } zurück. pruefen(anzeigen) setzt die Meldung beim Gewicht:
+ * nur wenn ein Ergebnis gewählt ist und das Gewicht nicht passt. true, wenn es eine Meldung gibt.
+ */
+function gewichtZeile(dokument, zeile, eingabe, nummer) {
+  const basis = `feedback-uebung-${nummer}`;
+  const block = element(dokument, 'div', 'uebung');
+  block.setAttribute('role', 'group');
+  block.setAttribute('aria-label', zeile.name);
+
+  const kopf = element(dokument, 'div', 'uebung-kopf');
+  const name = element(dokument, 'p', 'uebung-name', zeile.name);
+  name.setAttribute('aria-hidden', 'true'); // Die Gruppe trägt den Namen schon
+  const gruppe = element(dokument, 'div', 'kg-gruppe');
+  const weniger = knopf(dokument, 'kg-knopf', '−');
+  weniger.setAttribute('aria-label', `Weniger Gewicht, ${zeile.name}`);
+  const feld = element(dokument, 'input', 'kg-feld');
+  feld.id = `${basis}-kg`;
+  feld.type = 'text';
+  feld.setAttribute('inputmode', 'decimal');
+  feld.setAttribute('autocomplete', 'off');
+  feld.setAttribute('enterkeyhint', 'done');
+  feld.setAttribute('aria-label', `Gewicht ${zeile.name} in kg${zeile.proHand ? ' pro Hand' : ''}`);
+  feld.value = eingabe.kgText;
+  const kg = element(dokument, 'span', 'kg-einheit', 'kg');
+  kg.setAttribute('aria-hidden', 'true');
+  const mehr = knopf(dokument, 'kg-knopf', '+');
+  mehr.setAttribute('aria-label', `Mehr Gewicht, ${zeile.name}`);
+  gruppe.append(weniger, feld, kg, mehr);
+  kopf.append(name, gruppe);
+
+  // Ruhig unter dem Feld: «pro Hand», «Vorschlag» oder beides; darunter Grund bzw. «Gespeichert: …»
+  const ruhig = element(dokument, 'p', 'uebung-ruhig');
+  ruhig.id = `${basis}-ruhig`;
+  // «Gespeichert: …» und Grund stehen getrennt, damit ein Vorschlag nie verdeckt, was mitgeht
+  const alt = element(dokument, 'p', 'uebung-grund');
+  alt.id = `${basis}-gespeichert`;
+  const grund = element(dokument, 'p', 'uebung-grund');
+  grund.id = `${basis}-grund`;
+  const meldung = meldungErstellen(dokument, `${basis}-meldung`, feld, () => verweise());
+
+  const wahl = element(dokument, 'div', 'ergebnisse');
+  wahl.setAttribute('role', 'group');
+  wahl.setAttribute('aria-label', zeile.gruppe);
+  if (zeile.ergebnisse.length === 2) wahl.classList.add('ergebnisse--zwei');
+  const tasten = zeile.ergebnisse.map(({ wert, text }) => {
+    const taste = knopf(dokument, 'ergebnis', text);
+    taste.addEventListener('click', () => {
+      // Nochmals tippen wählt wieder ab
+      eingabe.ergebnis = eingabe.ergebnis === wert ? null : wert;
+      zeigen();
+    });
+    wahl.append(taste);
+    return { wert, taste };
+  });
+
+  let meldungAn = false;
+  function verweise() {
+    verweiseSetzen(feld, [meldung.id(), ...[ruhig, alt, grund].map((e) => (e.textContent ? e.id : null))]);
+  }
+  function pruefen(anzeigen = meldungAn) {
+    meldungAn = anzeigen;
+    const text = anzeigen && eingabe.ergebnis ? kgFehlerText(eingabe.kgText) : null;
+    meldung.setzen(text);
+    return text !== null;
+  }
+  function zeigen() {
+    const vorschlag = vorschlagZeigen(zeile, eingabe.kgText);
+    const gespeichert = eingabe.ergebnis ? null : gespeichertText(zeile.gespeichert);
+    ruhig.textContent = [zeile.proHand ? 'pro Hand' : '', vorschlag ? 'Vorschlag' : ''].filter(Boolean).join(' · ');
+    alt.textContent = gespeichert ?? '';
+    grund.textContent = vorschlag ? vorschlag.grund : '';
+    for (const { wert, taste } of tasten) taste.setAttribute('aria-pressed', String(eingabe.ergebnis === wert));
+    // Nach einem Speicherversuch passt sich die Meldung jeder Änderung an
+    pruefen();
+    verweise();
+  }
+
+  const neuerText = (text) => {
+    if (text === null) return;
+    eingabe.kgText = text;
+    feld.value = text;
+    zeigen();
+  };
+  weniger.addEventListener('click', () => neuerText(kgSchritt(eingabe.kgText, zeile.steigerung, -1)));
+  mehr.addEventListener('click', () => neuerText(kgSchritt(eingabe.kgText, zeile.steigerung, 1)));
+  feld.addEventListener('input', () => {
+    eingabe.kgText = feld.value;
+    zeigen();
+  });
+  zeigen();
+
+  block.append(kopf, ruhig, alt, grund, meldung.meldung, wahl);
+  return { element: block, feld, pruefen };
 }
 
 /**
@@ -53,7 +159,7 @@ function meldungErstellen(dokument, id, ungueltig, felder = () => [ungueltig]) {
  * - einheit: geprüft aus planPruefen (mit id, datum, art, uebungen, ausweich)
  * - knopf: aus feedbackKnopfBestimmen, mit schluessel und bestehend
  * - gewaehlt: true, wenn gerade das Ausweichtraining gezeigt wird
- * - liste: geordnete Rückmeldungen (für den Vorschlag ab 6-4b2)
+ * - liste: geordnete Rückmeldungen, für den Vorschlag
  * - jetzt: () => Date, für «gespeichert»
  * - speichern(schluessel, dokument) und abbrechen() rufen die Startseite
  * Ergebnis: { element, fokussieren } — fokussieren setzt den Fokus auf «Wie war es?».
@@ -63,7 +169,7 @@ export function formularErstellen(dokument, {
 }) {
   const bestehend = feedbackKnopf.bestehend ?? null;
   const { ausweich, quelle } = formularQuelleBestimmen({ einheit, bestehend, gewaehlt });
-  const { eingaben } = formularStartwerte({ quelle, bestehend, liste, datum: einheit.datum });
+  const { eingaben, zeilen } = formularStartwerte({ quelle, bestehend, liste, datum: einheit.datum });
   const titelText = quelle.titel || 'Einheit ohne Titel';
 
   const karte = element(dokument, 'section', 'formular');
@@ -79,9 +185,11 @@ export function formularErstellen(dokument, {
   const skala = element(dokument, 'div', 'skala');
   skala.setAttribute('role', 'group');
   skala.setAttribute('aria-labelledby', frage.id);
-  // Die Tasten entstehen gleich danach, die Meldung fragt sie erst beim Setzen ab
-  const anstrengungMeldung = meldungErstellen(dokument, 'feedback-anstrengung-meldung', skala, () => [skala, ...werte]);
   const werte = [];
+  // Die Meldung hängt an der Gruppe und an jeder Taste, auch an der, die den Fokus bekommt
+  const anstrengungMeldung = meldungErstellen(dokument, 'feedback-anstrengung-meldung', skala, () => {
+    for (const feld of [skala, ...werte]) verweiseSetzen(feld, [anstrengungMeldung.id()]);
+  });
   for (let wert = 1; wert <= 10; wert += 1) {
     const taste = knopf(dokument, 'skala-wert', String(wert));
     taste.setAttribute('aria-label', ENDEN[wert] ? `${wert} von 10, ${ENDEN[wert]}` : `${wert} von 10`);
@@ -102,6 +210,16 @@ export function formularErstellen(dokument, {
   enden.append(element(dokument, 'span', '', ENDEN[1]), element(dokument, 'span', '', ENDEN[10]));
   // Die Meldung steht unter «sehr leicht» und «alles gegeben» (Wunsch von Can)
   karte.append(frage, skala, enden, anstrengungMeldung.meldung);
+
+  // Gewichte: nur, wenn die Einheit Übungen hat
+  const gewichtZeilen = zeilen.map((zeile, i) => gewichtZeile(dokument, zeile, eingaben.gewichte[zeile.uebung], i + 1));
+  if (gewichtZeilen.length > 0) {
+    karte.append(
+      element(dokument, 'h4', 'formular-frage', 'Gewichte'),
+      element(dokument, 'p', 'gewichte-erklaerung', GEWICHTE_ERKLAERUNG),
+      ...gewichtZeilen.map((z) => z.element),
+    );
+  }
 
   // Schmerzen oder krank: Schalter mit sichtbarem «an»/«aus», Satz wird angesagt
   const schalter = knopf(dokument, 'schalter');
@@ -134,7 +252,9 @@ export function formularErstellen(dokument, {
   notiz.setAttribute('placeholder', NOTIZ_BEISPIEL);
   notiz.setAttribute('rows', '2');
   notiz.value = eingaben.notiz;
-  const notizMeldung = meldungErstellen(dokument, 'feedback-notiz-meldung', notiz);
+  const notizMeldung = meldungErstellen(dokument, 'feedback-notiz-meldung', notiz, () => {
+    verweiseSetzen(notiz, [notizMeldung.id()]);
+  });
   const hoeheAnpassen = () => {
     notiz.style.setProperty('height', 'auto');
     if (typeof notiz.scrollHeight === 'number' && notiz.scrollHeight > 0) {
@@ -152,17 +272,22 @@ export function formularErstellen(dokument, {
   const sichern = knopf(dokument, 'hauptknopf', 'Feedback speichern');
   const zurueck = knopf(dokument, 'formular-abbrechen', 'Abbrechen');
   sichern.addEventListener('click', () => {
-    // Gewichte erst ab 6-4b2: neu wird keine Übung erfasst
-    const ergebnis = rueckmeldungErstellen({ einheit, ausweich, eingaben: { ...eingaben, gewichte: {} }, jetzt: jetzt() });
+    const ergebnis = rueckmeldungErstellen({ einheit, ausweich, eingaben, jetzt: jetzt() });
+    // Alle Meldungen setzen, der Fokus geht auf das erste Feld mit Fehler, in der Reihenfolge des Formulars
+    const gewichtFehler = gewichtZeilen.filter((z) => z.pruefen(true));
     if (!ergebnis.ok) {
       const fehlt = new Set(ergebnis.fehler.map((f) => f.feld));
       if (fehlt.has('anstrengung')) anstrengungMeldung.setzen(ANSTRENGUNG_FEHLER);
       notizMeldung.setzen(notizFehlerText(eingaben.notiz));
-      (fehlt.has('anstrengung') ? werte[0] : notiz).focus();
+      if (fehlt.has('anstrengung')) werte[0].focus();
+      else if (gewichtFehler.length > 0) gewichtFehler[0].feld.focus();
+      else notiz.focus();
       return;
     }
-    const dokumentNeu = { ...ergebnis.dokument, uebungen: bestehend ? bestehend.uebungen.map(uebungWieGespeichert) : [] };
-    speichern(ergebnis.schluessel, dokumentNeu);
+    const uebungen = uebungenZumSpeichern({
+      zeilen, gewichte: eingaben.gewichte, erstellt: ergebnis.dokument.uebungen, bestehend,
+    });
+    speichern(ergebnis.schluessel, { ...ergebnis.dokument, uebungen });
   });
   zurueck.addEventListener('click', () => abbrechen());
   karte.append(sichern, zurueck);

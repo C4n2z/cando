@@ -75,6 +75,7 @@ button {
 /* Fokusrahmen nur bei Tastatur, für Knöpfe und Links gleich */
 button:focus-visible,
 a:focus-visible,
+input:focus-visible,
 textarea:focus-visible {
   outline: 3px solid var(--fokus);
   outline-offset: 2px;
@@ -862,9 +863,10 @@ textarea:focus-visible {
   margin-top: 4px;
 }
 
-/* Formular «Wie war es?»: eigene Karte mit einer einzigen Hauptaktion */
+/* Formular «Wie war es?»: eigene Karte mit einer einzigen Hauptaktion. Sie ersetzt «Feedback geben»;
+   20 px oben ist so viel Luft wie früher zwischen dem Wort des Knopfs und der Karte */
 .formular {
-  margin: 8px 0 24px;
+  margin: 20px 0 24px;
   padding: 16px;
   border: 1px solid var(--linie);
   border-radius: 16px;
@@ -956,6 +958,140 @@ textarea:focus-visible {
   font-weight: 700;
   line-height: 14px;
   text-align: center;
+}
+
+/* Gewichte: Erklärung ruhig vor den Übungen */
+.gewichte-erklaerung {
+  margin-bottom: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nebentext);
+}
+
+/* Eine Übung: Linie oben, Name und Gewicht, darunter ruhig, Meldung und Ergebnis */
+.uebung {
+  padding: 14px 0;
+  border-top: 1px solid var(--linie);
+}
+
+/* Name nimmt den Rest und bricht selbst um. Wird er schmaler als 6,5em, rutscht das Gewicht
+   darunter: bei 390 px steht es so in jeder Zeile rechts, bei 320 px in jeder Zeile darunter */
+.uebung-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px 10px;
+}
+
+.uebung-name {
+  flex: 1 1 0;
+  min-width: 6.5em;
+  padding-top: 11px; /* auf Höhe der Zahl im Feld */
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.kg-gruppe {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px; /* Platz für den Fokusrahmen des Felds */
+}
+
+.kg-knopf {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tag-flaeche);
+  color: var(--rot-haupt);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+/* Gewichtsfeld: sichtbar als Feld, 19 px, damit iOS beim Antippen nicht heranzoomt. «102,5» passt */
+.kg-feld {
+  width: 76px;
+  height: 44px;
+  padding: 0 6px;
+  border: 1px solid var(--nebentext);
+  border-radius: 12px;
+  color: var(--text);
+  font: inherit;
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.kg-einheit {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--nebentext);
+}
+
+/* «pro Hand», «Vorschlag»: ruhig, rechts unter dem Feld. Leer nimmt es keinen Platz */
+.uebung-ruhig {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+  color: var(--nebentext);
+}
+
+/* Grund des Vorschlags oder «Gespeichert: …»: ruhig, rechtsbündig direkt unter «Vorschlag»,
+   damit beides zusammengehört. Höchstens 75 % breit, damit er nicht über die ganze Zeile läuft */
+.uebung-grund {
+  max-width: 75%;
+  margin: 2px 0 0 auto;
+  text-align: right;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nebentext);
+}
+
+.uebung-ruhig:empty,
+.uebung-grund:empty {
+  display: none;
+}
+
+/* Ergebnis: drei bzw. zwei gleich breite Spalten, Text darf zweizeilig werden */
+.ergebnisse {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.ergebnisse--zwei {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ergebnis {
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--tag-flaeche);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* Gewählt: Farbe und Haken, nie nur Farbe (wie bei der Anstrengung) */
+.ergebnis[aria-pressed='true'] {
+  background: var(--rot-haupt);
+  color: var(--weiss);
+}
+
+.ergebnis[aria-pressed='true']::before {
+  content: '✓' / '';
+  margin-right: 3px;
 }
 
 /* Schalter «Schmerzen oder krank»: Lage des Knopfs und sichtbares «an»/«aus» */

@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { feedbackKnopfBestimmen } from '../src/formular.js';
 import {
-  ANSTRENGUNG_FEHLER, FORMULAR_TITEL, SCHMERZEN_SATZ, formularErstellen,
+  ANSTRENGUNG_FEHLER, FORMULAR_TITEL, GEWICHTE_ERKLAERUNG, SCHMERZEN_SATZ, formularErstellen,
 } from '../src/formularansicht.js';
+import { NBSP as NB } from '../src/format.js';
 import { planPruefen } from '../src/plan.js';
+import { rueckmeldungenOrdnen } from '../src/vorschlag.js';
 import { dokumentErstellen } from './hilfen/mini-dom.js';
 
 const HEUTE = '2026-12-31';
@@ -47,7 +49,7 @@ const gespeichert = (weiteres = {}) => ({
 });
 
 /** Formular bauen. «daten»: gespeicherte Rückmeldungen. Gibt Karte, Aufrufe und Suchhilfen zurück. */
-function bauen({ einheit = einheitErstellen(), daten = [], gewaehlt = false } = {}) {
+function bauen({ einheit = einheitErstellen(), daten = [], gewaehlt = false, liste = [] } = {}) {
   const dok = dokumentErstellen([]);
   const knopf = feedbackKnopfBestimmen({ einheit, tagIso: HEUTE, heuteIso: HEUTE, stand: { zustand: 'da', daten } });
   const gespeichertListe = [];
@@ -56,6 +58,7 @@ function bauen({ einheit = einheitErstellen(), daten = [], gewaehlt = false } = 
     einheit,
     knopf,
     gewaehlt,
+    liste,
     jetzt: () => JETZT,
     speichern: (schluessel, dokument) => gespeichertListe.push({ schluessel, dokument }),
     abbrechen: () => { abgebrochen += 1; },
@@ -250,10 +253,251 @@ test('Abbrechen ruft abbrechen und speichert nichts', () => {
   assert.deepEqual(f.gespeichertListe, []);
 });
 
+// Spec 006, Teil 6-4b2: Gewichtszeilen. Alle Übungen und Gewichte sind erfunden.
+/** Erfundene Einheit heute mit mehreren Übungen. */
+function kraftEinheit(schritte) {
+  return planPruefen({ schema: 1, einheiten: [{ id: 'erfunden-kraft', datum: HEUTE, art: 'kraft', titel: 'Erfundene Kraft', schritte }] }, HEUTE).einheiten[0];
+}
+const drueckenSchritt = (kg = null, extra = {}) => ({
+  text: 'Erfundenes Drücken', uebung: 'druecken', runden: 3, wiederholungen: { von: 6, bis: 8 }, gewicht: { kg }, steigerung: 2.5, ...extra,
+});
+const tragenSchritt = (kg = null) => ({ text: 'Erfundenes Tragen', uebung: 'tragen', distanzM: 40, gewicht: { kg, anzahl: 2 } });
+/** Suchhilfen in der n-ten Gewichtszeile. */
+const zeileVon = (f, n) => {
+  const block = f.finden('uebung')[n];
+  const in_ = (klasse) => block.finden((e) => e.classList.contains(klasse));
+  return {
+    block,
+    feld: in_('kg-feld')[0],
+    weniger: in_('kg-knopf')[0],
+    mehr: in_('kg-knopf')[1],
+    ergebnisse: in_('ergebnis'),
+    ruhig: in_('uebung-ruhig')[0],
+    gespeichert: in_('uebung-grund')[0],
+    grund: in_('uebung-grund')[1],
+    meldung: in_('meldung')[0],
+  };
+};
+/** Frühere erfundene Rückmeldung (Vorwoche) für den Vorschlag. */
+const vorwoche = (uebungen) => rueckmeldungenOrdnen([{
+  schluessel: 'rueckmeldung/2026-12-24_erfunden-kraft',
+  daten: {
+    schema: 1, datum: '2026-12-24', einheitId: 'erfunden-kraft', anstrengung: 7, schmerzen: false, notiz: '', uebungen, gespeichert: '2026-12-24T18:00:00.000Z',
+  },
+}]);
+
+test('Gewichte: ohne Übungen keine Überschrift und keine Erklärung', () => {
+  const f = bauen({ einheit: kraftEinheit([{ text: 'Erfundenes Laufen', dauerMin: 30 }]) });
+  assert.equal(f.finden('uebung').length, 0);
+  assert.equal(f.finden('gewichte-erklaerung').length, 0);
+  assert.ok(!f.finden('formular-frage').some((e) => e.textContent === 'Gewichte'));
+});
+
+test('Gewichte: Zeile mit Name, Feld als value, Beschriftung, «−»/«+» und Ergebnisgruppe', () => {
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50), tragenSchritt(24)]) });
+  assert.ok(f.finden('formular-frage').some((e) => e.textContent === 'Gewichte'));
+  assert.equal(f.finden('gewichte-erklaerung')[0].textContent, GEWICHTE_ERKLAERUNG);
+  const d = zeileVon(f, 0);
+  assert.equal(d.block.getAttribute('role'), 'group');
+  assert.equal(d.block.getAttribute('aria-label'), 'Erfundenes Drücken');
+  assert.equal(d.feld.tagName, 'INPUT');
+  assert.equal(d.feld.value, '50');
+  assert.equal(d.feld.getAttribute('inputmode'), 'decimal');
+  assert.equal(d.feld.getAttribute('aria-label'), 'Gewicht Erfundenes Drücken in kg');
+  assert.equal(d.weniger.getAttribute('aria-label'), 'Weniger Gewicht, Erfundenes Drücken');
+  assert.equal(d.mehr.getAttribute('aria-label'), 'Mehr Gewicht, Erfundenes Drücken');
+  assert.deepEqual(d.ergebnisse.map((e) => e.textContent), ['unter 6', '6 bis 7', 'alle Sätze 8']);
+  assert.equal(d.ergebnisse[0].eltern.getAttribute('aria-label'), 'Wiederholungen im schwächsten Satz, Erfundenes Drücken');
+  assert.equal(d.ruhig.textContent, '', 'Gewicht aus dem Plan: kein «Vorschlag»');
+  const t = zeileVon(f, 1);
+  assert.equal(t.feld.getAttribute('aria-label'), 'Gewicht Erfundenes Tragen in kg pro Hand');
+  assert.equal(t.ruhig.textContent, 'pro Hand');
+  assert.equal(t.feld.getAttribute('aria-describedby'), t.ruhig.id);
+  assert.deepEqual(t.ergebnisse.map((e) => e.textContent), ['nicht geschafft', 'geschafft']);
+});
+
+test('Gewichte: «−» und «+» mit steigerung, sonst 1 kg; leer und «+» beginnt bei einer Stufe', () => {
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50), tragenSchritt(null)]) });
+  const d = zeileVon(f, 0);
+  d.mehr.click();
+  assert.equal(d.feld.value, '52,5');
+  d.weniger.click();
+  d.weniger.click();
+  assert.equal(d.feld.value, '47,5');
+  const t = zeileVon(f, 1);
+  assert.equal(t.feld.value, '', 'ohne Plan und Vorschlag leer, nie «0»');
+  t.weniger.click();
+  assert.equal(t.feld.value, '', '«−» bei leerem Feld ändert nichts');
+  t.mehr.click();
+  assert.equal(t.feld.value, '1');
+  tippen(t.feld, '500');
+  t.mehr.click();
+  assert.equal(t.feld.value, '500', 'nie über 500');
+});
+
+test('Gewichte: Ergebnis wählen und nochmals tippen wählt ab', () => {
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50)]) });
+  const d = zeileVon(f, 0);
+  d.ergebnisse[2].click();
+  assert.deepEqual(d.ergebnisse.map((e) => e.getAttribute('aria-pressed')), ['false', 'false', 'true']);
+  d.ergebnisse[1].click();
+  assert.deepEqual(d.ergebnisse.map((e) => e.getAttribute('aria-pressed')), ['false', 'true', 'false']);
+  d.ergebnisse[1].click();
+  assert.deepEqual(d.ergebnisse.map((e) => e.getAttribute('aria-pressed')), ['false', 'false', 'false']);
+});
+
+test('Kriterium 4: vorausgefüllte Gewichte aus Plan und Vorschlag allein werden nie gespeichert', () => {
+  const liste = vorwoche([{ uebung: 'tragen', name: 'Erfundenes Tragen', kg: 24, anzahl: 2, ergebnis: 'geschafft' }]);
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50), tragenSchritt(null)]), liste });
+  assert.equal(zeileVon(f, 1).feld.value, '24', 'Vorschlag steht im Feld');
+  f.werte()[6].click();
+  f.speichern();
+  assert.deepEqual(f.gespeichertListe[0].dokument.uebungen, []);
+});
+
+test('Gewichte: mit Ergebnis und gültigem Gewicht genau so im Dokument, getippt mit Komma', () => {
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50), tragenSchritt(null)]) });
+  f.werte()[6].click();
+  const d = zeileVon(f, 0);
+  tippen(d.feld, '52,5');
+  d.ergebnisse[2].click();
+  const t = zeileVon(f, 1);
+  tippen(t.feld, '26 kg');
+  t.ergebnisse[1].click();
+  f.speichern();
+  assert.deepEqual(f.gespeichertListe[0].dokument.uebungen, [
+    { uebung: 'druecken', name: 'Erfundenes Drücken', kg: 52.5, von: 6, bis: 8, ergebnis: 'oben' },
+    { uebung: 'tragen', name: 'Erfundenes Tragen', kg: 26, anzahl: 2, ergebnis: 'geschafft' },
+  ]);
+});
+
+test('Gewichte: Ergebnis ohne gültiges Gewicht speichert nicht, mit Meldung beim Feld und Fokus dort', () => {
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50), tragenSchritt(null)]) });
+  f.werte()[6].click();
+  const t = zeileVon(f, 1);
+  t.ergebnisse[1].click();
+  assert.equal(t.meldung.textContent, '', 'vor dem Speichern keine Meldung');
+  f.speichern();
+  assert.deepEqual(f.gespeichertListe, []);
+  assert.equal(t.meldung.textContent, 'Gib 0,5 bis 500 kg ein.');
+  assert.equal(t.meldung.getAttribute('aria-live'), 'polite');
+  assert.equal(t.feld.getAttribute('aria-invalid'), 'true');
+  assert.equal(t.feld.getAttribute('aria-describedby'), `${t.meldung.id} ${t.ruhig.id}`, 'Meldung und «pro Hand»');
+  assert.equal(f.dok.activeElement, t.feld);
+  // Mehr als eine Stelle nach dem Komma: eigener Satz
+  tippen(t.feld, '50,25');
+  assert.equal(t.meldung.textContent, 'Gib höchstens eine Stelle nach dem Komma ein.');
+  // Gültig: Meldung weg, dann speichern
+  tippen(t.feld, '50,5');
+  assert.equal(t.meldung.textContent, '');
+  assert.equal(t.feld.getAttribute('aria-invalid'), null);
+  f.speichern();
+  assert.equal(f.gespeichertListe[0].dokument.uebungen[0].kg, 50.5);
+});
+
+test('Gewichte: abgewähltes Ergebnis nimmt die Meldung weg; Anstrengung fehlt zuerst, dann Fokus auf die 1', () => {
+  const f = bauen({ einheit: kraftEinheit([tragenSchritt(null)]) });
+  const t = zeileVon(f, 0);
+  t.ergebnisse[1].click();
+  f.speichern();
+  assert.equal(f.dok.activeElement, f.werte()[0], 'Anstrengung fehlt: Fokus auf die 1');
+  assert.equal(t.meldung.textContent, 'Gib 0,5 bis 500 kg ein.', 'alle Meldungen auf einmal');
+  t.ergebnisse[1].click();
+  assert.equal(t.meldung.textContent, '');
+});
+
+test('Vorschlag: «Vorschlag» und Grund für Vorlesegeräte am Feld, nach «+» weg, nach «−» wieder da', () => {
+  const liste = vorwoche([
+    { uebung: 'druecken', name: 'Erfundenes Drücken', kg: 50, von: 6, bis: 8, ergebnis: 'oben' },
+    { uebung: 'tragen', name: 'Erfundenes Tragen', kg: 24, anzahl: 2, ergebnis: 'geschafft' },
+  ]);
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(null), tragenSchritt(null)]), liste });
+  const d = zeileVon(f, 0);
+  assert.equal(d.feld.value, '52,5');
+  assert.equal(d.ruhig.textContent, 'Vorschlag');
+  assert.equal(d.grund.textContent, `Letztes Mal 50${NB}kg, alle Sätze 8. Darum 2,5${NB}kg mehr.`);
+  assert.equal(d.feld.getAttribute('aria-describedby'), `${d.ruhig.id} ${d.grund.id}`);
+  d.mehr.click();
+  assert.equal(d.ruhig.textContent, '');
+  assert.equal(d.grund.textContent, '');
+  assert.equal(d.feld.getAttribute('aria-describedby'), null);
+  d.weniger.click();
+  assert.equal(d.ruhig.textContent, 'Vorschlag');
+  // Mit Meldung: alle drei
+  d.ergebnisse[0].click();
+  tippen(d.feld, '52.5x');
+  f.werte()[6].click();
+  f.speichern();
+  tippen(d.feld, '52.5');
+  assert.equal(d.ruhig.textContent, 'Vorschlag', '«52.5» ist dasselbe wie «52,5»');
+  const t = zeileVon(f, 1);
+  assert.equal(t.ruhig.textContent, 'pro Hand · Vorschlag');
+  assert.equal(t.grund.textContent, `Letztes Mal 24${NB}kg.`);
+});
+
+test('Kriterium 10: Namen und Gründe kommen als Text, HTML bleibt Text', () => {
+  const f = bauen({ einheit: kraftEinheit([{ ...drueckenSchritt(50), text: '<b>Erfunden</b>' }]) });
+  assert.equal(f.finden('uebung-name')[0].textContent, '<b>Erfunden</b>');
+  assert.equal(f.karte.finden((e) => e.tagName === 'B').length, 0);
+});
+
+test('Ändern: Übung mit geänderter Spanne oder Anzahl bleibt, mit «Gespeichert: …»; neues Ergebnis ersetzt', () => {
+  const alt = [
+    { uebung: 'druecken', name: 'Erfundenes Drücken', kg: 50, von: 6, bis: 8, ergebnis: 'oben' },
+    { uebung: 'tragen', name: 'Erfundenes Tragen', kg: 20, ergebnis: 'geschafft' },
+  ];
+  const einheit = kraftEinheit([drueckenSchritt(null, { wiederholungen: { von: 8, bis: 10 } }), tragenSchritt(24)]);
+  const daten = [{ schluessel: SCHLUESSEL, daten: gespeichert({ uebungen: alt }) }];
+  const f = bauen({ einheit, daten });
+  const d = zeileVon(f, 0);
+  const t = zeileVon(f, 1);
+  assert.equal(d.gespeichert.textContent, `Gespeichert: 50${NB}kg mit 6 bis 8 Wiederholungen.`);
+  assert.equal(t.gespeichert.textContent, `Gespeichert: 20${NB}kg.`);
+  assert.equal(d.feld.getAttribute('aria-describedby'), d.gespeichert.id);
+  tippen(f.notiz(), 'Nur die Notiz geändert');
+  f.speichern();
+  assert.deepEqual(f.gespeichertListe[0].dokument.uebungen, alt, 'nichts geht still verloren');
+
+  const neu = bauen({ einheit, daten });
+  zeileVon(neu, 0).ergebnisse[1].click();
+  assert.equal(zeileVon(neu, 0).gespeichert.textContent, '', 'mit Ergebnis kein «Gespeichert: …»');
+  neu.speichern();
+  assert.deepEqual(neu.gespeichertListe[0].dokument.uebungen, [
+    { uebung: 'druecken', name: 'Erfundenes Drücken', kg: 50, von: 8, bis: 10, ergebnis: 'mitte' },
+    alt[1],
+  ]);
+});
+
+test('Ändern: bewusst abgewähltes Ergebnis entfernt die Übung', () => {
+  const alt = [{ uebung: 'druecken', name: 'Erfundenes Drücken', kg: 47.5, von: 6, bis: 8, ergebnis: 'mitte' }];
+  const f = bauen({ einheit: kraftEinheit([drueckenSchritt(50)]), daten: [{ schluessel: SCHLUESSEL, daten: gespeichert({ uebungen: alt }) }] });
+  const d = zeileVon(f, 0);
+  assert.equal(d.feld.value, '47,5');
+  assert.equal(d.ergebnisse[1].getAttribute('aria-pressed'), 'true');
+  assert.equal(d.gespeichert.textContent, '', 'genau abgebildet: kein «Gespeichert: …»');
+  d.ergebnisse[1].click();
+  f.speichern();
+  assert.deepEqual(f.gespeichertListe[0].dokument.uebungen, []);
+});
+
 test('Wunsch von Can: die Meldung der Anstrengung steht unter «sehr leicht» und «alles gegeben»', () => {
   const f = bauen();
   const kinder = f.karte.children;
   const enden = kinder.findIndex((e) => e.classList.contains('skala-enden'));
   assert.equal(kinder[enden + 1].id, 'feedback-anstrengung-meldung');
   assert.ok(kinder.findIndex((e) => e.classList.contains('skala')) < enden);
+});
+
+test('Ändern: andere Anzahl und dazu ein Vorschlag, beide Sätze stehen, die alte Übung bleibt', () => {
+  const alt = [{ uebung: 'tragen', name: 'Erfundenes Tragen', kg: 20, ergebnis: 'geschafft' }];
+  const liste = vorwoche([{ uebung: 'tragen', name: 'Erfundenes Tragen', kg: 24, anzahl: 2, ergebnis: 'geschafft' }]);
+  const f = bauen({ einheit: kraftEinheit([tragenSchritt(null)]), liste, daten: [{ schluessel: SCHLUESSEL, daten: gespeichert({ uebungen: alt }) }] });
+  const t = zeileVon(f, 0);
+  assert.equal(t.feld.value, '24');
+  assert.equal(t.ruhig.textContent, 'pro Hand · Vorschlag');
+  assert.equal(t.gespeichert.textContent, `Gespeichert: 20${NB}kg.`);
+  assert.equal(t.grund.textContent, `Letztes Mal 24${NB}kg.`);
+  assert.equal(t.feld.getAttribute('aria-describedby'), `${t.ruhig.id} ${t.gespeichert.id} ${t.grund.id}`);
+  f.speichern();
+  assert.deepEqual(f.gespeichertListe[0].dokument.uebungen, alt);
 });

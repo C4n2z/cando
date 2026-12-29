@@ -40,6 +40,11 @@ const warten = (auswahl) => (tab) => tab.waitForSelector(auswahl);
 const feedbackOeffnen = async (tab) => tab.click('.feedback-knopf');
 const anstrengungWaehlen = (wert) => (tab) => tab.click(`.skala-wert:nth-child(${wert})`);
 const feedbackSpeichern = (tab) => tab.click('.formular .hauptknopf');
+// Dienstag (vergangen): Krafteinheit der Fälle «kraft-uebungen» und «kraft-vorschlag»
+const kraftOeffnen = async (tab) => {
+  await tagWaehlen('2026-12-29')(tab);
+  await feedbackOeffnen(tab);
+};
 /** Ist der Fokus auf «auswahl»? Sonst bricht das Skript mit «meldung» ab. */
 const fokusPruefen = async (tab, auswahl, meldung) => {
   if (!(await tab.evaluate((a) => document.activeElement.matches(a), auswahl))) throw new Error(meldung);
@@ -204,11 +209,48 @@ const ANSICHTEN = [
     },
   },
   { name: 'formular-kurs', uhr: MITTWOCH, schritt: feedbackOeffnen },
-  // Tastatur: Nach «Abbrechen» ist «Feedback geben» wieder da und hat den Fokus (Spec 007, Abschnitt 1)
+  // Spec 006, Teil 6-4b2: Krafteinheit mit fünf Übungen am Dienstag (langer Name, «pro Hand»)
+  { name: 'formular-kraft-leer', fall: 'kraft-uebungen', schritt: kraftOeffnen },
+  {
+    name: 'formular-kraft-ausgefuellt',
+    fall: 'kraft-uebungen',
+    schritt: async (tab) => {
+      await kraftOeffnen(tab);
+      await anstrengungWaehlen(8)(tab);
+      const zeilen = tab.locator('.formular .uebung');
+      await zeilen.nth(0).locator('.ergebnis').nth(1).click(); // Kreuzheben 102,5 kg geschafft
+      await zeilen.nth(1).locator('.kg-feld').fill('52,5');
+      await zeilen.nth(1).locator('.ergebnis').nth(2).click();
+      await zeilen.nth(2).locator('.kg-feld').fill('40');
+      await zeilen.nth(2).locator('.ergebnis').nth(1).click();
+      await zeilen.nth(3).locator('.kg-feld').fill('22,5');
+      await zeilen.nth(3).locator('.ergebnis').nth(0).click();
+      for (let i = 0; i < 12; i += 1) await zeilen.nth(4).getByRole('button', { name: /^Mehr Gewicht/ }).click();
+      await zeilen.nth(4).locator('.ergebnis').nth(1).click();
+    },
+  },
+  { name: 'formular-kraft-vorschlag', fall: 'kraft-vorschlag', schritt: kraftOeffnen },
+  {
+    name: 'formular-kraft-fehler',
+    fall: 'kraft-uebungen',
+    schritt: async (tab) => {
+      await kraftOeffnen(tab);
+      await anstrengungWaehlen(8)(tab);
+      const zeile = tab.locator('.formular .uebung').nth(1);
+      await zeile.locator('.kg-feld').fill('50,25');
+      await zeile.locator('.ergebnis').nth(2).click();
+      await feedbackSpeichern(tab);
+      if (!(await tab.evaluate(() => document.activeElement === document.querySelectorAll('.formular .kg-feld')[1]))) {
+        throw new Error('formular-kraft-fehler: Fokus liegt nicht im Feld «Bankdrücken»');
+      }
+    },
+  },
+  // Tastatur: Nach «Abbrechen» ist «Feedback geben» wieder da und hat den Fokus
   {
     name: 'formular-abbrechen-fokus',
+    fall: 'kraft-uebungen',
     schritt: async (tab) => {
-      await feedbackOeffnen(tab);
+      await kraftOeffnen(tab);
       await tab.focus('.formular-abbrechen');
       await tab.keyboard.press('Enter');
       await fokusPruefen(tab, '.feedback-knopf', 'formular-abbrechen-fokus: Fokus liegt nicht auf «Feedback geben»');
@@ -233,7 +275,7 @@ function seitePruefen({ hoeheMax = null } = {}) {
     if (knopf.getBoundingClientRect().height < 52) probleme.push('Hauptknopf ist niedriger als 52 px');
   }
   // Spec 006, Kriterium 9: Tippflächen im Formular und «Feedback geben» mindestens 44 px hoch
-  for (const feld of document.querySelectorAll('.feedback-knopf, .formular button, .formular textarea')) {
+  for (const feld of document.querySelectorAll('.feedback-knopf, .formular button, .formular textarea, .formular input')) {
     const r = feld.getBoundingClientRect();
     if (r.height < 44 || r.width < 44) probleme.push(`${feld.className} («${feld.textContent}») ist kleiner als 44 px`);
   }
@@ -246,6 +288,21 @@ function seitePruefen({ hoeheMax = null } = {}) {
   // Wunsch von Can: Die Meldung der Anstrengung steht unter «sehr leicht» und «alles gegeben»
   for (const enden of document.querySelectorAll('.formular .skala-enden')) {
     if (!enden.nextElementSibling?.matches('.meldung')) probleme.push('Meldung der Anstrengung steht nicht unter den Enden der Skala');
+  }
+  // Die Karte klebt nie an der Zeile darüber (Dauer, Anstrengung oder Hinweis): mindestens 16 px Luft
+  for (const karte of document.querySelectorAll('.formular')) {
+    const davor = karte.previousElementSibling;
+    if (davor && karte.getBoundingClientRect().top - davor.getBoundingClientRect().bottom < 16) {
+      probleme.push('Formular steht zu nah an der Zeile darüber');
+    }
+  }
+  // Gewichte: Name und Gewicht überlappen nie, das Gewicht steht in der Zeile ganz rechts
+  for (const kopf of document.querySelectorAll('.uebung-kopf')) {
+    const name = kopf.querySelector('.uebung-name').getBoundingClientRect();
+    const gruppe = kopf.querySelector('.kg-gruppe').getBoundingClientRect();
+    const nebeneinander = gruppe.top < name.bottom - 0.5;
+    if (nebeneinander && gruppe.left < name.right - 0.5) probleme.push(`Übung «${kopf.textContent}»: Gewicht überlappt den Namen`);
+    if (Math.abs(gruppe.right - kopf.getBoundingClientRect().right) > 1) probleme.push(`Übung «${kopf.textContent}»: Gewicht steht nicht rechts`);
   }
   for (const e of document.querySelectorAll('.kopf *, .blatt *')) {
     if (e.closest('.nur-vorlesen, svg') || e.getClientRects().length === 0) continue;
