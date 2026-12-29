@@ -130,13 +130,12 @@ function einheitBlock(dokument, einheit, {
 /**
  * Zurückhaltender Knopf «Feedback geben» oder «Feedback ändern» (Spec 006, Abschnitt 1).
  * Den Stift zeichnet stil.css, nur fürs Auge. Bei mehreren Einheiten hören Vorlesegeräte den Titel.
+ * Ist das Formular offen, steht es an Stelle des Knopfs (Spec 007, Abschnitt 1).
  */
-function feedbackKnopfElement(dokument, knopf, { mitTitel, offen }) {
+function feedbackKnopfElement(dokument, knopf, { mitTitel }) {
   const neu = element(dokument, 'button', 'feedback-knopf');
   neu.type = 'button';
   neu.setAttribute('data-fokus', `feedback:${knopf.schluessel}`);
-  neu.setAttribute('aria-expanded', String(offen));
-  if (offen) neu.setAttribute('aria-controls', 'feedback-formular');
   neu.append(knopf.text);
   if (mitTitel) neu.append(element(dokument, 'span', 'nur-vorlesen', `, ${mitTitel}`));
   return neu;
@@ -693,18 +692,15 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   function feedbackTeile({ anzeige, einheit, doppelt, tagIso, mehrere }) {
     const knopf = feedbackKnopfBestimmen({ einheit, tagIso, heuteIso, doppelt, stand: rueckmeldungStand });
     if (knopf === null || knopf.gesperrt !== null) return null;
-    const offen = formular?.schluessel === knopf.schluessel;
-    const element = feedbackKnopfElement(dokument, knopf, { mitTitel: mehrere ? anzeige.titel : '', offen });
-    element.addEventListener('click', () => {
-      if (formular?.schluessel === knopf.schluessel) formular.fokussieren();
-      else formularOeffnen(einheit, knopf, anzeige);
-    });
-    const teile = [element];
-    if (offen) {
+    const erledigt = erledigtBestimmen(knopf.bestehend);
+    // Das offene Formular ersetzt den Knopf, nach «Abbrechen» ist er wieder da
+    if (formular?.schluessel === knopf.schluessel) {
       formular.platziert = true;
-      teile.push(formular.element);
+      return { erledigt, teile: [formular.element] };
     }
-    return { erledigt: erledigtBestimmen(knopf.bestehend), teile };
+    const element = feedbackKnopfElement(dokument, knopf, { mitTitel: mehrere ? anzeige.titel : '' });
+    element.addEventListener('click', () => formularOeffnen(einheit, knopf, anzeige));
+    return { erledigt, teile: [element] };
   }
 
   /** «Training schliessen» bei offenem Formular: beides zu. true, wenn es so war. */

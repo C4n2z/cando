@@ -858,7 +858,8 @@ test('Spec 006: öffnen, abbrechen und speichern, mit Fokus und «Erledigt · An
   const { dok, gespeichert } = mitFeedback();
   feedbackKnoepfe(dok)[0].click();
   assert.equal(formulare(dok).length, 1);
-  assert.equal(feedbackKnoepfe(dok)[0].getAttribute('aria-expanded'), 'true');
+  // Das offene Formular ersetzt den Knopf (Spec 007, Abschnitt 1, Wunsch von Can)
+  assert.equal(feedbackKnoepfe(dok).length, 0, 'kein Knopf neben dem offenen Formular');
   assert.equal(dok.activeElement, imTraining(dok, 'formular-titel')[0], 'Fokus auf «Wie war es?»');
   // Das Formular steht in der Einheit, vor «Training ansehen»
   const einheit = imTraining(dok, 'einheit')[0];
@@ -868,8 +869,8 @@ test('Spec 006: öffnen, abbrechen und speichern, mit Fokus und «Erledigt · An
 
   knopfMitText(dok, 'Abbrechen').click();
   assert.equal(formulare(dok).length, 0);
-  assert.equal(dok.activeElement, feedbackKnoepfe(dok)[0]);
-  assert.equal(feedbackKnoepfe(dok)[0].getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(feedbackKnoepfe(dok).map((k) => k.textContent), ['Feedback geben'], 'nach «Abbrechen» ist der Knopf wieder da');
+  assert.equal(dok.activeElement, feedbackKnoepfe(dok)[0], 'und hat den Fokus');
   assert.ok(!knopfMitText(dok, 'Training ansehen').classList.contains('hauptknopf--zurueck'));
 
   feedbackKnoepfe(dok)[0].click();
@@ -893,12 +894,13 @@ test('Spec 006: immer nur ein Formular; Tag wählen, «Kurs fällt aus?» und «
   const zwei = neu();
   tagIn(zwei, '2026-12-30').click();
   feedbackKnoepfe(zwei)[0].click();
-  feedbackKnoepfe(zwei)[1].click();
+  // Beim Kurs steht das Formular, bei der Mobilität der Knopf
+  assert.deepEqual(feedbackKnoepfe(zwei).map((k) => k.textContent), ['Feedback geben, Mobilität']);
+  feedbackKnoepfe(zwei)[0].click();
   assert.equal(formulare(zwei).length, 1);
   assert.equal(imTraining(zwei, 'formular-einheit')[0].textContent, 'Mobilität');
-  // Erneut tippen bei offenem Formular: Fokus auf «Wie war es?», es bleibt eins
-  feedbackKnoepfe(zwei)[1].click();
-  assert.equal(formulare(zwei).length, 1);
+  // Der Knopf beim Kurs ist wieder da, der bei der Mobilität ist ersetzt
+  assert.deepEqual(feedbackKnoepfe(zwei).map((k) => k.textContent), ['Feedback geben, HYROX-Kurs']);
   assert.equal(zwei.activeElement, imTraining(zwei, 'formular-titel')[0]);
   tagIn(zwei, '2026-12-31').click();
   tagIn(zwei, '2026-12-30').click();

@@ -18,6 +18,7 @@ import { umgebungErkennen } from './umgebung.js';
 const FAELLE = [
   'normal', 'ohne-tagesform', 'ohne-empfehlung', 'ohne-plan', 'ohne-zustand', 'ohne-kartenwerte',
   'runde-mit-teilen', 'lange-stufe', 'lange-namen', 'runde-mit-koerperbild', 'ohne-schritte', 'gemischt', 'kurs-ohne-schritte', 'zu-neu',
+  'kraft-uebungen', 'kraft-vorschlag',
 ];
 
 /** Karten und Hinweis auf Testdaten: nur lokal sichtbar. */

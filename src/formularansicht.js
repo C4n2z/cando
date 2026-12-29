@@ -108,7 +108,8 @@ export function formularErstellen(dokument, {
   const enden = element(dokument, 'div', 'skala-enden');
   enden.setAttribute('aria-hidden', 'true');
   enden.append(element(dokument, 'span', '', ENDEN[1]), element(dokument, 'span', '', ENDEN[10]));
-  karte.append(frage, skala, anstrengungMeldung.meldung, enden);
+  // Die Meldung steht unter «sehr leicht» und «alles gegeben» (Wunsch von Can)
+  karte.append(frage, skala, enden, anstrengungMeldung.meldung);
 
   // Schmerzen oder krank: Schalter mit sichtbarem «an»/«aus», Satz wird angesagt
   const schalter = knopf(dokument, 'schalter');

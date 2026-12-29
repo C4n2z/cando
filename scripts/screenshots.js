@@ -204,6 +204,16 @@ const ANSICHTEN = [
     },
   },
   { name: 'formular-kurs', uhr: MITTWOCH, schritt: feedbackOeffnen },
+  // Tastatur: Nach «Abbrechen» ist «Feedback geben» wieder da und hat den Fokus (Spec 007, Abschnitt 1)
+  {
+    name: 'formular-abbrechen-fokus',
+    schritt: async (tab) => {
+      await feedbackOeffnen(tab);
+      await tab.focus('.formular-abbrechen');
+      await tab.keyboard.press('Enter');
+      await fokusPruefen(tab, '.feedback-knopf', 'formular-abbrechen-fokus: Fokus liegt nicht auf «Feedback geben»');
+    },
+  },
 ];
 
 /**
@@ -226,6 +236,16 @@ function seitePruefen({ hoeheMax = null } = {}) {
   for (const feld of document.querySelectorAll('.feedback-knopf, .formular button, .formular textarea')) {
     const r = feld.getBoundingClientRect();
     if (r.height < 44 || r.width < 44) probleme.push(`${feld.className} («${feld.textContent}») ist kleiner als 44 px`);
+  }
+  // Spec 007, Abschnitt 1: Das offene Formular ersetzt den Knopf seiner Einheit
+  for (const formular of document.querySelectorAll('.formular')) {
+    if (formular.closest('.einheit')?.querySelector('.feedback-knopf')) {
+      probleme.push('Neben dem offenen Formular steht noch «Feedback geben»');
+    }
+  }
+  // Wunsch von Can: Die Meldung der Anstrengung steht unter «sehr leicht» und «alles gegeben»
+  for (const enden of document.querySelectorAll('.formular .skala-enden')) {
+    if (!enden.nextElementSibling?.matches('.meldung')) probleme.push('Meldung der Anstrengung steht nicht unter den Enden der Skala');
   }
   for (const e of document.querySelectorAll('.kopf *, .blatt *')) {
     if (e.closest('.nur-vorlesen, svg') || e.getClientRects().length === 0) continue;

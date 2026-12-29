@@ -4,11 +4,13 @@ import { test } from 'node:test';
 import {
   FEEDBACK_AENDERN, FEEDBACK_GEBEN, GESPERRT_FEHLER, GESPERRT_LADEN, GESPERRT_ZU_NEU, KOMMA_FEHLER,
   doppelteIds, ergebnisWahl, erledigtBestimmen, feedbackKnopfBestimmen, formularQuelleBestimmen,
-  formularStartwerte, gleicherStand, kgFehlerText, kgSchritt, notizFehlerText, vorschlagZeigen,
+  formularStartwerte, gespeichertText, gleicherStand, kgFehlerText, kgSchritt, notizFehlerText, uebungWieGespeichert,
+  uebungenZumSpeichern, vorschlagZeigen,
 } from '../src/formular.js';
 import { NBSP as NB } from '../src/format.js';
 import { planPruefen } from '../src/plan.js';
 import { KG_FEHLER, rueckmeldungErstellen } from '../src/rueckmeldung.js';
+import { testdatenErstellen } from '../src/testdaten.js';
 import { uebungenSammeln } from '../src/uebung.js';
 import { gewichtVorschlagen, rueckmeldungenOrdnen, uebungVorschlagen } from '../src/vorschlag.js';
 
@@ -297,4 +299,85 @@ test('uebungVorschlagen: gleich wie gewichtVorschlagen für den letzten Schritt 
   assert.equal(uebungVorschlagen({ uebung: gesammelt, einheitDatum: HEUTE, liste }).kg, 50, 'nach Schmerzen nie mehr');
   assert.equal(uebungVorschlagen({ uebung: gesammelt, einheitDatum: HEUTE, liste: rueckmeldungenOrdnen(faelle['Rückmeldung am selben Tag zählt nicht']) }), null);
   assert.equal(uebungVorschlagen({ uebung: null, einheitDatum: HEUTE, liste: [] }), null);
+});
+
+// Spec 006, Teil 6-4b2: gespeicherte Übungen beim Ändern und Testfall für das Formular
+test('formularStartwerte: «gespeichert» nur, wenn die gespeicherte Übung nicht genau abgebildet wird', () => {
+  const bestehend = {
+    anstrengung: 7,
+    schmerzen: false,
+    notiz: '',
+    ausweich: false,
+    uebungen: [
+      { uebung: 'erfunden-druecken', name: 'Erfundenes Drücken', kg: 50, von: 6, bis: 8, anzahl: null, ergebnis: 'oben' },
+      { uebung: 'erfunden-tragen', name: 'Erfundenes Tragen', kg: 20, von: null, bis: null, anzahl: null, ergebnis: 'geschafft' },
+    ],
+  };
+  const gleich = formularStartwerte({ quelle: einheit({ schritte: [druecken(null)] }), bestehend, liste: [], datum: HEUTE });
+  assert.equal(gleich.zeilen[0].gespeichert, null, 'gleiche Spanne: das Ergebnis steht im Formular');
+  const anders = formularStartwerte({
+    quelle: einheit({ schritte: [druecken(null, { wiederholungen: { von: 8, bis: 10 } }), tragen(24)] }), bestehend, liste: [], datum: HEUTE,
+  });
+  assert.equal(anders.zeilen[0].gespeichert, bestehend.uebungen[0], 'andere Spanne');
+  assert.equal(anders.zeilen[1].gespeichert, bestehend.uebungen[1], 'andere Anzahl');
+  const ohne = formularStartwerte({ quelle: einheit({ schritte: [druecken(null)] }), liste: [], datum: HEUTE });
+  assert.equal(ohne.zeilen[0].gespeichert, null, 'ohne Rückmeldung');
+});
+
+test('gespeichertText: kg, pro Hand und Wiederholungen', () => {
+  assert.equal(gespeichertText({ kg: 50, von: 6, bis: 8 }), `Gespeichert: 50${NB}kg mit 6 bis 8 Wiederholungen.`);
+  assert.equal(gespeichertText({ kg: 20, anzahl: 2, von: null, bis: null }), `Gespeichert: 20${NB}kg pro Hand.`);
+  assert.equal(gespeichertText({ kg: 102.5, von: 5 }), `Gespeichert: 102,5${NB}kg mit 5 Wiederholungen.`);
+  assert.equal(gespeichertText({ kg: 32 }), `Gespeichert: 32${NB}kg.`);
+  assert.equal(gespeichertText(null), null);
+  assert.equal(gespeichertText({ kg: '32' }), null);
+});
+
+test('uebungWieGespeichert: anzahl, von und bis nur, wenn bekannt', () => {
+  assert.deepEqual(
+    uebungWieGespeichert({ uebung: 'a', name: 'A', kg: 20, anzahl: null, von: null, bis: null, ergebnis: 'geschafft' }),
+    { uebung: 'a', name: 'A', kg: 20, ergebnis: 'geschafft' },
+  );
+  assert.deepEqual(
+    uebungWieGespeichert({ uebung: 'b', name: 'B', kg: 50, anzahl: 2, von: 6, bis: 8, ergebnis: 'oben' }),
+    { uebung: 'b', name: 'B', kg: 50, anzahl: 2, von: 6, bis: 8, ergebnis: 'oben' },
+  );
+});
+
+test('uebungenZumSpeichern: Ergebnis ersetzt, ohne Ergebnis bleibt nur «gespeichert», Fehlendes geht mit', () => {
+  const alt = (uebung, kg) => ({ uebung, name: uebung, kg, anzahl: null, von: null, bis: null, ergebnis: 'geschafft' });
+  const zeilen = [
+    { uebung: 'neu', gespeichert: alt('neu', 10) },
+    { uebung: 'behalten', gespeichert: alt('behalten', 20) },
+    { uebung: 'abgewaehlt', gespeichert: null },
+  ];
+  const gewichte = { neu: { kgText: '12', ergebnis: 'geschafft' }, behalten: { kgText: '20', ergebnis: null }, abgewaehlt: { kgText: '30', ergebnis: null } };
+  const erstellt = [{ uebung: 'neu', name: 'neu', kg: 12, ergebnis: 'geschafft' }];
+  const bestehend = { uebungen: [alt('neu', 10), alt('behalten', 20), alt('abgewaehlt', 30), alt('weg', 40)] };
+  assert.deepEqual(uebungenZumSpeichern({ zeilen, gewichte, erstellt, bestehend }), [
+    { uebung: 'neu', name: 'neu', kg: 12, ergebnis: 'geschafft' },
+    { uebung: 'behalten', name: 'behalten', kg: 20, ergebnis: 'geschafft' },
+    { uebung: 'weg', name: 'weg', kg: 40, ergebnis: 'geschafft' },
+  ]);
+  assert.deepEqual(uebungenZumSpeichern({ zeilen: [], gewichte: {}, erstellt: [] }), [], 'ohne bestehende Rückmeldung');
+});
+
+test('Testfall «kraft-vorschlag»: fünf Zeilen mit genau den beschriebenen Gewichten, Herkünften und Gründen', () => {
+  const daten = testdatenErstellen(HEUTE, 'kraft-vorschlag');
+  const dienstag = planPruefen(daten.plan, HEUTE).einheiten.find((e) => e.id === 'erfunden-ganzkoerper');
+  assert.equal(dienstag.datum, '2026-12-29');
+  const { zeilen, eingaben } = formularStartwerte({ quelle: dienstag, liste: rueckmeldungenOrdnen(daten.rueckmeldungen), datum: dienstag.datum });
+  assert.deepEqual(zeilen.map((z) => [z.name, z.startKgText, z.herkunft, z.grund, z.proHand]), [
+    ['Kreuzheben', '102,5', 'plan', null, false],
+    ['Bankdrücken', '52,5', 'vorschlag', `Letztes Mal 50${NB}kg, alle Sätze 8. Darum 2,5${NB}kg mehr.`, false],
+    ['Rudern am Kabel', '40', 'vorschlag', `Letztes Mal 40${NB}kg, 8 bis 9 Wiederholungen. Darum gleich viel.`, false],
+    ['Einarmiges Rudern mit Kurzhantel auf der Bank', '', null, null, false],
+    ['Farmer’s Carry', '24', 'vorschlag', `Letztes Mal 24${NB}kg.`, true],
+  ]);
+  assert.ok(Object.values(eingaben.gewichte).every((g) => g.ergebnis === null), 'nie ein Ergebnis vorausgewählt');
+  // Ohne das frühere Feedback gibt es keinen Vorschlag
+  const leer = testdatenErstellen(HEUTE, 'kraft-uebungen');
+  const ohne = planPruefen(leer.plan, HEUTE).einheiten.find((e) => e.id === 'erfunden-ganzkoerper');
+  const start = formularStartwerte({ quelle: ohne, liste: rueckmeldungenOrdnen(leer.rueckmeldungen), datum: ohne.datum });
+  assert.deepEqual(start.zeilen.map((z) => z.startKgText), ['102,5', '', '', '', '']);
 });
