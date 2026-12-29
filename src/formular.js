@@ -129,7 +129,7 @@ const gruppenName = (uebung) => (uebung.bis !== null
  */
 function gewichtStart(uebung, gespeichert, { liste, datum }) {
   if (gespeichert !== undefined && (gespeichert.anzahl ?? 1) === (uebung.anzahl ?? 1)) {
-    const gleicheSpanne = gespeichert.von === uebung.von && gespeichert.bis === uebung.bis;
+    const gleicheSpanne = (gespeichert.von ?? null) === uebung.von && (gespeichert.bis ?? null) === uebung.bis;
     const ergebnis = gleicheSpanne && ergebnisPasst(gespeichert.ergebnis, uebung.bis !== null) ? gespeichert.ergebnis : null;
     return { kgText: zahlKurz(gespeichert.kg), ergebnis, herkunft: 'rueckmeldung', grund: null };
   }

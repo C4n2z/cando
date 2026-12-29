@@ -157,7 +157,7 @@ test('formularStartwerte: «Feedback ändern» öffnet ausgefüllt, Schmerzen an
     ausweich: false,
     uebungen: [
       { uebung: 'erfunden-druecken', name: 'Erfundenes Drücken', kg: 52.5, von: 6, bis: 8, ergebnis: 'mitte' },
-      { uebung: 'erfunden-tragen', name: 'Erfundenes Tragen', kg: 26, anzahl: 2, ergebnis: 'oben' },
+      { uebung: 'erfunden-tragen', name: 'Erfundenes Tragen', kg: 26, anzahl: 2, von: null, bis: null, ergebnis: 'oben' },
     ],
   };
   const { eingaben, zeilen } = formularStartwerte({ quelle: einheit({ schritte: [druecken(50), tragen(24)] }), bestehend, liste: [], datum: HEUTE });
@@ -169,6 +169,17 @@ test('formularStartwerte: «Feedback ändern» öffnet ausgefüllt, Schmerzen an
   assert.deepEqual(zeilen.map((z) => z.herkunft), ['rueckmeldung', 'rueckmeldung']);
 });
 
+test('formularStartwerte: gespeichertes «geschafft» ohne Spanne mit gleicher Anzahl kommt wieder', () => {
+  const gespeichert = doc(HEUTE, {
+    uebungen: [{ uebung: 'erfunden-tragen', name: 'Erfundenes Tragen', kg: 26, anzahl: 2, ergebnis: 'geschafft' }],
+  });
+  // Wie in der App: Die gespeicherte Rückmeldung kommt geprüft aus feedbackKnopfBestimmen
+  const { bestehend } = feedbackKnopfBestimmen({ einheit: einheit(), tagIso: HEUTE, heuteIso: HEUTE, stand: da(gespeichert) });
+  const { eingaben, zeilen } = formularStartwerte({ quelle: einheit({ schritte: [tragen(24)] }), bestehend, liste: [], datum: HEUTE });
+  assert.deepEqual(eingaben.gewichte['erfunden-tragen'], { kgText: '26', ergebnis: 'geschafft' });
+  assert.equal(zeilen[0].herkunft, 'rueckmeldung');
+});
+
 test('formularStartwerte: geänderte Spanne oder Anzahl überträgt kein altes Ergebnis', () => {
   const bestehend = {
     anstrengung: 7,
@@ -177,7 +188,7 @@ test('formularStartwerte: geänderte Spanne oder Anzahl überträgt kein altes E
     ausweich: false,
     uebungen: [
       { uebung: 'erfunden-druecken', name: 'Erfundenes Drücken', kg: 50, von: 6, bis: 8, ergebnis: 'oben' },
-      { uebung: 'erfunden-tragen', name: 'Erfundenes Tragen', kg: 20, ergebnis: 'geschafft' },
+      { uebung: 'erfunden-tragen', name: 'Erfundenes Tragen', kg: 20, von: null, bis: null, ergebnis: 'geschafft' },
     ],
   };
   // Heute 8 bis 10 statt 6 bis 8, Tragen mit zwei Gewichten statt einem
