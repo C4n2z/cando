@@ -5,8 +5,9 @@
 // wird eine Übung nur mit gültigem Gewicht und gewähltem Ergebnis: Ein Gewicht aus Plan oder
 // Vorschlag allein wird nie gespeichert (Kriterium 4).
 import {
-  ERGEBNIS_FEHLT, ergebnisFehlt, formularQuelleBestimmen, formularStartwerte, gespeichertText, gleicherStand, kgFehlerText,
-  kgSchritt, notizFehlerText, uebungenZumSpeichern, vorschlagZeigen,
+  ERGEBNIS_FEHLT, NACHFRAGE_FRAGE, eingabenGeaendert, ergebnisFehlt, formularQuelleBestimmen, formularStartwerte,
+  gespeichertText, gleicherStand, kgFehlerText, kgSchritt, nachfrageSatz, notizFehlerText, uebungenZumSpeichern,
+  vorschlagZeigen,
 } from './formular.js';
 import { rueckmeldungErstellen } from './rueckmeldung.js';
 
@@ -20,6 +21,8 @@ const ENDEN = { 1: 'sehr leicht', 10: 'alles gegeben' };
 export const SPEICHERN_FEHLER = 'Nicht gespeichert. Prüfe die Verbindung.';
 export const SPEICHERN_LAEUFT = 'Wird gespeichert';
 export const FRUEHER_GESPEICHERT = 'Der frühere Stand ist gespeichert.';
+export const WEITER_AUSFUELLEN = 'Weiter ausfüllen';
+export const VERWERFEN = 'Verwerfen';
 /** Text des Hauptknopfs je nach Zustand des Speicherns. */
 export const SPEICHERN_KNOPF = Object.freeze({
   offen: 'Feedback speichern', speichert: SPEICHERN_LAEUFT, fehler: 'Nochmals speichern', frueher: 'Feedback speichern',
@@ -73,8 +76,9 @@ function meldungErstellen(dokument, id, ungueltig, danach = () => {}) {
  * - Kein Ergebnis, Gewicht vom vorausgefüllten Wert geändert (ergebnisFehlt): ERGEBNIS_FEHLT,
  *   Fokus auf den ersten Ergebnisknopf. Das Feld gilt dann nicht als falsch (kein aria-invalid).
  * Die beiden schliessen sich aus und stehen an derselben Stelle über den Ergebnisknöpfen.
+ * geaendert() kommt nach jeder Eingabe (für den Satz der Nachfrage).
  */
-function gewichtZeile(dokument, zeile, eingabe, nummer) {
+function gewichtZeile(dokument, zeile, eingabe, nummer, geaendert = () => {}) {
   const basis = `feedback-uebung-${nummer}`;
   const block = element(dokument, 'div', 'uebung');
   block.setAttribute('role', 'group');
@@ -121,6 +125,7 @@ function gewichtZeile(dokument, zeile, eingabe, nummer) {
       // Nochmals tippen wählt wieder ab
       eingabe.ergebnis = eingabe.ergebnis === wert ? null : wert;
       zeigen();
+      geaendert();
     });
     wahl.append(taste);
     return { wert, taste };
@@ -159,12 +164,14 @@ function gewichtZeile(dokument, zeile, eingabe, nummer) {
     eingabe.kgText = text;
     feld.value = text;
     zeigen();
+    geaendert();
   };
   weniger.addEventListener('click', () => neuerText(kgSchritt(eingabe.kgText, zeile.steigerung, -1)));
   mehr.addEventListener('click', () => neuerText(kgSchritt(eingabe.kgText, zeile.steigerung, 1)));
   feld.addEventListener('input', () => {
     eingabe.kgText = feld.value;
     zeigen();
+    geaendert();
   });
   zeigen();
 
@@ -179,18 +186,29 @@ function gewichtZeile(dokument, zeile, eingabe, nummer) {
  * - gewaehlt: true, wenn gerade das Ausweichtraining gezeigt wird
  * - liste: geordnete Rückmeldungen, für den Vorschlag
  * - jetzt: () => Date, für «gespeichert»
- * - speichern(schluessel, dokument) und abbrechen() rufen die Startseite
- * Ergebnis: { element, fokussieren, hoeheAnpassen, zustandSetzen, gleicheEingaben }.
+ * - speichern(schluessel, dokument), abbrechen() und verwerfen() rufen die Startseite.
+ *   verwerfen() kommt nach «Verwerfen» in der Nachfrage.
+ * - fenster: für prefers-reduced-motion beim Scrollen (sonst ohne Animation)
+ * Ergebnis: { element, fokussieren, hoeheAnpassen, zustandSetzen, gleicheEingaben, nachfrageNoetig,
+ * fragen, frageOffen }.
  * fokussieren setzt den Fokus auf «Wie war es?». zustandSetzen zeigt den Stand des Speicherns
- * (null, 'speichert', 'fehler', 'frueher'). gleicheEingaben(dokument) sagt, ob ein gespeichertes
- * Dokument genau den Eingaben entspricht: Dann darf das Formular zuklappen.
+ * (null, 'speichert', 'fehler', 'frueher'); bei 'frueher' mit dem gespeicherten Dokument.
+ * gleicheEingaben(dokument) sagt, ob ein gespeichertes Dokument genau den Eingaben entspricht:
+ * Dann darf das Formular zuklappen. nachfrageNoetig() sagt, ob beim Schliessen Eingaben verloren
+ * gingen; fragen({ block }) zeigt dann «Eingaben verwerfen?» (Spec 006, Abschnitt 4).
  */
 export function formularErstellen(dokument, {
-  einheit, knopf: feedbackKnopf, gewaehlt = false, liste = [], jetzt, speichern, abbrechen,
+  einheit, knopf: feedbackKnopf, gewaehlt = false, liste = [], jetzt, speichern, abbrechen, verwerfen = () => {},
+  fenster = null,
 }) {
   const bestehend = feedbackKnopf.bestehend ?? null;
   const { ausweich, quelle } = formularQuelleBestimmen({ einheit, bestehend, gewaehlt });
   const { eingaben, zeilen } = formularStartwerte({ quelle, bestehend, liste, datum: einheit.datum });
+  // Kopie der Startwerte, um Änderungen zu erkennen (Nachfrage «Eingaben verwerfen?»)
+  const start = {
+    ...eingaben,
+    gewichte: Object.fromEntries(Object.entries(eingaben.gewichte).map(([uebung, wert]) => [uebung, { ...wert }])),
+  };
   const titelText = quelle.titel || 'Einheit ohne Titel';
 
   const karte = element(dokument, 'section', 'formular');
@@ -218,6 +236,7 @@ export function formularErstellen(dokument, {
       eingaben.anstrengung = wert;
       anstrengungMeldung.setzen(null);
       anstrengungZeigen();
+      eingabeGeaendert();
     });
     werte.push(taste);
     skala.append(taste);
@@ -233,7 +252,7 @@ export function formularErstellen(dokument, {
   karte.append(frage, skala, enden, anstrengungMeldung.meldung);
 
   // Gewichte: nur, wenn die Einheit Übungen hat
-  const gewichtZeilen = zeilen.map((zeile, i) => gewichtZeile(dokument, zeile, eingaben.gewichte[zeile.uebung], i + 1));
+  const gewichtZeilen = zeilen.map((zeile, i) => gewichtZeile(dokument, zeile, eingaben.gewichte[zeile.uebung], i + 1, () => eingabeGeaendert()));
   if (gewichtZeilen.length > 0) {
     karte.append(
       element(dokument, 'h4', 'formular-frage', 'Gewichte'),
@@ -261,6 +280,7 @@ export function formularErstellen(dokument, {
   schalter.addEventListener('click', () => {
     eingaben.schmerzen = !eingaben.schmerzen;
     schmerzenZeigen();
+    eingabeGeaendert();
   });
   schmerzenZeigen();
   karte.append(schalter, schmerzenSatz);
@@ -286,6 +306,7 @@ export function formularErstellen(dokument, {
     eingaben.notiz = notiz.value;
     notizMeldung.setzen(notizFehlerText(eingaben.notiz));
     hoeheAnpassen();
+    eingabeGeaendert();
   });
   notizMeldung.setzen(notizFehlerText(eingaben.notiz));
   karte.append(beschriftung, notiz, notizMeldung.meldung);
@@ -303,17 +324,94 @@ export function formularErstellen(dokument, {
   const sichern = knopf(dokument, 'hauptknopf', SPEICHERN_KNOPF.offen);
   const zurueck = knopf(dokument, 'formular-abbrechen', 'Abbrechen');
 
+  // Nachfrage «Eingaben verwerfen?» an der Stelle von «Feedback speichern» und «Abbrechen».
+  // Eine benannte Gruppe, kein Dialog: Die Seite bleibt bedienbar.
+  const nachfrage = element(dokument, 'div', 'nachfrage');
+  nachfrage.id = 'feedback-nachfrage';
+  nachfrage.setAttribute('role', 'group');
+  nachfrage.setAttribute('tabindex', '-1');
+  nachfrage.hidden = true;
+  const nachfrageFrage = element(dokument, 'p', 'nachfrage-frage', NACHFRAGE_FRAGE);
+  nachfrageFrage.id = 'feedback-nachfrage-frage';
+  const nachfrageSatzElement = element(dokument, 'p', 'nachfrage-satz');
+  nachfrageSatzElement.id = 'feedback-nachfrage-satz';
+  nachfrageSatzElement.setAttribute('aria-live', 'polite');
+  nachfrage.setAttribute('aria-labelledby', nachfrageFrage.id);
+  nachfrage.setAttribute('aria-describedby', nachfrageSatzElement.id);
+  const weiter = knopf(dokument, 'hauptknopf', WEITER_AUSFUELLEN);
+  const wegwerfen = knopf(dokument, 'formular-abbrechen', VERWERFEN);
+  nachfrage.append(nachfrageFrage, nachfrageSatzElement, weiter, wegwerfen);
+
+  let jetzigerZustand = null;
+  let frageOffen = false;
+  // Zuletzt gesendetes Dokument und das ältere, das schon gespeichert ist («frueher»)
+  let gesendet = null;
+  let frueherDokument = null;
+
+  function satzZeigen() {
+    const text = nachfrageSatz({
+      speichert: jetzigerZustand === 'speichert',
+      geaendertSeitSenden: gesendet === null || !gleicheEingaben(gesendet),
+      frueherGespeichert: frueherDokument !== null,
+    });
+    if (nachfrageSatzElement.textContent !== text) nachfrageSatzElement.textContent = text;
+  }
+
+  // Das Formular bleibt während der Frage bedienbar: Jede Eingabe bringt den Satz auf den Stand
+  // (zum Beispiel von «wird gerade gespeichert» zu «letzte Änderungen nicht gespeichert»).
+  function eingabeGeaendert() {
+    if (frageOffen) satzZeigen();
+  }
+
+  /**
+   * true, wenn beim Schliessen etwas verloren ginge: Speichern läuft, oder die Eingaben weichen
+   * vom schon gespeicherten Stand ab, sonst von den Werten beim Öffnen.
+   */
+  function nachfrageNoetig() {
+    if (jetzigerZustand === 'speichert') return true;
+    if (frueherDokument !== null) return !gleicheEingaben(frueherDokument);
+    return eingabenGeaendert({ start, eingaben, zeilen });
+  }
+
+  /**
+   * Frage zeigen, Fokus auf die Gruppe, die Seite scrollt hin («block» für scrollIntoView,
+   * zum Beispiel 'nearest' beim Abbrechen). Bei reduzierter Bewegung ohne Animation.
+   */
+  function fragen({ block = 'center' } = {}) {
+    frageOffen = true;
+    nachfrage.hidden = false;
+    zustandSetzen(jetzigerZustand);
+    nachfrage.focus({ preventScroll: true });
+    const ruhig = fenster?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches !== false;
+    nachfrage.scrollIntoView({ block, behavior: ruhig ? 'auto' : 'smooth' });
+  }
+
+  weiter.addEventListener('click', () => {
+    frageOffen = false;
+    nachfrage.hidden = true;
+    zustandSetzen(jetzigerZustand);
+    sichern.focus({ preventScroll: true });
+  });
+  wegwerfen.addEventListener('click', () => verwerfen());
+
   /**
    * Zustand des Speicherns zeigen: null (nichts), 'speichert', 'fehler' oder 'frueher'
    * («Der frühere Stand ist gespeichert.»). Eingaben bleiben immer, wie sie sind.
    */
-  function zustandSetzen(zustand) {
-    warnung.hidden = zustand !== 'fehler';
+  function zustandSetzen(zustand, gespeichertesDokument = null) {
+    jetzigerZustand = zustand;
+    if (zustand === 'frueher' && gespeichertesDokument !== null) frueherDokument = gespeichertesDokument;
+    warnung.hidden = zustand !== 'fehler' || frageOffen;
     warnung.textContent = zustand === 'fehler' ? SPEICHERN_FEHLER : '';
     status.textContent = zustand === 'speichert' ? SPEICHERN_LAEUFT : zustand === 'frueher' ? FRUEHER_GESPEICHERT : '';
     status.classList.toggle('nur-vorlesen', zustand === 'speichert');
     sichern.textContent = SPEICHERN_KNOPF[zustand] ?? SPEICHERN_KNOPF.offen;
     verweiseSetzen(sichern, [warnung.hidden ? null : warnung.id, status.textContent ? status.id : null]);
+    // Solange die Frage steht, zeigt sie den Stand; Warnung und Statuszeile kommen danach wieder
+    status.hidden = frageOffen;
+    sichern.hidden = frageOffen;
+    zurueck.hidden = frageOffen;
+    if (frageOffen) satzZeigen();
   }
 
   /** Das Dokument, das «Feedback speichern» jetzt schicken würde, oder null, wenn es so nicht geht. */
@@ -351,12 +449,20 @@ export function formularErstellen(dokument, {
       return;
     }
     const fertig = dokumentBauen(ergebnis);
+    gesendet = fertig.dokument;
     speichern(fertig.schluessel, fertig.dokument);
   });
   zurueck.addEventListener('click', () => abbrechen());
-  karte.append(warnung, status, sichern, zurueck);
+  karte.append(warnung, status, sichern, zurueck, nachfrage);
 
   return {
-    element: karte, fokussieren: () => titel.focus(), hoeheAnpassen, zustandSetzen, gleicheEingaben,
+    element: karte,
+    fokussieren: () => titel.focus(),
+    hoeheAnpassen,
+    zustandSetzen,
+    gleicheEingaben,
+    nachfrageNoetig,
+    fragen,
+    frageOffen: () => frageOffen,
   };
 }

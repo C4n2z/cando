@@ -608,10 +608,11 @@ const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
  * @param {Document} dokument
  * @param {string} heuteStart zum Beispiel «2026-12-31»
  * @param {object} kopf aus kopfBestimmen oder kopfOhneLiveDaten (kopf.js)
- * @param {{ nochmals?: () => void, feedback?: { speichern: Function, jetzt: () => Date } | null }} [optionen]
+ * @param {{ nochmals?: () => void, feedback?: { speichern: Function, verwerfen?: Function,
+ *   jetzt: () => Date, fenster?: object } | null }} [optionen]
  *   «nochmals» lädt nach «Nochmals versuchen» neu. Nur mit «feedback» gibt es den Knopf
  *   «Feedback geben» (Spec 006). speichern(schluessel, dokument, von) bekommt das fertige Dokument
- *   und die Kennung des Formulars (für die Meldungen des Speicherers).
+ *   und die Kennung des Formulars, verwerfen(schluessel) kommt nach «Verwerfen» in der Nachfrage.
  * @returns {{ planSetzen: (stand: object) => void, heuteSetzen: (iso: string) => void,
  *   rueckmeldungenSetzen: (stand: object) => void, gespeichertMelden: (meldung: object) => void,
  *   speicherMelden: (meldung: object) => void }}
@@ -640,6 +641,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   // Rückmeldungen und das offene Formular (immer nur eins): { schluessel, kennung, element, platziert, … }
   let rueckmeldungStand = { zustand: 'laden' };
   let formular = null;
+  // Was nach «Verwerfen» passieren soll, solange «Eingaben verwerfen?» steht: { tun, block }
+  let wunsch = null;
   // Selbst gespeicherte Dokumente: Schlüssel → Dokument (siehe eigeneDarueber)
   const eigene = new Map();
   // Ein offenes Formular geht nie verloren (Spec 006, Abschnitt 4): Neuer Plan und neuer Tag
@@ -667,6 +670,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
 
   // Training und Ansage neu bauen. «offen»: Schritte bleiben aufgeklappt.
   function zeigen(offen) {
+    if (formular === null) wunsch = null;
     zeile.textContent = ANSAGE[wochenplan.zustand]
       ?? tageszeileBestimmen(wochenplan.einheiten, gewaehlterTag, heuteIso, gewaehlt);
     if (formular) formular.platziert = false;
@@ -739,6 +743,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   /** Formular zu. Wartet ein Neubau, kommt er jetzt, sonst wird nur das Training neu gezeigt. */
   function formularSchliessen(offen) {
     formular = null;
+    wunsch = null;
     if (neubauWartet) nachholen(offen);
     else zeigen(offen);
   }
@@ -767,7 +772,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       return;
     }
     // Jedes geöffnete Formular hat eine eigene Kennung. Meldungen des Speicherers für ein früheres
-    // Formular derselben Einheit (zum Beispiel nach «Abbrechen») ändern dieses nicht.
+    // (zum Beispiel verworfenes) Formular derselben Einheit ändern dieses nicht.
     const kennung = {};
     const neu = formularErstellen(dokument, {
       einheit,
@@ -775,10 +780,12 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       gewaehlt: anzeige.stattTitel !== null,
       liste: rueckmeldungStand.zustand === 'da' ? rueckmeldungenOrdnen(rueckmeldungStand.daten) : [],
       jetzt: feedback.jetzt,
+      fenster: feedback.fenster ?? null,
       speichern: (schluessel, dokumentNeu) => feedback.speichern(schluessel, dokumentNeu, kennung),
-      abbrechen: () => zuFeedbackKnopf(knopf.schluessel),
+      abbrechen: () => nachFrage({ block: 'nearest', tun: () => zuFeedbackKnopf(knopf.schluessel) }),
+      verwerfen: () => verwerfen(knopf.schluessel),
     });
-    // Ein anderes offenes Formular schliesst ohne Nachfrage (die Nachfrage kommt in 6-5b)
+    // Ein anderes offenes Formular schliesst noch ohne Nachfrage (die übrigen Wege kommen in 6-5b2)
     formular = { schluessel: knopf.schluessel, kennung, platziert: false, ...neu };
     zeigen(schritteOffen());
     formular?.fokussieren();
@@ -804,6 +811,29 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     const element = feedbackKnopfElement(dokument, knopf, { mitTitel: mehrere ? anzeige.titel : '' });
     element.addEventListener('click', () => formularOeffnen(einheit, knopf, anzeige));
     return { erledigt, teile: [element] };
+  }
+
+  /**
+   * Wunsch, der das offene Formular schliesst: Gingen dabei Eingaben verloren, steht zuerst
+   * «Eingaben verwerfen?» im Formular, und der Wunsch wartet. Sonst gleich ausführen.
+   * Solange die Frage steht, bleibt alles, wie es ist, auch ein wartender Neubau.
+   */
+  function nachFrage(neuerWunsch) {
+    if (formular?.nachfrageNoetig()) {
+      wunsch = neuerWunsch;
+      formular.fragen({ block: neuerWunsch.block });
+      return;
+    }
+    neuerWunsch.tun();
+  }
+
+  /** «Verwerfen»: wartender Stand im Speicherer weg, dann den gemerkten Wunsch ausführen. */
+  function verwerfen(schluessel) {
+    feedback.verwerfen?.(schluessel);
+    const gemerkt = wunsch;
+    wunsch = null;
+    if (gemerkt) gemerkt.tun();
+    else zuFeedbackKnopf(schluessel);
   }
 
   /** «Training schliessen» bei offenem Formular: beides zu. true, wenn es so war. */
@@ -993,6 +1023,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
 
   // Ein Dokument ist gespeichert: Es kommt sofort in den Stand. Gehört das offene Formular dazu
   // und hat es dieselben Eingaben, klappt es zu, und der Fokus geht auf «Feedback ändern».
+  // Steht gerade «Eingaben verwerfen?», wird stattdessen der gemerkte Wunsch ausgeführt.
   // Hat Can seither etwas geändert, bleibt es offen mit «Der frühere Stand ist gespeichert.»
   function gespeichertMelden(meldung) {
     const { schluessel, dokument: gespeichert } = meldung;
@@ -1000,17 +1031,23 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     const meins = meldungFuersFormular(meldung);
     if (meins && formular.gleicheEingaben(gespeichert)) {
       rueckmeldungStand = eigeneDarueber(rueckmeldungStand);
-      zuFeedbackKnopf(schluessel);
+      const gemerkt = formular.frageOffen() ? wunsch : null;
+      if (gemerkt) {
+        wunsch = null;
+        gemerkt.tun();
+      } else {
+        zuFeedbackKnopf(schluessel);
+      }
       return;
     }
-    if (meins) formular.zustandSetzen('frueher');
+    if (meins) formular.zustandSetzen('frueher', gespeichert);
     rueckmeldungenSetzen(rueckmeldungStand);
   }
 
   /**
    * Meldung vom Speicherer: { zustand: 'speichert' | 'fehler' | 'gespeichert', schluessel, dokument? }.
-   * Sie gilt nur für das offene Formular ihrer Einheit, mit «von» nur für das Formular mit dieser
-   * Kennung, nie für ein später neu geöffnetes derselben Einheit. «gespeichert» kommt immer in den Stand,
+   * Sie gilt nur für das offene Formular ihrer Einheit (mit «von»: nur für das Formular mit dieser
+   * Kennung, nie für ein später neu geöffnetes derselben Einheit). «gespeichert» kommt immer in den Stand,
    * auch ohne offenes Formular (zum Beispiel nach «Abbrechen» während des Speicherns).
    */
   function speicherMelden(meldung) {

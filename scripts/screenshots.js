@@ -66,6 +66,14 @@ const kraftOeffnen = async (tab) => {
   await tagWaehlen('2026-12-29')(tab);
   await feedbackOeffnen(tab);
 };
+// Spec 006, 6-5b1: «Abbrechen» unter dem Hauptknopf (nicht «Verwerfen», das dieselbe Klasse hat)
+const abbrechenKlicken = (tab) => tab.click('.formular-abbrechen:text-is("Abbrechen")');
+/** Steht die Frage mit genau diesem Satz? Sonst bricht das Skript ab. */
+const satzPruefen = async (tab, satz) => {
+  await tab.waitForSelector('.nachfrage:not([hidden])');
+  const text = await tab.textContent('.nachfrage-satz');
+  if (text !== satz) throw new Error(`Nachfrage: «${text}» statt «${satz}»`);
+};
 /** Ist der Fokus auf «auswahl»? Sonst bricht das Skript mit «meldung» ab. */
 const fokusPruefen = async (tab, auswahl, meldung) => {
   if (!(await tab.evaluate((a) => document.activeElement.matches(a), auswahl))) throw new Error(meldung);
@@ -335,6 +343,56 @@ const ANSICHTEN = [
       await tab.waitForSelector('.speicher-status:text("Der frühere Stand ist gespeichert.")');
     },
   },
+  // Spec 006, Teil 6-5b1: «Eingaben verwerfen?» nach «Abbrechen», mit allen drei Sätzen
+  {
+    name: 'nachfrage-normal',
+    schritt: async (tab) => {
+      await feedbackOeffnen(tab);
+      await anstrengungWaehlen(7)(tab);
+      await tab.fill('.notiz', 'Erfundene Notiz: Beine noch etwas müde, sonst gut.');
+      await abbrechenKlicken(tab);
+      await satzPruefen(tab, 'Deine Eingaben sind nicht gespeichert.');
+    },
+  },
+  {
+    name: 'artefakt-nachfrage-speichern',
+    artefakt: 'speichern-laeuft',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await feedbackSpeichern(tab);
+      await abbrechenKlicken(tab);
+      await satzPruefen(tab, 'Dein Feedback wird gerade gespeichert. Das lässt sich nicht mehr aufhalten.');
+    },
+  },
+  {
+    name: 'artefakt-nachfrage-geaendert',
+    artefakt: 'speichern-laeuft',
+    schritt: async (tab) => {
+      await artefaktAusfuellen(tab);
+      await feedbackSpeichern(tab);
+      await tab.fill('.notiz', 'Erfundene Notiz, danach geändert');
+      await abbrechenKlicken(tab);
+      await satzPruefen(tab, 'Deine letzten Änderungen sind nicht gespeichert.');
+    },
+  },
+  // Tastatur: Nach «Abbrechen» mit Enter liegt der Fokus (mit Ring) auf der Frage
+  {
+    name: 'nachfrage-fokus',
+    schritt: async (tab) => {
+      await feedbackOeffnen(tab);
+      await anstrengungWaehlen(7)(tab);
+      // Mit Tab von der Notiz über «Feedback speichern» zu «Abbrechen», damit der Ring wie bei Can erscheint
+      await tab.focus('.notiz');
+      await tab.keyboard.press('Tab');
+      await tab.keyboard.press('Tab');
+      await fokusPruefen(tab, '.formular-abbrechen', 'nachfrage-fokus: Fokus liegt nicht auf «Abbrechen»');
+      await tab.keyboard.press('Enter');
+      await fokusPruefen(tab, '.nachfrage:focus-visible', 'nachfrage-fokus: Fokus mit Ring liegt nicht auf der Frage');
+      // :focus-visible allein reicht nicht: Eine stärkere Regel kann den Ring trotzdem ausschalten
+      const ring = await tab.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
+      if (ring === 'none') throw new Error('nachfrage-fokus: Die Frage hat den Fokus, aber keinen sichtbaren Ring');
+    },
+  },
   // Tastatur: Nach «Abbrechen» ist «Feedback geben» wieder da und hat den Fokus
   {
     name: 'formular-abbrechen-fokus',
@@ -361,11 +419,13 @@ function seitePruefen({ hoeheMax = null } = {}) {
   for (const tag of document.querySelectorAll('.tag')) {
     if (tag.getBoundingClientRect().height < 44) probleme.push(`Tag ${tag.dataset.datum} ist niedriger als 44 px`);
   }
-  for (const knopf of document.querySelectorAll('.hauptknopf')) {
+  // Versteckte Knöpfe (zum Beispiel während «Eingaben verwerfen?») lassen sich nicht antippen
+  const sichtbar = (e) => e.getClientRects().length > 0;
+  for (const knopf of [...document.querySelectorAll('.hauptknopf')].filter(sichtbar)) {
     if (knopf.getBoundingClientRect().height < 52) probleme.push('Hauptknopf ist niedriger als 52 px');
   }
   // Spec 006, Kriterium 9: Tippflächen im Formular und «Feedback geben» mindestens 44 px hoch
-  for (const feld of document.querySelectorAll('.feedback-knopf, .formular button, .formular textarea, .formular input')) {
+  for (const feld of [...document.querySelectorAll('.feedback-knopf, .formular button, .formular textarea, .formular input')].filter(sichtbar)) {
     const r = feld.getBoundingClientRect();
     if (r.height < 44 || r.width < 44) probleme.push(`${feld.className} («${feld.textContent}») ist kleiner als 44 px`);
   }

@@ -120,8 +120,16 @@ class Element {
     for (const f of this.zuhoerer.get(art) ?? []) f({ type: art, target: this, preventDefault() {} });
   }
 
-  focus() {
+  /** Fokus wie im Browser; die Optionen (zum Beispiel preventScroll) stehen danach in «fokusOptionen». */
+  focus(optionen) {
     fokussiert = this;
+    this.fokusOptionen = optionen ?? null;
+  }
+
+  /** Merkt sich jeden Aufruf mit seinen Optionen in «gescrollt» (für Tests). */
+  scrollIntoView(optionen) {
+    this.gescrollt ??= [];
+    this.gescrollt.push(optionen ?? null);
   }
 
   /** true, wenn «knoten» dieses Element selbst ist oder darin steht. */

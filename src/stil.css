@@ -1451,3 +1451,50 @@ textarea:focus-visible {
 .speicher-status:not(:empty):not(.nur-vorlesen) + .hauptknopf {
   margin-top: 12px;
 }
+
+/*
+ * Nachfrage «Eingaben verwerfen?» (Spec 006, Abschnitt 4): steht an der Stelle von «Feedback
+ * speichern» und «Abbrechen». Eine ruhige Frage, kein Warnkasten. Solange sie steht, sind der
+ * Hauptknopf, «Abbrechen» und die Statuszeile versteckt; die Knöpfe haben sonst display: block.
+ */
+.formular .hauptknopf[hidden],
+.formular-abbrechen[hidden],
+.nachfrage[hidden] {
+  display: none;
+}
+
+/* 8 px Innenabstand, gleich weit nach aussen gezogen: Der Text steht wie ohne, der Ring hat Luft
+   zur Schrift und bleibt 8 px innerhalb der Karte (Innenabstand 16 px). 12 + 8 = 20 px Abstand oben */
+.nachfrage {
+  margin: 12px -8px 0;
+  padding: 8px;
+  border-radius: 12px;
+}
+
+/* Fokus auf der Gruppe nur bei Tastatur; offset 0, damit der Ring bei 320 px nicht am Kartenrand endet */
+.nachfrage:focus {
+  outline: none;
+}
+
+/* .formular davor: so stark wie «.training [tabindex="-1"]:focus» oben, und weil später, gilt diese */
+.formular .nachfrage:focus-visible {
+  outline: 3px solid var(--fokus);
+  outline-offset: 0;
+}
+
+.nachfrage-frage {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.nachfrage-satz {
+  margin-top: 4px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--nebentext);
+}
+
+.nachfrage .hauptknopf {
+  margin-top: 12px;
+}
