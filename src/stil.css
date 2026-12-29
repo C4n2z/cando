@@ -513,6 +513,10 @@ a:focus-visible {
   padding-left: 18px;
 }
 
+.koerperbild-wort {
+  font-weight: 600;
+}
+
 .koerperbild-zeile + .koerperbild-zeile {
   margin-top: 4px;
 }

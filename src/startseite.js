@@ -249,12 +249,15 @@ function figurElement(dokument, formen, seite) {
   return svg;
 }
 
-/** Eine Zeile «Viel: …» oder «Etwas: …» mit Zeichen davor. Das Zeichen ist nur fürs Auge. */
-function belastungZeile(dokument, text, stufe) {
+/**
+ * Eine Zeile «Viel: …» oder «Etwas: …» mit Zeichen davor, das Wort halbfett.
+ * Das Zeichen ist nur fürs Auge.
+ */
+function belastungZeile(dokument, wort, bereiche, stufe) {
   const zeile = element(dokument, 'p', 'koerperbild-zeile');
   const zeichen = element(dokument, 'span', `belastung-zeichen belastung-zeichen--${stufe}`);
   zeichen.setAttribute('aria-hidden', 'true');
-  zeile.append(zeichen, text);
+  zeile.append(zeichen, element(dokument, 'span', 'koerperbild-wort', `${wort}:`), ` ${bereiche.join(', ')}`);
   return zeile;
 }
 
@@ -268,8 +271,8 @@ function koerperbildElement(dokument, belastung) {
   const bild = element(dokument, 'div', 'koerperbild');
   const worte = element(dokument, 'div', 'koerperbild-worte');
   worte.append(element(dokument, 'span', 'nur-vorlesen', 'Belastung dieser Einheit: '));
-  if (belastung.viel.length > 0) worte.append(belastungZeile(dokument, `Viel: ${belastung.viel.join(', ')}`, 'viel'));
-  if (belastung.etwas.length > 0) worte.append(belastungZeile(dokument, `Etwas: ${belastung.etwas.join(', ')}`, 'etwas'));
+  if (belastung.viel.length > 0) worte.append(belastungZeile(dokument, 'Viel', belastung.viel, 'viel'));
+  if (belastung.etwas.length > 0) worte.append(belastungZeile(dokument, 'Etwas', belastung.etwas, 'etwas'));
   worte.append(element(dokument, 'p', 'koerperbild-satz', BELASTUNG_SATZ));
   const figuren = element(dokument, 'div', 'koerperbild-figuren');
   const { vorne, hinten } = figurenBestimmen(belastung.stufen);
