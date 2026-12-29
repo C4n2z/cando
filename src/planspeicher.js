@@ -130,6 +130,8 @@ export function planLaderErstellen({
     if (schluessel !== aktuell || !beantwortet || auffrischenLaeuft) return false;
     if (zeit() - antwortZeit <= auffrischenNachMs) return false;
     auffrischenLaeuft = true;
+    // Startet inzwischen ein neuer Ladeversuch, gehört diese Antwort nicht mehr dazu.
+    const meiner = versuch;
     let vorbei = false;
     let grenze = null;
     // Beendet diesen Versuch genau einmal. false: er war schon vorbei, zum Beispiel nach dem Zeitlimit.
@@ -145,7 +147,7 @@ export function planLaderErstellen({
     Promise.resolve()
       .then(() => lesen(schluessel))
       .then((ergebnis) => {
-        if (!beenden() || schluessel !== aktuell) return;
+        if (!beenden() || schluessel !== aktuell || meiner !== versuch || !beantwortet) return;
         if (ergebnis?.zustand !== 'da' && antwortArt === 'da') return;
         const vorher = antwortInhalt;
         const antwort = merken(ergebnis);
@@ -158,7 +160,11 @@ export function planLaderErstellen({
   return { laden, auffrischen };
 }
 
-/** Inhalt einer Antwort als Text, zum Vergleichen. null, wenn er sich nicht als Text schreiben lässt. */
+/**
+ * Inhalt einer Antwort als Text, zum Vergleichen. null, wenn er sich nicht als Text schreiben lässt:
+ * Dann gilt er immer als neu. Andere Reihenfolge der Felder gilt auch als neu. Das baut höchstens
+ * einmal zu viel neu, zeigt aber nie einen alten Plan.
+ */
 function inhaltText(antwort) {
   if (antwort.zustand !== 'da') return 'fehlt';
   try {

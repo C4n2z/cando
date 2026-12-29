@@ -505,3 +505,39 @@ test('Auffrischen: nicht ohne Antwort, nicht für eine andere Woche, alte Woche 
   assert.deepEqual(t.zustaende(), ['laden', 'fehler', 'laden', 'da', 'laden', 'da']);
   assert.equal(t.meldungen.at(-1).schluessel, NAECHSTE_WOCHE, 'die Antwort der alten Woche fällt weg');
 });
+
+test('Auffrischen: kommt inzwischen ein neuer Ladeversuch derselben Woche, fällt die Antwort weg', async () => {
+  const haengt = offenesVersprechen();
+  const neuLaden = offenesVersprechen();
+  const t = auffrischLader([da(ERFUNDENER_PLAN), () => haengt.versprechen, da(ERFUNDENER_PLAN), () => neuLaden.versprechen]);
+  t.lader.laden(WOCHE);
+  await warten();
+  t.vorstellen(AUFFRISCHEN_NACH_MS + 1);
+  assert.equal(t.lader.auffrischen(WOCHE), true);
+  t.lader.laden(NAECHSTE_WOCHE);
+  await warten();
+  t.lader.laden(WOCHE);
+  haengt.erfuellen(da(ANDERER_PLAN));
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da', 'laden', 'da', 'laden'], 'die Antwort des Auffrischens gehört nicht zum neuen Versuch');
+  neuLaden.erfuellen(da(ANDERER_PLAN));
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da', 'laden', 'da', 'laden', 'da'], 'genau eine Antwort pro Versuch');
+  t.uhr.vorspulen(WARTEZEIT_MS);
+  assert.equal(t.zustaende().at(-1), 'da', 'kein «fehler» nach dem Plan');
+});
+
+test('Auffrischen: Inhalt, der sich nicht als Text schreiben lässt, gilt immer als neu', async () => {
+  const kreis = () => {
+    const daten = { schema: 1, einheiten: [] };
+    daten.selbst = daten; // erfunden: enthält sich selbst
+    return daten;
+  };
+  const t = auffrischLader([() => da(kreis()), () => da(kreis())]);
+  t.lader.laden(WOCHE);
+  await warten();
+  t.vorstellen(AUFFRISCHEN_NACH_MS + 1);
+  t.lader.auffrischen(WOCHE);
+  await warten();
+  assert.deepEqual(t.zustaende(), ['laden', 'da', 'da']);
+});
