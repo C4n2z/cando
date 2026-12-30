@@ -158,7 +158,7 @@ test('Erstes Öffnen: Gespeichertes lesen, dann Tagesform und Schlaf, danach die
   assert.equal(u.hoechstens(), 1, 'nie zwei Aufrufe gleichzeitig');
 });
 
-test('Kriterium 6: zweites Öffnen zeigt das Gespeicherte vor jedem Aufruf und ruft vor 60 Minuten nichts', async () => {
+test('Kriterium 5: zweites Öffnen zeigt das Gespeicherte vor jedem Aufruf und ruft vor 60 Minuten nichts', async () => {
   const u = umgebung({
     start: new Date('2026-12-31T06:30:00.000Z'),
     dokumente: {
@@ -258,7 +258,7 @@ test('Kriterium 11: jedes Werkzeug darf statt Daten einen Satz schicken', async 
   assert.equal(konsole.mock.callCount(), 0);
 });
 
-test('Kriterium 4: eine Tagesform von gestern wird nie gezeigt und nie gespeichert', async () => {
+test('Kriterium 1 und Abschnitt 3: eine Tagesform von gestern wird nie gezeigt und nie gespeichert', async () => {
   const u = umgebung({ antworten: { get_readiness_today: BEREITSCHAFT('2026-12-30'), get_sleep: SATZ }, wocheBereit: false });
   await u.versuchen();
   assert.equal(u.letzte().tagesform, null);
@@ -266,7 +266,7 @@ test('Kriterium 4: eine Tagesform von gestern wird nie gezeigt und nie gespeiche
   assert.deepEqual(u.geschrieben, []);
 });
 
-test('Kriterium 4: wird es während des Holens Mitternacht, wird nichts geschrieben und nichts gemeldet', async () => {
+test('Kriterium 7 und 9: wird es während des Holens Mitternacht, wird nichts geschrieben und nichts gemeldet', async () => {
   let u;
   u = umgebung({
     start: new Date(2026, 11, 31, 23, 59, 50),
@@ -434,7 +434,7 @@ test('Die Woche ohne Plan von damals: ohne geplante Stunden; fehlt eine Dauer, b
   assert.equal(neu.geplantStunden, 5, 'der alte Plan-Wert bleibt, weil eine Dauer fehlt');
 });
 
-test('Kriterium 9 und Spec 008: gemeinsame Warteschlange mit dem Holen der Trainings, nie zwei Aufrufe gleichzeitig', async () => {
+test('Kriterium 6 und Spec 008: gemeinsame Warteschlange mit dem Holen der Trainings, nie zwei Aufrufe gleichzeitig', async () => {
   let gemeinsam;
   const u = umgebung({
     verbindung: (optionen) => {
@@ -483,7 +483,7 @@ test('versuchen() mehrmals im selben Moment reiht jede Arbeit nur einmal ein', a
   assert.deepEqual(u.aufrufe, ['get_readiness_today', 'get_sleep', 'garmin_get_activities']);
 });
 
-test('Kriterium 9: der Code ruft nur die drei Werkzeuge und schreibt nur tagesform/<heute> und woche/<Montag>', () => {
+test('Abschnitt 7 und Sicherheit: der Code ruft nur die drei Werkzeuge und schreibt nur tagesform/<heute> und woche/<Montag>', () => {
   const code = fs.readFileSync(new URL('../src/tagesformholen.js', import.meta.url), 'utf8');
   const namen = [...code.matchAll(/'((?:garmin|get)_[a-z_]+)'/g)].map((t) => t[1]);
   assert.deepEqual([...new Set(namen)].sort(), ['garmin_get_activities', 'get_readiness_today', 'get_sleep']);

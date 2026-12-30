@@ -6,6 +6,7 @@ import {
   bereitschaftLesen, geplantStunden, letzterMontag, schlafLesen, tagesformDokumentPruefen, tagesformZusammenfuehren,
   wocheDokumentPruefen, wocheStunden,
 } from '../src/tagesform.js';
+import { empfehlungBestimmen } from '../src/empfehlung.js';
 import { aktivitaetenLesen } from '../src/garmin.js';
 
 const HEUTE = '2026-01-06';
@@ -138,4 +139,17 @@ test('Kriterium 9: Zusammenführen ersetzt nie einen vorhandenen Wert durch «fe
   // Ohne altes Dokument: nur das Neue
   assert.deepEqual(tagesformZusammenfuehren(null, { wert: 50 }, HEUTE), { dokument: { datum: HEUTE, wert: 50 }, geaendert: true });
   assert.equal(tagesformZusammenfuehren(null, {}, HEUTE).geaendert, false, 'ohne Werte gibt es nichts zu schreiben');
+});
+
+test('Regel 7: eine neue Messung bekommt nie das z oder den Schlafwert der alten', () => {
+  const alt = {
+    datum: HEUTE, wert: 71, hrv: { ms: 45, normal: 41, z: 0.5 }, ruhepuls: { bpm: 54, normal: 55, z: -0.2 }, schlaf: { min: 460, wert: 82 },
+  };
+  const { dokument } = tagesformZusammenfuehren(alt, { hrv: { ms: 30, normal: 41 }, ruhepuls: { bpm: 62, normal: 55 }, schlaf: { min: 480 } }, HEUTE);
+  assert.deepEqual(dokument.hrv, { ms: 30, normal: 41 }, 'kein altes z an der neuen HRV');
+  assert.deepEqual(dokument.ruhepuls, { bpm: 62, normal: 55 });
+  assert.deepEqual(dokument.schlaf, { min: 480 }, 'kein alter Schlafwert an der neuen Nacht');
+  // Folge für den Kopf: Ohne z zählen HRV und Ruhepuls als «fehlt», es gibt nie «Durchziehen» mit altem z
+  const empfehlung = empfehlungBestimmen({ tagesform: dokument, schmerzen: 'nein', heuteIso: HEUTE });
+  assert.notEqual(empfehlung.stufe, 'durchziehen');
 });

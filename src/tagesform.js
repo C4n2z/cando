@@ -151,10 +151,15 @@ export function wocheDokumentPruefen(daten, montag) {
 
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** Der Messwert, an dem man erkennt, ob es dieselbe Messung ist. */
+const MESSFELD = Object.freeze({ hrv: 'ms', ruhepuls: 'bpm', schlaf: 'min' });
+
 /**
  * Neue Werte über die alten legen (Abschnitt 7): Was neu gültig da ist, ersetzt den alten Wert, was
  * neu fehlt, lässt den alten stehen. Nie wird ein vorhandener Wert durch «fehlt» ersetzt.
- * Innerhalb von hrv und ruhepuls gilt dasselbe pro Feld, solange die Messung gleich ist.
+ * Innerhalb von hrv, ruhepuls und schlaf gilt dasselbe pro Feld, aber nur, solange die Messung gleich
+ * ist (gleiche ms, bpm oder min). Bei einer neuen Messung gilt das neue Objekt ganz: Ein altes z oder
+ * ein alter Schlafwert gehört nie zu einer neuen Messung.
  * - alt: geprüfte Tagesform (oder null), neu: { wert?, hrv?, ruhepuls?, schlaf? }
  * Ergebnis { dokument (ohne schema und stand), geaendert }.
  */
@@ -169,7 +174,9 @@ export function tagesformZusammenfuehren(alt, neu, datum) {
       continue;
     }
     // Teilwerte (zum Beispiel z) fallen nie weg, wenn dieselbe Messung sie schon hatte
-    dokument[feld] = istObjekt(jetzt) && istObjekt(vorher) ? { ...vorher, ...jetzt } : jetzt;
+    const messung = MESSFELD[feld];
+    const dieselbe = istObjekt(jetzt) && istObjekt(vorher) && messung !== undefined && jetzt[messung] === vorher[messung];
+    dokument[feld] = dieselbe ? { ...vorher, ...jetzt } : jetzt;
   }
   const ohneStand = ({ stand, ...rest }) => rest;
   return { dokument, geaendert: !gleich(ohneStand({ ...basis, datum }), dokument) };
