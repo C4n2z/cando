@@ -213,11 +213,13 @@ test('Regel 6: Schmerzen zählen bei «ja» und «unklar», auch aus einem ander
 
 test('unklareZahlwoerter: nicht sauber erkannte Zahlwörter verwerfen den Text, Alltagswörter nicht', () => {
   for (const wort of ['zweihundert', 'einhundertzwanzig', 'dreizehnten', 'achtzehnte', 'dreissigsten', 'eineinhalb',
-    'anderthalb', 'dreifach', 'Vierer', 'Zehnminutenlauf', 'Viertelstunde']) {
+    'anderthalb', 'dreifach', 'Vierer', 'Zehnminutenlauf', 'Viertelstunde', 'sechzehnten', 'siebzehnten', 'zwanzigminütig',
+    'sechzigsten', 'Siebziger']) {
     assert.deepEqual(unklareZahlwoerter(`Erfunden: ${wort} Mal ruhig.`), [wort.toLowerCase()], wort);
   }
   // Sauber erkannte Zahlwörter und Alltagswörter gehören nicht dazu
   assert.deepEqual(unklareZahlwoerter('Vier Runden, zweimal, im dritten Abschnitt, zweiundzwanzig, zehn'), []);
+  assert.deepEqual(unklareZahlwoerter('sechzehn, siebzig, zwanzigsten, sechzig, siebzehn'), [], 'sauber erkannt');
   assert.deepEqual(unklareZahlwoerter('Achte auf die Haltung, ohne Zweifel, ein Zweig, achtsam, Nacht, gemacht, helfen.'), []);
   // In der Prüfung: ein unklares Zahlwort verwirft den Text, auch wenn sonst alles stimmt
   const daten = 'Dauer: 46 min\nPuls im Schnitt: 134 bpm';

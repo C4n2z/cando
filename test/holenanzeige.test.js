@@ -150,7 +150,7 @@ test('Kommt kein Text: «Dein Coach hat gerade keinen Text.» bis zum Zuklappen,
   assert.equal(alle(offen(), 'coach').length, 0);
 });
 
-test('Offenes Training und offenes Formular warten: «schreibt» und «fertig» bauen erst danach neu', () => {
+test('Offenes Training und offenes Formular warten: «schreibt» baut nichts neu', () => {
   for (const art of ['training', 'formular']) {
     const { dok, seite } = aufbauen();
     seite.auswertungDazu({ schluessel: SCHLUESSEL, daten: geholt() });

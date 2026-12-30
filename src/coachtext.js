@@ -250,7 +250,7 @@ function zahlwortWert(wort) {
 // Wörter, die mit einem Zahlstamm beginnen («zweihundert», «dreizehnten», «Viertelstunde», «dreifach»,
 // «eineinhalb»). Erkennt zahlwortWert sie nicht sauber, wird der Text verworfen: lieber kein Text als
 // ein falscher. Bewusste Ausnahmen: «ein/eine/einmal», «erste» und die Wörter in KEIN_ZAHLWORT.
-const ZAHLSTAMM = /^(zwei|zwo|drei|vier|fünf|fuenf|sechs|sieben|acht|neun|zehn|elf|zwölf|zwoelf|hundert|tausend|eineinhalb|anderthalb|einhundert|eintausend|einund)/;
+const ZAHLSTAMM = /^(zwei|zwo|zwanzig|sechz|siebz|drei|vier|fünf|fuenf|sechs|sieben|acht|neun|zehn|elf|zwölf|zwoelf|hundert|tausend|eineinhalb|anderthalb|einhundert|eintausend|einund)/;
 const KEIN_ZAHLWORT = /^(achte|achten|achtest|achtet|achtung|achtsam[a-zäöüß]*|achtlos[a-zäöüß]*|zweifel[a-zäöüß]*|zweig[a-zäöüß]*|dreist[a-zäöüß]*|elfe|elfen)$/;
 
 /**
