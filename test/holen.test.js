@@ -406,6 +406,36 @@ test('Fix: fehlt payload, ist es ein Objekt ohne activities oder kaputtes JSON, 
   }
 });
 
+test('Fix: ist die Einzelansicht Text, null oder nicht «ok», wird nichts gespeichert; beim nächsten Mal wieder versucht', async () => {
+  for (const kaputt of ['Erfunden: Keine Einzelansicht.', () => null, { status: 'error', activity: {} }, { activity: {} }]) {
+    let versuch = 0;
+    const gut = garminNachbauErstellen(HEUTE).claude;
+    let gutesDetail;
+    {
+      const mcp = await gut.use('mcp');
+      gutesDetail = (await mcp.callTool('athletedata', WERKZEUGE.detail, {})).payload;
+    }
+    const t = holenMit({
+      antworten: {
+        detail: () => {
+          versuch += 1;
+          if (versuch > 1) return gutesDetail;
+          return typeof kaputt === 'function' ? kaputt() : JSON.parse(JSON.stringify(kaputt));
+        },
+      },
+    });
+    await t.holen.versuchen();
+    assert.equal(t.nachbau.gespeichert.size, 0, JSON.stringify(kaputt));
+    assert.ok(!t.nachbau.aufrufe.includes(WERKZEUGE.verlauf), 'kein Verlauf');
+    assert.deepEqual(t.meldungen, [{ zustand: 'fehler', grund: 'allgemein' }]);
+    // Beim nächsten Mal (nach 5 Minuten) wird dasselbe Training wieder versucht und gespeichert, mit Zonen
+    t.uhr.vorspulen(NEU_HOLEN_NACH_MS);
+    await t.holen.versuchen();
+    assert.deepEqual([...t.nachbau.gespeichert.keys()], [SCHLUESSEL], JSON.stringify(kaputt));
+    assert.equal(t.nachbau.gespeichert.get(SCHLUESSEL).zonen.length, 5);
+  }
+});
+
 test('Kriterium 7: der Grund des Fehlers kommt aus dem Code der Antwort', async () => {
   const faelle = {
     server_not_connected: 'verbindung', needs_reauth: 'verbindung', selection_required: 'verbindung',

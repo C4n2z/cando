@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { auswertungPruefen, auswertungSchluessel } from '../src/auswertung.js';
 import {
-  abtastSekunden, aktivitaetenLesen, artAusDetail, artBestimmen, auswertungBauen, garminIdPruefen,
+  abtastSekunden, aktivitaetenLesen, artAusDetail, artBestimmen, auswertungBauen, detailBrauchbar, garminIdPruefen,
   kmAusRunden, ortAusName, paceAusKmh, payloadIstSatz, payloadLesen, spaziergang, verlaufLesen, verlaufStatus, zeitInSekunden,
   zielBestimmen, zonenAusUhr,
 } from '../src/garmin.js';
@@ -64,6 +64,15 @@ test('payloadIstSatz: Text, der kein JSON ist, egal mit welchem Wortlaut; sonst 
   assert.equal(payloadIstSatz({ payload: 'Erfunden: siehe HTTP://erfunden.example' }), false);
   assert.equal(payloadIstSatz(null), false);
   assert.equal(payloadIstSatz('Erfunden ohne payload'), false);
+});
+
+test('detailBrauchbar: nur ein Objekt mit status «ok» und activity', () => {
+  assert.equal(detailBrauchbar({ status: 'ok', activity: { sportType: 'Run' } }), true);
+  assert.equal(detailBrauchbar({ status: 'ok', activity: {} }), true);
+  for (const falsch of [null, undefined, 'Erfunden: Keine Einzelansicht.', { activity: {} }, { status: 'error', activity: {} },
+    { status: 'ok' }, { status: 'ok', activity: 'Text' }, [{ status: 'ok', activity: {} }]]) {
+    assert.equal(detailBrauchbar(falsch), false, JSON.stringify(falsch));
+  }
 });
 
 test('garminIdPruefen: Ziffern als Text, Zahlen werden Text, alles andere null', () => {

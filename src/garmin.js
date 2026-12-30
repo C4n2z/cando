@@ -122,6 +122,15 @@ function detailAktivitaet(detail) {
   return istObjekt(detail.activity) ? detail.activity : null;
 }
 
+/**
+ * true, wenn sich mit der Einzelansicht speichern lässt: ein Objekt mit status «ok» und `activity`.
+ * Sonst (Text, null, ohne status oder nicht «ok») wird nicht gespeichert, damit die Zonen nicht für
+ * immer fehlen.
+ */
+export function detailBrauchbar(detail) {
+  return istObjekt(detail) && detail.status === 'ok' && istObjekt(detail.activity);
+}
+
 /** Art aus der Einzelansicht (`activity.sportType`), sonst aus der Liste (`activityType`). */
 export function artAusDetail(detail, aktivitaet) {
   const sport = textVon(detailAktivitaet(detail)?.sportType);

@@ -11,7 +11,7 @@ import { auswertungPruefen } from './auswertung.js';
 import { coachFragenErstellen } from './coachfragen.js';
 import { istDatum } from './datum.js';
 import {
-  abtastSekunden, aktivitaetenLesen, artAusDetail, auswertungBauen, MINDESTDAUER_SEK, payloadIstSatz, payloadLesen,
+  abtastSekunden, aktivitaetenLesen, artAusDetail, auswertungBauen, detailBrauchbar, MINDESTDAUER_SEK, payloadIstSatz, payloadLesen,
   spaziergang, verlaufLesen, verlaufStatus,
 } from './garmin.js';
 import { rueckmeldungPruefen } from './rueckmeldung.js';
@@ -255,6 +255,10 @@ export function holenErstellen({
     const trainings = [];
     for (const aktivitaet of kandidaten) {
       const detail = await rufen(mcp, WERKZEUGE.detail, { source_activity_id: aktivitaet.id, source: 'garmin' });
+      // Ohne brauchbare Einzelansicht hört der Durchgang auf, nichts wird gespeichert und das Training
+      // kommt nicht zu «ohneEinheit»: Beim nächsten Mal wird es wieder versucht. Nur dieses Training
+      // auszulassen ginge nicht, sonst bekäme ein anderes desselben Tages die Einheit für immer.
+      if (!detailBrauchbar(detail)) throw fehlerMit('detail');
       details.set(aktivitaet.id, detail);
       trainings.push({ ...aktivitaet, art: artAusDetail(detail, aktivitaet) });
     }
