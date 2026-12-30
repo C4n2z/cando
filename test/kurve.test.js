@@ -101,3 +101,11 @@ test('ausreisserEntfernen: bei grossem Abstand fällt nur ein einzelner falscher
   // Ein ungültiger Abstand entfernt nichts
   assert.deepEqual(ausreisserEntfernen([1150, 395, 393], 90, 0), [1150, 395, 393]);
 });
+
+test('ausreisserEntfernen: am Rand fällt nie ein richtiger Wert weg, nur weil daneben ein falscher steht', () => {
+  // Der richtige erste Wert bleibt, auch wenn gleich danach ein falscher kommt
+  assert.deepEqual(ausreisserEntfernen([395, 1150, 393, 396], 90, 30), [395, 1150, 393, 396]);
+  assert.deepEqual(ausreisserEntfernen([395, 1150, 393, 396, 394], 90, 5), [395, null, 393, 396, 394]);
+  // Ebenso am Ende
+  assert.deepEqual(ausreisserEntfernen([394, 396, 1150, 395], 90, 30), [394, 396, 1150, 395]);
+});
