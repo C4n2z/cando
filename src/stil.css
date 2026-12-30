@@ -1835,3 +1835,137 @@ textarea:focus-visible {
 .auswertung-fehler {
   margin-top: 12px;
 }
+
+/*
+ * Spec 007, Teil 7-4: Kurven für Puls und Pace. Titel links, Ziel ruhig rechts, bei wenig Platz
+ * darunter. Die Kurve füllt die Breite, bleibt 70 px hoch, die Linie bleibt gleich dick.
+ */
+.auswertung-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 12px;
+  margin-bottom: 6px;
+}
+
+.auswertung-kopf .auswertung-titel {
+  margin: 0;
+}
+
+.auswertung-ziel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--nebentext);
+}
+
+.kurve + .zonen,
+.zonen + .kurve,
+.kurve + .kurve,
+.kurve + .coach {
+  margin-top: 20px;
+}
+
+.kurve-bild {
+  display: block;
+  width: 100%;
+  height: 70px;
+}
+
+.kurve-ziel {
+  fill: var(--linie);
+}
+
+.kurve-linie {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.kurve--puls .kurve-linie {
+  stroke: var(--rot-haupt);
+}
+
+.kurve--pace .kurve-linie {
+  stroke: var(--text);
+}
+
+.kurve-unten {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--nebentext);
+}
+
+/*
+ * Spec 007, Teil 7-5: Karte der Strecke. Festes Verhältnis 350 zu 260, höchstens 520 px breit
+ * (dafür ist die 2-fach-Grenze in kartenbild.js gerechnet). Bild abgeschwächt, sonst ruhige Fläche.
+ */
+.karte {
+  max-width: 520px;
+}
+
+.karte + .kurve {
+  margin-top: 20px;
+}
+
+.karte-rahmen {
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.karte-bild {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 350 / 260;
+}
+
+.karte-flaeche {
+  fill: var(--tag-flaeche);
+}
+
+.karte-foto {
+  opacity: 0.55;
+}
+
+.karte-rand,
+.karte-linie {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.karte-rand {
+  stroke: var(--weiss);
+  stroke-width: 8;
+}
+
+.karte-linie {
+  stroke: var(--rot-haupt);
+  stroke-width: 4.5;
+}
+
+.karte-start {
+  fill: var(--weiss);
+  stroke: var(--text);
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+/* «Start und Ziel» links, die Quelle rechts; bei wenig Platz untereinander */
+.karte-unten {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 12px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--nebentext);
+}
+
+.karte-kreis {
+  margin-right: 4px;
+}

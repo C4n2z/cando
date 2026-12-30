@@ -4,7 +4,7 @@
 // Dazu lädt sie die Rückmeldungen (Spec 006, Abschnitt 4). Das Formular «Feedback» speichert über
 // den Speicherer aus rueckmeldungspeicher.js, im Artefakt in den Datenspeicher, lokal in den Arbeitsspeicher.
 // Fenster, Dokument und Uhr werden übergeben, damit Tests sie nachbauen können.
-import { auswertungenLesen } from './auswertungspeicher.js';
+import { auswertungenLesen, kartenLesen } from './auswertungspeicher.js';
 import { isoAusDatum, wocheBerechnen } from './datum.js';
 import { diktatErstellen } from './diktat.js';
 import { kopfOhneLiveDaten } from './kopf.js';
@@ -20,7 +20,7 @@ import { umgebungErkennen } from './umgebung.js';
 const FAELLE = [
   'normal', 'ohne-tagesform', 'ohne-empfehlung', 'ohne-plan', 'ohne-zustand', 'ohne-kartenwerte',
   'runde-mit-teilen', 'lange-stufe', 'lange-namen', 'runde-mit-koerperbild', 'ohne-schritte', 'gemischt', 'kurs-ohne-schritte', 'zu-neu',
-  'kraft-uebungen', 'kraft-vorschlag', 'kraft-schmerzen', 'auswertung', 'auswertung-schmerzen',
+  'kraft-uebungen', 'kraft-vorschlag', 'kraft-schmerzen', 'auswertung', 'auswertung-ohne-bild', 'auswertung-schmerzen',
 ];
 
 /** Montag der Woche um «iso»: Schlüssel, unter dem die Auswertungen einer Woche geladen werden. */
@@ -156,6 +156,8 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   seite = startseiteErstellen(dokument, heute, kopfOhneLiveDaten(), {
     nochmals: () => lader.laden(schluessel()),
     feedback: feedbackVon(speicherer, { jetzt, fenster, diktat }),
+    // Spec 007, 7-5: «karten» nur lesen, erst wenn eine Auswertung mit Strecke aufgeht
+    kartenHolen: () => kartenLesen(fenster.claude),
   });
   diktatHolen(fenster, diktat);
 

@@ -367,6 +367,99 @@ const erfundeneZonen = (sek) => [
   { zone: 5, von: 181, sek: sek[4] },
 ];
 
+/**
+ * Erfundener Verlauf eines Schwellenlaufs (Spec 007, Teil 7-4), alle 30 s ein Wert: einlaufen,
+ * drei Abschnitte an der Schwelle, auslaufen. Wie bei echten Daten: am Anfang ein falscher Wert
+ * (GPS und Gurt beim Start) und eine Ampel (null). Die Wellen kommen aus einer festen Formel.
+ */
+function erfundenerSchwellenlauf() {
+  const puls = [];
+  const pace = [];
+  for (let i = 0; i < 156; i += 1) {
+    const welle = Math.sin(i / 3) * 2;
+    const schwelle = (i >= 30 && i < 50) || (i >= 62 && i < 82) || (i >= 94 && i < 114);
+    puls.push(Math.round((schwelle ? 162 : 142) + welle + Math.min(0, i - 12) * 2));
+    pace.push(Math.round((schwelle ? 345 : 395) - welle * 2));
+  }
+  puls[0] = 188;
+  pace[0] = 1150;
+  for (const i of [20, 21, 22]) {
+    puls[i] = null;
+    pace[i] = null;
+  }
+  return { abstandSek: 30, puls, pace };
+}
+
+/** Erfundener Pulsverlauf einer Krafteinheit, alle 30 s: Sätze und Pausen, ohne Pace. */
+function erfundeneKraft() {
+  return { abstandSek: 30, puls: Array.from({ length: 82 }, (_, i) => Math.round(112 + (i % 6 < 2 ? 14 : 0) + Math.sin(i) * 2)) };
+}
+
+/**
+ * Erfundenes Kartenbild für die Auswertung (Spec 007, Teil 7-5): selbst gezeichnet von
+ * scripts/kartenbild-zeichnen.js, ein Gebiet mitten im Atlantik, wo es kein Land gibt. Die Datei
+ * liegt unter testdaten/kartenbilder/ und kommt nur lokal, in Tests und auf Screenshots auf die
+ * Seite, nie ins Artefakt. Gebiet in Metern (EPSG:3857), Bildpunkte quadratisch.
+ */
+const KARTE_PX = { breite: 700, hoehe: 520 };
+const KARTE_WEST = -4454000;
+const KARTE_NORD = 3508000;
+const KARTE_METER_PRO_PX = 6.4;
+export const ERFUNDENE_KARTE = {
+  schema: 1,
+  bild: 'kartenbilder/erfunden-atlantik.png',
+  breitePx: KARTE_PX.breite,
+  hoehePx: KARTE_PX.hoehe,
+  quelle: '© Erfundene Karte',
+  gebiet: {
+    west: KARTE_WEST,
+    sued: KARTE_NORD - KARTE_PX.hoehe * KARTE_METER_PRO_PX,
+    ost: KARTE_WEST + KARTE_PX.breite * KARTE_METER_PRO_PX,
+    nord: KARTE_NORD,
+  },
+};
+
+/** Ecken der erfundenen Runde in Bildpunkten des Kartenbilds (auch für die Wege im Bild). */
+export const ERFUNDENE_RUNDE_PX = [
+  [300, 330], [262, 262], [282, 182], [360, 150], [452, 172], [502, 242], [470, 322], [390, 362], [306, 336],
+];
+
+/** Bildpunkte entlang der Runde, alle paar Bildpunkte einer, «runden» Mal. */
+function rundePunkte(runden) {
+  const punkte = [];
+  for (let r = 0; r < runden; r += 1) {
+    for (let i = 0; i < ERFUNDENE_RUNDE_PX.length - 1; i += 1) {
+      const [x1, y1] = ERFUNDENE_RUNDE_PX[i];
+      const [x2, y2] = ERFUNDENE_RUNDE_PX[i + 1];
+      const schritte = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 8);
+      for (let s = 0; s < schritte; s += 1) punkte.push([x1 + ((x2 - x1) * s) / schritte, y1 + ((y2 - y1) * s) / schritte]);
+    }
+  }
+  punkte.push(ERFUNDENE_RUNDE_PX.at(-1));
+  return punkte;
+}
+
+/** Bildpunkt des erfundenen Kartenbilds nach Breite und Länge (Umkehrung von Web Mercator). */
+function ortVonBildpunkt([px, py]) {
+  const R = 6378137;
+  const x = KARTE_WEST + px * KARTE_METER_PRO_PX;
+  const y = KARTE_NORD - py * KARTE_METER_PRO_PX;
+  const grad = (b) => (b * 180) / Math.PI;
+  return { breite: grad(2 * Math.atan(Math.exp(y / R)) - Math.PI / 2), laenge: grad(x / R) };
+}
+
+/**
+ * Erfundene Strecke: zwei Runden im erfundenen Gebiet. «ausserhalb»: ein Punkt liegt westlich des
+ * Gebiets, dann passt kein Kartenbild (Spec 007, Kriterium 6).
+ */
+function erfundeneStrecke(ausserhalb = false) {
+  const punkte = rundePunkte(2);
+  if (ausserhalb) punkte.splice(10, 0, [-40, 300]);
+  const orte = punkte.map(ortVonBildpunkt);
+  const runden6 = (zahl) => Math.round(zahl * 1e6) / 1e6;
+  return { breite: orte.map((o) => runden6(o.breite)), laenge: orte.map((o) => runden6(o.laenge)) };
+}
+
 /** Erfundene Auswertung (Spec 007) im Aufbau des Datenspeichers. Ort und Werte gibt es nicht wirklich. */
 function erfundeneAuswertung(datum, einheitId, daten) {
   return {
@@ -376,8 +469,9 @@ function erfundeneAuswertung(datum, einheitId, daten) {
 }
 
 /**
- * Erfundene Auswertungen für die Fälle «auswertung» und «auswertung-schmerzen» (Spec 007):
- * - Montag Schwellenlauf: Lauf mit allen Zahlen, Zonen (Zone 5 ohne Zeit) und Coach aus «garmin»
+ * Erfundene Auswertungen für die Fälle «auswertung», «auswertung-ohne-bild» und «auswertung-schmerzen» (Spec 007):
+ * - Montag Schwellenlauf: Lauf mit allen Zahlen, Strecke, Kurven, Zonen (Zone 5 ohne Zeit) und Coach
+ *   aus «garmin». Bei «auswertung-ohne-bild» liegt ein Punkt der Strecke ausserhalb des Kartenbilds.
  * - Dienstag Kraft: ohne Distanz, ohne Zonen, Coach mit anderer Quelle (ohne Herkunft)
  * - Mittwoch Kurs: mit Ausweichtraining im Plan und ohne Feedback (ohne «geplant waren»),
  *   die Mobilität am selben Tag ohne Auswertung
@@ -393,12 +487,17 @@ function auswertungenErstellen(woche, fall) {
       coach: ['Erfunden: Ruhig gelaufen, genau so soll ein lockerer Lauf sein.'],
     })];
   }
-  if (fall !== 'auswertung') return [];
+  if (fall !== 'auswertung' && fall !== 'auswertung-ohne-bild') return [];
   return [
     erfundeneAuswertung(woche[0].iso, 'erfunden-schwelle', {
       titel: 'Schwellenlauf', ort: 'Erfundenes Dorf', art: 'lauf', quelle: 'garmin',
       dauerSek: 4680, distanzM: 12400, paceSek: 374, puls: { schnitt: 152, max: 171 },
       zonen: erfundeneZonen([480, 1080, 2520, 600, 0]),
+      // Ziel für die drei Abschnitte an der Schwelle
+      ziel: { puls: { von: 156, bis: 168 }, pace: { vonSek: 335, bisSek: 355 } },
+      km: { schnellsterSek: 338, langsamsterSek: 402 },
+      verlauf: erfundenerSchwellenlauf(),
+      strecke: erfundeneStrecke(fall === 'auswertung-ohne-bild'),
       coach: [
         'Erfunden: Die drei Abschnitte an der Schwelle waren gleichmässig. Genau so soll es sein.',
         'Erfunden: Im letzten Abschnitt stieg der Puls etwas. Nimm dir beim nächsten Mal mehr Zeit zum Einlaufen.',
@@ -406,7 +505,8 @@ function auswertungenErstellen(woche, fall) {
     }),
     erfundeneAuswertung(woche[1].iso, 'erfunden-ziehen', {
       titel: 'Kraft: Ziehen', art: 'kraft', quelle: 'erfunden',
-      dauerSek: 2460, puls: { schnitt: 118 },
+      dauerSek: 2460, puls: { schnitt: 118, max: 131 },
+      verlauf: erfundeneKraft(),
       coach: ['Erfunden: Eine ruhige Krafteinheit, der Puls blieb niedrig.'],
     }),
     erfundeneAuswertung(woche[2].iso, 'erfunden-kurs', {
@@ -462,7 +562,8 @@ function fallAnwenden(einheit, fall) {
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'
  *   | 'runde-mit-teilen' | 'lange-stufe' | 'lange-namen' | 'runde-mit-koerperbild' | 'ohne-schritte' | 'gemischt' | 'kurs-ohne-schritte' | 'zu-neu'
- *   | 'kraft-uebungen' | 'kraft-vorschlag' | 'kraft-schmerzen' | 'auswertung' | 'auswertung-schmerzen'} [fall]
+ *   | 'kraft-uebungen' | 'kraft-vorschlag' | 'kraft-schmerzen' | 'auswertung' | 'auswertung-ohne-bild'
+ *   | 'auswertung-schmerzen'} [fall]
  *   für Tests und Screenshots.
  *   «ohne-zustand»: bei keiner Einheit steht, ob sie erledigt wurde.
  *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
@@ -480,7 +581,9 @@ function fallAnwenden(einheit, fall) {
  *   früher (Vorschläge und «Letztes Mal …»).
  *   «kraft-schmerzen»: wie «kraft-vorschlag», dazu am Dienstag ein Feedback mit Schmerzen
  *   (Hinweis über dem Training von heute, am Dienstag «nie mehr» mit Grund).
- *   «auswertung»: erfundene Auswertungen am Montag, Dienstag und Mittwoch (siehe auswertungenErstellen).
+ *   «auswertung»: erfundene Auswertungen am Montag, Dienstag und Mittwoch (siehe auswertungenErstellen),
+ *   dazu das erfundene Kartenbild in «kartenbilder».
+ *   «auswertung-ohne-bild»: wie «auswertung», aber ein Punkt der Strecke liegt ausserhalb des Kartenbilds.
  *   «auswertung-schmerzen»: wie «kraft-schmerzen», dazu eine erfundene Auswertung des Laufs von heute.
  */
 export function testdatenErstellen(heuteIso, fall = 'normal') {
@@ -525,6 +628,8 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
     erfunden: true,
     rueckmeldungen,
     auswertungen: auswertungenErstellen(woche, fall),
+    // Spec 007, 7-5: Kartenbilder wie in «karten» im Datenspeicher (eigener Name: «karten» sind die Karten unten)
+    kartenbilder: fall.startsWith('auswertung') ? [{ schluessel: 'karten/erfunden-atlantik', daten: ERFUNDENE_KARTE }] : [],
     tagesform: TAGESFORM[fall]
       ?? { wert: 78, empfehlung: 'Durchziehen', begruendung: 'Du bist gut erholt und die Beine sind frisch.' },
     plan: fall === 'ohne-plan' ? null : plan,
