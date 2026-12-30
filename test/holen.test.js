@@ -186,20 +186,73 @@ test('Kriterium 4: werden die Auswertungen noch geladen oder kam ein Fehler, gib
   }
 });
 
-test('Kriterium 8: höchstens 4 Trainings pro Öffnen, das neueste zuerst, nie zwei Aufrufe gleichzeitig', async () => {
-  // Sechs erfundene Läufe heute, aber nur eine Laufeinheit
-  const activities = Array.from({ length: 6 }, (_, i) => ({
-    activityId: 30000000000 + i, activityType: 'RUNNING', local_date: HEUTE, startTimeInSeconds: 1000 + i, durationInSeconds: 2700,
-  }));
+const lauf = (nummer, datum, start, dauer) => ({
+  activityId: 30000000000 + nummer, activityType: 'RUNNING', local_date: datum, startTimeInSeconds: start, durationInSeconds: dauer,
+});
+const MONTAG = '2026-12-28';
+
+test('Kriterium 8: höchstens 4 Trainings pro Öffnen, nur ganze Tage, das neueste zuerst, nie zwei Aufrufe gleichzeitig', async () => {
+  // Erfunden: heute drei Läufe, am Montag drei. 3 + 3 wären mehr als 4: zuerst nur der ganze heutige Tag.
+  const activities = [
+    lauf(1, MONTAG, 100, 4500), lauf(2, MONTAG, 200, 600), lauf(3, MONTAG, 300, 700),
+    lauf(4, HEUTE, 900000, 2700), lauf(5, HEUTE, 903000, 600), lauf(6, HEUTE, 904000, 900),
+  ];
   const t = holenMit({ antworten: { liste: { activities } } });
   await t.holen.versuchen();
-  const details = t.nachbau.aufrufe.filter((a) => a === WERKZEUGE.detail);
-  assert.equal(details.length, HOECHSTENS_TRAININGS);
+  const details = () => t.nachbau.aufrufe.filter((a) => a === WERKZEUGE.detail).length;
+  assert.equal(details(), 3);
   assert.equal(t.gleichzeitig(), 1);
-  assert.equal(t.nachbau.gespeichert.size, 1);
-  // Im Detail geholt werden die vier neuesten (2 bis 5). Bei gleicher Dauer entscheidet danach die
-  // Startzeit (Spec, Abschnitt 3): das frühere dieser vier.
-  assert.equal(t.nachbau.gespeichert.get(SCHLUESSEL).quelleId, '30000000002');
+  assert.deepEqual([...t.nachbau.gespeichert.keys()], [SCHLUESSEL]);
+  assert.equal(t.nachbau.gespeichert.get(SCHLUESSEL).quelleId, '30000000004', 'der Lauf mit der passenden Dauer');
+  // Beim nächsten Mal der Montag, wieder ganz
+  t.uhr.vorspulen(NEU_HOLEN_NACH_MS);
+  await t.holen.versuchen();
+  assert.equal(details(), 6);
+  assert.ok(details() <= 2 * HOECHSTENS_TRAININGS);
+  assert.equal(t.gleichzeitig(), 1);
+});
+
+test('Kriterium 8: ein Tag mit mehr als 4 Trainings wird nie angeschnitten, sondern ausgelassen', async () => {
+  // Erfunden: der Hauptlauf am Morgen und vier kurze Läufe danach. Die vier neuesten allein hätten
+  // einen kurzen Lauf zur Einheit gemacht, für immer.
+  const activities = [lauf(1, HEUTE, 1000, 2700), ...[2, 3, 4, 5].map((n) => lauf(n, HEUTE, 1000 + n * 4000, 400))];
+  const t = holenMit({ antworten: { liste: { activities } } });
+  await t.holen.versuchen();
+  assert.equal(t.nachbau.aufrufe.includes(WERKZEUGE.detail), false);
+  assert.equal(t.nachbau.gespeichert.size, 0);
+  t.uhr.vorspulen(NEU_HOLEN_NACH_MS);
+  await t.holen.versuchen();
+  assert.equal(t.nachbau.aufrufe.includes(WERKZEUGE.detail), false, 'auch nicht beim nächsten Mal');
+});
+
+test('Ausweichtraining ohne Feedback: ohne Ziel, denn was Can gemacht hat, ist nicht sicher', async () => {
+  const plan = {
+    schema: 1,
+    einheiten: [{
+      datum: HEUTE, id: 'erfunden-kurs', art: 'kurs', titel: 'Erfundener Kurs', dauerMin: 40,
+      schritte: [{ dauerMin: 40, puls: { von: 150, bis: 170 } }],
+      ausweich: { titel: 'Erfundenes Ausweichtraining', dauerMin: 40, schritte: [{ dauerMin: 40, puls: { von: 120, bis: 140 } }] },
+    }],
+  };
+  const antworten = {
+    liste: { activities: [{ activityId: 50000000001, activityType: 'HIIT', local_date: HEUTE, startTimeInSeconds: 1, durationInSeconds: 2400 }] },
+    detail: { status: 'ok', activity: {} },
+  };
+  for (const lage of [{}, { rueckmeldungen: { zustand: 'laden' } }]) {
+    const t = holenMit({ plan, antworten, lage });
+    await t.holen.versuchen();
+    const dokument = t.nachbau.gespeichert.get(`auswertung/${HEUTE}_erfunden-kurs`);
+    assert.ok(dokument, JSON.stringify(lage));
+    assert.equal('ziel' in dokument, false, JSON.stringify(lage));
+  }
+  // Feedback «nicht ausgewichen»: das Ziel des Kurses gilt
+  const rueckmeldungen = [{
+    schluessel: `rueckmeldung/${HEUTE}_erfunden-kurs`,
+    daten: { schema: 1, datum: HEUTE, einheitId: 'erfunden-kurs', ausweich: false, anstrengung: 5 },
+  }];
+  const t = holenMit({ plan, antworten, rueckmeldungen });
+  await t.holen.versuchen();
+  assert.deepEqual(t.nachbau.gespeichert.get(`auswertung/${HEUTE}_erfunden-kurs`).ziel, { puls: { von: 150, bis: 170 } });
 });
 
 test('Kriterium 8: kein zweiter Durchgang, solange einer läuft; frühestens nach 5 Minuten wieder', async () => {

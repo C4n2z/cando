@@ -95,6 +95,28 @@ export function holenErstellen({
   // Beides gilt bis zum Neuladen.
   const eigene = new Map();
   const ohneEinheit = new Set();
+  // Tage mit mehr als 4 Trainings: Sie werden nicht geholt (siehe ganzeTage), bis zum Neuladen.
+  const zuVoll = new Set();
+
+  /**
+   * Höchstens 4 Trainings, aber nur ganze Tage, das neueste zuerst. Sonst könnte das passende Training
+   * eines Tages fehlen und ein anderes bekäme die Einheit für immer. Ein Tag mit mehr als 4 Trainings
+   * wird ausgelassen und bleibt ohne Auswertung (siehe PR, offene Punkte).
+   */
+  function ganzeTage(neuesteZuerst) {
+    const proTag = new Map();
+    for (const a of neuesteZuerst) proTag.set(a.datum, [...(proTag.get(a.datum) ?? []), a]);
+    const gewaehlt = [];
+    for (const [tag, trainings] of proTag) {
+      if (trainings.length > HOECHSTENS_TRAININGS) {
+        zuVoll.add(tag);
+        continue;
+      }
+      if (gewaehlt.length + trainings.length > HOECHSTENS_TRAININGS) break;
+      gewaehlt.push(...trainings);
+    }
+    return gewaehlt;
+  }
 
   /** Arbeit mit Frist. Antwortet sie zu spät, zählt sie noch als offen, bis sie antwortet. */
   function mitFrist(arbeit) {
@@ -128,13 +150,19 @@ export function holenErstellen({
     }
   }
 
-  /** Hat Can an diesem Tag das Ausweichtraining gemacht? Dann zählen Titel und Ziel von dort. */
+  /**
+   * Was hat Can gemacht? Laut Feedback das Ausweichtraining: Titel und Ziel von dort. Hat die Einheit
+   * ein Ausweichtraining, aber noch kein lesbares Feedback, ist es nicht sicher: dann ohne Ziel
+   * (`zielSicher` false), denn ein falsches Ziel bliebe für immer in der Auswertung.
+   */
   function gemachtVon(offen, rueckmeldungen) {
-    if (rueckmeldungen?.zustand !== 'da' || !Array.isArray(rueckmeldungen.daten)) return offen.einheit;
+    const hatAusweich = istObjekt(offen.einheit.ausweich);
+    if (rueckmeldungen?.zustand !== 'da' || !Array.isArray(rueckmeldungen.daten)) return { gemacht: offen.einheit, zielSicher: !hatAusweich };
     const eintrag = rueckmeldungen.daten.filter(istObjekt).filter((e) => e.schluessel === `rueckmeldung/${offen.datum}_${offen.id}`).at(-1);
     const geprueft = eintrag ? rueckmeldungPruefen(eintrag.daten) : null;
-    const ausweich = geprueft?.zustand === 'ok' && geprueft.rueckmeldung.ausweich && istObjekt(offen.einheit.ausweich);
-    return ausweich ? offen.einheit.ausweich : offen.einheit;
+    if (geprueft?.zustand !== 'ok') return { gemacht: offen.einheit, zielSicher: !hatAusweich };
+    const ausweich = geprueft.rueckmeldung.ausweich === true && hatAusweich;
+    return { gemacht: ausweich ? offen.einheit.ausweich : offen.einheit, zielSicher: true };
   }
 
   /**
@@ -178,10 +206,9 @@ export function holenErstellen({
     if (liste === null) throw fehlerMit('unlesbar');
     const offeneTage = new Set(tage);
     const verwendet = verwendeteIds(stand.auswertungen, eigene);
-    const kandidaten = liste
-      .filter((a) => offeneTage.has(a.datum) && a.dauerSek >= MINDESTDAUER_SEK && !verwendet.has(a.id) && !ohneEinheit.has(a.id))
-      .sort((a, b) => b.start - a.start || (a.id < b.id ? 1 : -1))
-      .slice(0, HOECHSTENS_TRAININGS);
+    const kandidaten = ganzeTage(liste
+      .filter((a) => offeneTage.has(a.datum) && !zuVoll.has(a.datum) && a.dauerSek >= MINDESTDAUER_SEK && !verwendet.has(a.id) && !ohneEinheit.has(a.id))
+      .sort((a, b) => b.start - a.start || (a.id < b.id ? 1 : -1)));
     if (kandidaten.length === 0) return;
 
     const details = new Map();
@@ -205,15 +232,17 @@ export function holenErstellen({
       });
       // Geht der Verlauf gerade nicht, wird nicht gespeichert: sonst bliebe die Auswertung für immer ohne
       if (verlaufStatus(antwort) === 'fehler') throw fehlerMit('verlauf');
+      const { gemacht, zielSicher } = gemachtVon(einheit, stand.rueckmeldungen);
       const dokument = auswertungBauen({
         einheit: { ...einheit.einheit, datum: einheit.datum, id: einheit.id },
-        gemacht: gemachtVon(einheit, stand.rueckmeldungen),
+        gemacht,
         aktivitaet: training,
         detail: details.get(training.id),
         art: training.art,
         teile: verlaufLesen(antwort, { lauf, abstandSek }),
         jetzt: jetzt(),
       });
+      if (!zielSicher) delete dokument.ziel;
       if (auswertungPruefen(dokument, einheit.schluessel).zustand !== 'ok') {
         ohneEinheit.add(training.id);
         continue;
