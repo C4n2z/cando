@@ -190,3 +190,63 @@ export function kartenBestimmen(auswahl, kartendaten, heuteIso) {
   }
   return ergebnis;
 }
+
+// Spec 009, Abschnitt 6: die zwei Karten mit einer Quelle. Schlaf aus «tagesform/<heute>», die
+// letzte Woche aus «woche/<Montag>». Gleiche Form wie karteBestimmen, damit die Anzeige gleich bleibt.
+export const SCHLAF_BALKEN = 'Schlafwert von Garmin, 0 bis 100.';
+export const WOCHE_ZUM_PLAN = 'Trainierte Stunden im Vergleich zum Plan.';
+export const WOCHE_OHNE_PLAN_DAMALS = 'Für diese Woche gab es noch keinen Plan.';
+export const WOCHE_OHNE_TRAINING = 'Keine Trainings aufgezeichnet.';
+
+const SCHLAF_KARTE = NACH_KENNUNG.get('schlaf');
+const WOCHE_KARTE = NACH_KENNUNG.get('letzte-woche');
+
+/** Einordnung des Schlafwerts: ab 80 gut, 60 bis 79 mittel, darunter wenig erholt. */
+export function schlafSatz(wert) {
+  if (wert >= 80) return 'Gut geschlafen.';
+  if (wert >= 60) return 'Mittel geschlafen.';
+  return 'Wenig erholt geschlafen.';
+}
+
+/**
+ * Karte «Schlaf»: Dauer der letzten Nacht, der Balken ist der Schlafwert von Garmin. Der Satz nennt den
+ * Wert zum Balken. Ohne Schlafwert kein Balken. Ohne Schlaf von heute: «Noch keine Daten».
+ * - tagesform: geprüftes Dokument «tagesform/<heute>» oder null
+ */
+export function schlafKarteBestimmen(tagesform, heuteIso) {
+  const grund = { kennung: 'schlaf', name: SCHLAF_KARTE.name, balkenBedeutung: SCHLAF_BALKEN };
+  const schlaf = tagesform?.datum === heuteIso ? tagesform.schlaf : null;
+  if (!positiv(schlaf?.min)) return { ...grund, wertText: null, balken: null, satz: SCHLAF_KARTE.fehlt, stand: null };
+  const gerundet = Math.round(schlaf.min);
+  const wert = anteilPruefen(schlaf.wert);
+  return {
+    ...grund,
+    wertText: `${Math.floor(gerundet / 60)} h ${gerundet % 60} min`,
+    balken: wert,
+    satz: wert === null ? KEINE_EINORDNUNG : `${schlafSatz(wert)} Schlafwert ${wert} von 100.`,
+    stand: standText(tagesform.datum, heuteIso),
+  };
+}
+
+/**
+ * Karte «Letzte Woche»: Stunden aller Trainings. Mit Plan «7,5 von 8,0 h» und Balken, ohne Plan nur
+ * «7,5 h» ohne Balken. Bei 0 h sagt der Satz, dass keine Trainings aufgezeichnet sind.
+ * - woche: geprüftes Dokument «woche/<Montag>» oder null
+ */
+export function wocheKarteBestimmen(woche) {
+  const grund = { kennung: 'letzte-woche', name: WOCHE_KARTE.name, balkenBedeutung: WOCHE_KARTE.balkenBedeutung, stand: null };
+  if (!nichtNegativ(woche?.stunden)) return { ...grund, wertText: null, balken: null, satz: WOCHE_KARTE.fehlt };
+  const nichts = zahlText(woche.stunden, 1) === '0,0';
+  if (!nichtNegativ(woche.geplantStunden)) {
+    return { ...grund, wertText: `${zahlText(woche.stunden, 1)} h`, balken: null, satz: nichts ? WOCHE_OHNE_TRAINING : WOCHE_OHNE_PLAN_DAMALS };
+  }
+  if (zahlText(woche.geplantStunden, 1) === '0,0') {
+    return { ...grund, wertText: `${zahlText(woche.stunden, 1)} h`, balken: null, satz: nichts ? WOCHE_OHNE_TRAINING : WOCHE_OHNE_PLAN };
+  }
+  return {
+    ...grund,
+    wertText: `${zahlText(woche.stunden, 1)} von ${zahlText(woche.geplantStunden, 1)} h`,
+    balken: balkenAus(woche.stunden, woche.geplantStunden),
+    satz: nichts ? WOCHE_OHNE_TRAINING : WOCHE_ZUM_PLAN,
+  };
+}
