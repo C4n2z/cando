@@ -1557,3 +1557,22 @@ test('Spec 009, Kriterium 7: bleibt die Seite über Mitternacht offen, gilt ohne
   // Die erfundenen Antworten sind vom 31. Dezember: Für den 1. Januar wird nichts gespeichert
   assert.equal(t.geschrieben.filter((g) => g.schluessel === 'tagesform/2027-01-01').length, 0);
 });
+
+test('Spec 009, Kriterium 6: scheitert die Tagesform, kommen die Trainings trotzdem', async (k) => {
+  const konsole = k.mock.method(console, 'error', () => {});
+  const garmin = garminNachbauErstellen('2026-12-31', {
+    antworten: {
+      bereitschaft: () => { throw { code: 'not_granted', message: 'Erfundene Meldung mit 71 von 100' }; },
+      schlaf: () => { throw { code: 'upstream_error', message: 'Erfundene Meldung 460 min' }; },
+    },
+  });
+  const t = artefakt((s) => schnappschuss(s.startsWith('auswertung/') ? null : erfundenerPlan('2026-12-31')), {
+    rueckmeldungen: LEER,
+    mcp: await garmin.claude.use('mcp'),
+  });
+  await kurzWarten();
+  assert.ok(t.geschrieben.some((g) => g.schluessel === GEHOLT), 'das Training ist geholt und gespeichert');
+  assert.equal(t.geschrieben.some((g) => g.schluessel.startsWith('tagesform/')), false);
+  assert.equal(t.training().finden((e) => e.classList.contains('auswertung-knopf')).length, 1);
+  for (const aufruf of konsole.mock.calls) assert.doesNotMatch(String(aufruf.arguments), /71|460|Erfundene Meldung/);
+});
