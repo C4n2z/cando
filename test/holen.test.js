@@ -477,3 +477,107 @@ test('Kriterium 10: nie ein Wert, ein Ort oder eine Fehlermeldung aus einer Antw
   for (const verboten of ['Musterstadt', '135', '11111111111', 'bpm', 'tool_error']) assert.equal(text.includes(verboten), false, verboten);
   assert.ok(konsole.every((werte) => werte.length === 1 && /^CanDo: /.test(werte[0])));
 });
+
+// Fix zu 8-3: Rückmeldungen, die während eines Durchgangs ankommen, gelten noch im selben Durchgang
+// oder gleich danach. Alles erfunden.
+const GUTER_COACH = { absaetze: ['Erfunden: Du bist 46 min ruhig gelaufen, im Schnitt mit 134 bpm.'] };
+const DA_LEER = Object.freeze({ zustand: 'da', daten: [] });
+
+test('Fix 8-3: kommen die Rückmeldungen während des Holens, fragt derselbe Durchgang den Coach', async () => {
+  const lage = { rueckmeldungen: { zustand: 'laden' } };
+  const liste = garminNachbauErstellen(HEUTE).claude;
+  const listeAntwort = JSON.parse(JSON.stringify((await (await liste.use('mcp')).callTool('athletedata', WERKZEUGE.liste, {})).payload));
+  const t = holenMit({
+    lage,
+    coach: { antwort: GUTER_COACH },
+    antworten: { liste: () => { lage.rueckmeldungen = DA_LEER; return listeAntwort; } },
+  });
+  await t.holen.versuchen();
+  assert.equal(t.nachbau.fragen.length, 1);
+  assert.equal(t.nachbau.gespeichert.get(SCHLUESSEL).coachStand, 'fertig');
+});
+
+test('Fix 8-3: Ausweichtraining, das Feedback kommt während des Holens → das Ziel vom Ausweichtraining', async () => {
+  const plan = {
+    schema: 1,
+    einheiten: [{
+      datum: HEUTE, id: 'erfunden-kurs', art: 'kurs', titel: 'Erfundener Kurs', dauerMin: 60,
+      ausweich: { titel: 'Erfundenes Ausweichtraining', dauerMin: 40, schritte: [{ dauerMin: 40, puls: { von: 120, bis: 140 } }] },
+    }],
+  };
+  const feedback = {
+    zustand: 'da',
+    daten: [{
+      schluessel: `rueckmeldung/${HEUTE}_erfunden-kurs`,
+      daten: { schema: 1, datum: HEUTE, einheitId: 'erfunden-kurs', ausweich: true, anstrengung: 5 },
+    }],
+  };
+  const lage = { rueckmeldungen: { zustand: 'laden' } };
+  const t = holenMit({
+    plan,
+    lage,
+    antworten: {
+      liste: () => {
+        lage.rueckmeldungen = feedback;
+        return { activities: [{ activityId: 50000000002, activityType: 'HIIT', local_date: HEUTE, startTimeInSeconds: 1, durationInSeconds: 2400 }] };
+      },
+      detail: { status: 'ok', activity: {} },
+    },
+  });
+  await t.holen.versuchen();
+  const dokument = t.nachbau.gespeichert.get(`auswertung/${HEUTE}_erfunden-kurs`);
+  assert.equal(dokument.titel, 'Erfundenes Ausweichtraining');
+  assert.deepEqual(dokument.ziel, { puls: { von: 120, bis: 140 } });
+});
+
+test('Fix 8-3: kommen die Rückmeldungen erst am Schluss, fragt die App gleich danach, einmal, ohne neues Holen', async () => {
+  let bereit = false;
+  let t = null;
+  const lage = {
+    // Die Rückmeldungen kommen genau nach dem letzten Blick des Durchgangs: Die Seite ruft versuchen()
+    get rueckmeldungen() {
+      if (bereit) return DA_LEER;
+      if (t?.meldungen.some((m) => m.zustand === 'still')) {
+        bereit = true;
+        queueMicrotask(() => { t.holen.versuchen(); });
+      }
+      return { zustand: 'laden' };
+    },
+  };
+  t = holenMit({ lage, coach: { antwort: GUTER_COACH } });
+  await t.holen.versuchen();
+  await warten();
+  await warten();
+  assert.ok(bereit, 'die Rückmeldungen sind während des Durchgangs gekommen');
+  assert.equal(t.nachbau.fragen.length, 1);
+  assert.equal(t.nachbau.aufrufe.filter((a) => a === WERKZEUGE.liste).length, 1, 'kein zweites Holen');
+  assert.ok(t.gleichzeitig() <= 1, 'nie zwei Aufrufe gleichzeitig');
+  // Keine Schleife: Ohne neuen Anstoss passiert nichts mehr
+  const vorher = t.nachbau.aufrufe.length;
+  await warten();
+  await warten();
+  assert.equal(t.nachbau.aufrufe.length, vorher);
+});
+
+test('Fix 8-3: wechselt während des Holens die Woche, gilt für Speichern und Coach weiter der Stand des alten Tages', async () => {
+  const lage = {};
+  const listeAntwort = JSON.parse(JSON.stringify((await (await garminNachbauErstellen(HEUTE).claude.use('mcp')).callTool('athletedata', WERKZEUGE.liste, {})).payload));
+  const t = holenMit({
+    lage,
+    coach: { antwort: GUTER_COACH },
+    antworten: {
+      liste: () => {
+        // Neue Woche: Plan und Auswertungen sind noch nicht geladen, die Rückmeldungen schon
+        Object.assign(lage, { heuteIso: '2027-01-04', plan: null, auswertungen: null, rueckmeldungen: DA_LEER });
+        return listeAntwort;
+      },
+    },
+  });
+  await t.holen.versuchen();
+  assert.deepEqual([...t.nachbau.gespeichert.keys()], [SCHLUESSEL]);
+  assert.equal(t.nachbau.gespeichert.get(SCHLUESSEL).datum, HEUTE);
+  // Nicht vermischt: Der Coach bekommt den Plan und den Tag, zu denen die Auswertung gehört
+  assert.equal(t.nachbau.fragen.length, 1);
+  assert.equal(t.nachbau.gespeichert.get(SCHLUESSEL).coachStand, 'fertig');
+  assert.ok(t.gleichzeitig() <= 1);
+});
