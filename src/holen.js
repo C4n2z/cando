@@ -11,7 +11,7 @@ import { auswertungPruefen } from './auswertung.js';
 import { coachFragenErstellen } from './coachfragen.js';
 import { istDatum } from './datum.js';
 import {
-  abtastSekunden, aktivitaetenLesen, artAusDetail, auswertungBauen, MINDESTDAUER_SEK, payloadLesen,
+  abtastSekunden, aktivitaetenLesen, artAusDetail, auswertungBauen, MINDESTDAUER_SEK, payloadIstSatz, payloadLesen,
   spaziergang, verlaufLesen, verlaufStatus,
 } from './garmin.js';
 import { rueckmeldungPruefen } from './rueckmeldung.js';
@@ -172,13 +172,18 @@ export function holenErstellen({
     };
   }
 
-  /** Ein Werkzeug von athletedata rufen, Antwort als payload. Fehler behalten nur ihren Code. */
-  async function rufen(mcp, werkzeug, eingabe) {
+  /** Ein Werkzeug von athletedata rufen, die ganze Antwort. Fehler behalten nur ihren Code. */
+  async function rufenRoh(mcp, werkzeug, eingabe) {
     try {
-      return payloadLesen(await mitFrist(() => mcp.callTool(ATHLETEDATA, werkzeug, eingabe, { cache: false })));
+      return await mitFrist(() => mcp.callTool(ATHLETEDATA, werkzeug, eingabe, { cache: false }));
     } catch (fehler) {
       throw fehlerMit(istObjekt(fehler) && typeof fehler.code === 'string' ? fehler.code : 'upstream_error');
     }
+  }
+
+  /** Ein Werkzeug von athletedata rufen, Antwort als payload (oder null). */
+  async function rufen(mcp, werkzeug, eingabe) {
+    return payloadLesen(await rufenRoh(mcp, werkzeug, eingabe));
   }
 
   /**
@@ -231,9 +236,12 @@ export function holenErstellen({
     const mcp = await mitFrist(() => claude.use('mcp'));
     if (!mcp || typeof mcp.callTool !== 'function') throw fehlerMit('kein_mcp');
     const tage = offene.map((o) => o.datum).sort();
-    const liste = aktivitaetenLesen(await rufen(mcp, WERKZEUGE.liste, {
+    const antwortListe = await rufenRoh(mcp, WERKZEUGE.liste, {
       start_date: tage[0], end_date: tage.at(-1), limit: LISTE_HOECHSTENS,
-    }));
+    });
+    // Ein Satz statt einer Liste heisst: Im Zeitraum gibt es kein Training. Das ist kein Fehler.
+    if (payloadIstSatz(antwortListe)) return;
+    const liste = aktivitaetenLesen(payloadLesen(antwortListe));
     if (liste === null) throw fehlerMit('unlesbar');
     const offeneTage = new Set(tage);
     const verwendet = verwendeteIds(stand.auswertungen, eigene);

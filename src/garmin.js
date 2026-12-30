@@ -45,6 +45,26 @@ export function payloadLesen(ergebnis) {
   return roh !== null && typeof roh === 'object' ? roh : null;
 }
 
+/**
+ * true, wenn `payload` ein Text ist, der kein JSON ist: So antwortet die Liste, wenn es im Zeitraum
+ * kein Training gibt. Der Wortlaut zählt nie. Leerer Text und Text, der mit «{» oder «[» beginnt
+ * (abgeschnittenes JSON), sind kein Satz. Auch nie ein Satz: ein Ergebnis mit `isError: true` und
+ * ein Text mit einer Adresse (zum Beispiel der Link zum Verbinden). Das bleibt ein Fehler. Wirft nie.
+ */
+export function payloadIstSatz(ergebnis) {
+  if (!istObjekt(ergebnis) || ergebnis.isError === true) return false;
+  const roh = ergebnis.payload;
+  if (typeof roh !== 'string') return false;
+  const text = roh.trim();
+  if (text === '' || text.startsWith('{') || text.startsWith('[') || /https?:\/\//i.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** Kennung bei Garmin als Text aus 1 bis 20 Ziffern, sonst null. Zahlen werden zu Text. */
 export function garminIdPruefen(x) {
   const text = Number.isSafeInteger(x) && x > 0 ? String(x) : x;

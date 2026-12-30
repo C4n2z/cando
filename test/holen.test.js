@@ -387,6 +387,25 @@ test('Noch nicht bei Garmin angekommen ist kein Fehler', async () => {
   assert.equal(t.nachbau.gespeichert.size, 0);
 });
 
+test('Fix: antwortet die Liste mit einem Satz statt JSON, heisst das «keine Trainings», ohne Fehler', async () => {
+  for (const satz of ['Erfunden: Im Zeitraum gibt es kein Training.', 'Ganz anders formuliert, auch erfunden']) {
+    const t = holenMit({ antworten: { liste: satz } });
+    await t.holen.versuchen();
+    assert.deepEqual(t.meldungen, [{ zustand: 'still' }], satz);
+    assert.deepEqual(t.nachbau.aufrufe, [WERKZEUGE.liste], 'keine Einzelansicht, kein Verlauf, kein Speichern');
+    assert.equal(t.nachbau.gespeichert.size, 0);
+  }
+});
+
+test('Fix: fehlt payload, ist es ein Objekt ohne activities oder kaputtes JSON, bleibt es ein Fehler', async () => {
+  for (const liste of [() => undefined, () => null, { status: 'ok' }, '{"activities": [', '', 'Erfunden: Verbinde Garmin unter https://erfunden.example/verbinden']) {
+    const t = holenMit({ antworten: { liste } });
+    await t.holen.versuchen();
+    assert.deepEqual(t.meldungen, [{ zustand: 'fehler', grund: 'allgemein' }], JSON.stringify(liste));
+    assert.equal(t.nachbau.gespeichert.size, 0);
+  }
+});
+
 test('Kriterium 7: der Grund des Fehlers kommt aus dem Code der Antwort', async () => {
   const faelle = {
     server_not_connected: 'verbindung', needs_reauth: 'verbindung', selection_required: 'verbindung',
