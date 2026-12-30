@@ -35,6 +35,7 @@ const schnappschuss = (daten) => Object.freeze({ exists: daten !== null, metadat
 function artefakt(antwort, {
   start = new Date(2026, 11, 31, 9, 0), speicher, rueckmeldungen, schreiben = async () => {}, diktat = null,
   auswertungen = () => ({ docs: [], metadata: { fromCache: false } }), suche = '', mcp, aktualisieren, sample,
+  tagesformAntwort = () => ({ exists: false, metadata: { fromCache: false }, data: () => undefined }),
 } = {}) {
   const genutzt = [];
   let zeit = start.getTime();
@@ -45,9 +46,20 @@ function artefakt(antwort, {
   const geschrieben = [];
   // Spec 007: Abfragen auf «auswertung» stehen getrennt in «ausgewertet». Ohne Angabe gibt es keine.
   const ausgewertet = [];
+  // Spec 009: Lesen von «tagesform/…» und «woche/…» steht getrennt in «tagesformGelesen».
+  // Ohne Angabe gibt es dort sicher kein Dokument.
+  const tagesformGelesen = [];
+  const tagesformTeil = (schluessel) => schluessel.startsWith('tagesform/') || schluessel.startsWith('woche/');
   const db = {
     doc: (schluessel) => ({
-      get: async () => { gelesen.push(schluessel); return antwort(schluessel); },
+      get: async () => {
+        if (tagesformTeil(schluessel)) {
+          tagesformGelesen.push(schluessel);
+          return tagesformAntwort(schluessel);
+        }
+        gelesen.push(schluessel);
+        return antwort(schluessel);
+      },
       set: (dokument) => { geschrieben.push({ schluessel, dokument }); return schreiben(schluessel, dokument); },
       ...(aktualisieren ? { update: (felder) => aktualisieren(schluessel, felder) } : {}),
     }),
@@ -91,6 +103,7 @@ function artefakt(antwort, {
     gelesen,
     abgefragt,
     ausgewertet,
+    tagesformGelesen,
     geschrieben,
     training: () => dokument.getElementById('training'),
     text: () => dokument.getElementById('training').textContent,
@@ -1302,8 +1315,10 @@ test('Spec 008: das Artefakt holt den Lauf von heute, speichert ihn neu und zeig
     mcp: await garmin.claude.use('mcp'),
   });
   await kurzWarten();
-  assert.deepEqual(t.geschrieben.map((g) => g.schluessel), ['auswertung/2026-12-31_erfunden-locker']);
-  assert.equal(t.geschrieben[0].dokument.coachStand, 'offen');
+  // Spec 009: dazu Tagesform von heute und die letzte Woche, in der Reihenfolge der Warteschlange
+  assert.deepEqual(t.geschrieben.map((g) => g.schluessel), ['tagesform/2026-12-31', 'auswertung/2026-12-31_erfunden-locker', 'woche/2026-12-21']);
+  const geholt = t.geschrieben.find((g) => g.schluessel.startsWith('auswertung/'));
+  assert.equal(geholt.dokument.coachStand, 'offen');
   assert.ok(t.gelesen.includes('auswertung/2026-12-31_erfunden-locker'), 'vor dem Schreiben gelesen');
   assert.equal(t.training().finden((e) => e.classList.contains('auswertung-knopf')).length, 1, 'ohne Neuladen');
   // Zurückkehren vor Ablauf der 5 Minuten: kein neuer Aufruf
@@ -1354,11 +1369,13 @@ test('Fix: Montag und Dienstag ausgewertet, heute offen, die Liste antwortet mit
     },
   });
   await kurzWarten();
-  assert.deepEqual(aufrufe, ['garmin_get_activities'], 'nur die Liste, keine Einzelansicht');
+  // Spec 009: zuerst Tagesform und Schlaf, am Ende die Liste der letzten Woche (auch sie mit einem Satz)
+  assert.deepEqual(aufrufe, ['get_readiness_today', 'get_sleep', 'garmin_get_activities', 'garmin_get_activities'], 'nur Listen, keine Einzelansicht');
   const status = t.dokument.getElementById('holen-status');
   assert.equal(status.textContent, '', 'kein Satz, kein Fehler');
   assert.equal(status.finden((e) => e.tagName === 'BUTTON').length, 0, 'kein Knopf');
-  assert.deepEqual(t.geschrieben, []);
+  // Spec 009: Auch die Liste der letzten Woche kam als Satz. Ohne gespeicherte Woche heisst das 0 Stunden.
+  assert.deepEqual(t.geschrieben.map((g) => [g.schluessel, g.dokument.stunden]), [['woche/2026-12-21', 0]]);
   assert.equal(meldungen.mock.callCount(), 0);
 });
 
@@ -1377,6 +1394,8 @@ function tor() {
 /**
  * Ganze Seite im Artefakt mit einem Datenspeicher im Arbeitsspeicher. Rückmeldungen, Auswertungen und
  * Garmin antworten erst, wenn ihr Tor offen ist. Gezählt werden die Listen bei Garmin und die Fragen an Claude.
+ * Spec 009: Tagesform, Schlaf und die Liste der letzten Woche (ab dem Montag davor) antworten ohne Tor und
+ * zählen nicht zu «listen». Sie laufen in derselben Warteschlange, die Tagesform vor dem Holen.
  */
 async function seiteMitCoach() {
   const tore = { rueckmeldungen: tor(), auswertungen: tor(), garmin: tor() };
@@ -1390,10 +1409,11 @@ async function seiteMitCoach() {
     schreiben: async (s, dokument) => { ablage.set(s, dokument); },
     aktualisieren: async (s, felder) => { ablage.set(s, { ...ablage.get(s), ...felder }); },
     mcp: {
-      callTool: async (server, werkzeug, ...rest) => {
-        if (werkzeug === 'garmin_get_activities') listen.push(werkzeug);
-        await tore.garmin.zu;
-        return garmin.callTool(server, werkzeug, ...rest);
+      callTool: async (server, werkzeug, eingabe, ...rest) => {
+        const letzteWoche = werkzeug === 'garmin_get_activities' && eingabe?.start_date === '2026-12-21';
+        if (werkzeug === 'garmin_get_activities' && !letzteWoche) listen.push(werkzeug);
+        if (werkzeug.startsWith('garmin_get_activities') && !letzteWoche) await tore.garmin.zu;
+        return garmin.callTool(server, werkzeug, eingabe, ...rest);
       },
     },
     sample: { json: async (frage) => { fragen.push(frage); return JSON.parse(JSON.stringify(GUTER_COACH)); } },
@@ -1450,3 +1470,90 @@ for (const [name, ablauf] of Object.entries(REIHENFOLGEN)) {
     assert.equal(s.fragen.length, 1);
   });
 }
+
+// Spec 009, Teil 9-2: Die ganze Seite im Artefakt. Plan, Feedback, Auswertungen und Tagesform kommen in
+// jeder Reihenfolge an. Gespeichert wird immer dasselbe, und es laufen nie zwei Aufrufe gleichzeitig.
+// (Die Anzeige im Kopf kommt mit Teil 9-3 und wird dann hier mitgeprüft.)
+const TEILE = ['plan', 'rueckmeldungen', 'auswertungen', 'tagesform'];
+const alleReihenfolgen = (liste) => (liste.length <= 1 ? [liste]
+  : liste.flatMap((erstes, i) => alleReihenfolgen([...liste.slice(0, i), ...liste.slice(i + 1)]).map((rest) => [erstes, ...rest])));
+
+async function seiteInReihenfolge(reihenfolge) {
+  const tore = Object.fromEntries(TEILE.map((teil) => [teil, tor()]));
+  const ablage = new Map();
+  const garmin = await garminNachbauErstellen('2026-12-31').claude.use('mcp');
+  let aktiv = 0;
+  let hoechstens = 0;
+  const aufrufe = [];
+  const t = artefakt(async (s) => {
+    if (s.startsWith('auswertung/')) return schnappschuss(ablage.get(s) ?? null);
+    if (s === 'plan/2026-12-28') await tore.plan.zu;
+    return schnappschuss(s === 'plan/2026-12-28' ? erfundenerPlan('2026-12-31') : null);
+  }, {
+    rueckmeldungen: async () => { await tore.rueckmeldungen.zu; return LEER(); },
+    auswertungen: async () => { await tore.auswertungen.zu; return LEER(); },
+    tagesformAntwort: async (s) => {
+      if (s.startsWith('tagesform/')) await tore.tagesform.zu;
+      return { exists: false, metadata: { fromCache: false }, data: () => undefined };
+    },
+    schreiben: async (s, dokument) => { ablage.set(s, dokument); },
+    aktualisieren: async (s, felder) => { ablage.set(s, { ...ablage.get(s), ...felder }); },
+    mcp: {
+      callTool: async (...argumente) => {
+        aktiv += 1;
+        hoechstens = Math.max(hoechstens, aktiv);
+        aufrufe.push(argumente[1]);
+        try {
+          await kurzWarten(2);
+          return await garmin.callTool(...argumente);
+        } finally {
+          aktiv -= 1;
+        }
+      },
+    },
+    sample: { json: async () => JSON.parse(JSON.stringify(GUTER_COACH)) },
+  });
+  for (const teil of reihenfolge) {
+    tore[teil].auf();
+    await kurzWarten(5);
+  }
+  await kurzWarten(60);
+  const gespeichert = [...ablage].sort(([a], [b]) => (a < b ? -1 : 1)).map(([s, d]) => [s, JSON.stringify(d)]);
+  return {
+    t, gespeichert, hoechstens, aufrufe,
+  };
+}
+
+test('Spec 009: ganze Seite in allen 24 Ladereihenfolgen von Plan, Feedback, Auswertungen und Tagesform: immer dasselbe', async () => {
+  const reihenfolgen = alleReihenfolgen(TEILE);
+  assert.equal(reihenfolgen.length, 24);
+  const erstes = await seiteInReihenfolge(reihenfolgen[0]);
+  assert.deepEqual(erstes.gespeichert.map(([s]) => s), [GEHOLT, 'tagesform/2026-12-31', 'woche/2026-12-21']);
+  assert.equal(JSON.parse(erstes.gespeichert[1][1]).wert, 71, 'erfundene Tagesform gespeichert');
+  for (const reihenfolge of reihenfolgen) {
+    const lauf = await seiteInReihenfolge(reihenfolge);
+    const name = reihenfolge.join(' → ');
+    assert.deepEqual(lauf.gespeichert, erstes.gespeichert, name);
+    assert.equal(lauf.hoechstens, 1, `${name}: nie zwei Aufrufe gleichzeitig`);
+    assert.deepEqual([...lauf.aufrufe].sort(), [...erstes.aufrufe].sort(), `${name}: dieselben Aufrufe, keiner doppelt`);
+    assert.equal(lauf.aufrufe[0], 'get_readiness_today', `${name}: die Tagesform zuerst`);
+    assert.equal(lauf.aufrufe.at(-1), 'garmin_get_activities', `${name}: die letzte Woche zuletzt`);
+  }
+});
+
+test('Spec 009, Kriterium 7: bleibt die Seite über Mitternacht offen, gilt ohne Zurückkehren der neue Tag', async () => {
+  const garmin = garminNachbauErstellen('2026-12-31');
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), {
+    start: new Date(2026, 11, 31, 23, 58),
+    rueckmeldungen: LEER,
+    mcp: await garmin.claude.use('mcp'),
+  });
+  await kurzWarten();
+  // Beim Öffnen und direkt vor dem Schreiben gelesen, beide Male der 31. Dezember
+  assert.deepEqual([...new Set(t.tagesformGelesen.filter((s) => s.startsWith('tagesform/')))], ['tagesform/2026-12-31']);
+  t.vorspulen(3 * MINUTE);
+  await kurzWarten();
+  assert.ok(t.tagesformGelesen.includes('tagesform/2027-01-01'), 'der neue Tag liest seine eigene Tagesform');
+  // Die erfundenen Antworten sind vom 31. Dezember: Für den 1. Januar wird nichts gespeichert
+  assert.equal(t.geschrieben.filter((g) => g.schluessel === 'tagesform/2027-01-01').length, 0);
+});

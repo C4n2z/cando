@@ -204,7 +204,8 @@ test('Spec 004: im Artefakt erscheint der Plan aus dem Datenspeicher, lokal blei
 });
 
 // Seit Spec 007 kommt «auswertung» dazu: Die Auswertungen der Woche werden beim Start gelesen.
-test('Spec 006, Abschnitt 4, und Spec 007: beim Start wird nur aus plan, rueckmeldung und auswertung gelesen, geschrieben wird nichts', async () => {
+// Seit Spec 009 auch «tagesform» und «woche»: Das Gespeicherte steht sofort da. Ohne athletedata wird nichts geschrieben.
+test('Spec 006, Abschnitt 4, Spec 007 und 009: beim Start wird nur aus plan, rueckmeldung, auswertung, tagesform und woche gelesen, geschrieben wird nichts', async () => {
   const plan = Object.freeze({ schema: 1, einheiten: Object.freeze([]) });
   const planSnap = Object.freeze({ exists: true, metadata: { fromCache: false }, data: () => plan });
   const rueckmeldung = Object.freeze({ schema: 1, datum: '2026-12-22', einheitId: 'erfunden-kraft', anstrengung: 7, notiz: 'Erfundene Notiz' });
@@ -219,7 +220,7 @@ test('Spec 006, Abschnitt 4, und Spec 007: beim Start wird nur aus plan, rueckme
     const { claude, schreiben, gelesen } = claudeMitSpeicher(planSnap, abfrage);
     const { dokument, fehler } = skriptAusfuehren({ claude });
     await warten();
-    assert.deepEqual([...new Set(gelesen.map(sammlungVon))].sort(), ['auswertung', 'plan', 'rueckmeldung'], fall);
+    assert.deepEqual([...new Set(gelesen.map(sammlungVon))].sort(), ['auswertung', 'plan', 'rueckmeldung', 'tagesform', 'woche'], fall);
     assert.deepEqual(schreiben, [], fall);
     assert.deepEqual(fehler, [], fall);
     assert.match(dokument.getElementById('training').textContent, /Ruhetag/, fall);

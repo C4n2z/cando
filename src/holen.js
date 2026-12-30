@@ -3,11 +3,15 @@
 //
 // - Gerufen werden nur drei lesende Werkzeuge von athletedata, eines nach dem anderen, jedes mit
 //   einer Frist von 60 Sekunden. Nie zwei Aufrufe gleichzeitig, nie eine Schleife. Meldet ein Aufruf
-//   «retryable», wird er genau einmal wiederholt, nach höchstens 10 Sekunden.
+//   «retryable», wird er genau einmal wiederholt, nach höchstens 10 Sekunden. Das Rufen und die
+//   Warteschlange teilt es mit der Tagesform (athletedata.js, Spec 009).
 // - Geschrieben wird nur «auswertung/<datum>_<id>», nur neu (set) und nur, wenn direkt davor sicher
 //   feststeht, dass es dort noch kein Dokument gibt. Nie überschreiben, nie löschen, nie «plan» oder
 //   «karten».
 // - Nichts aus Antworten oder Fehlern kommt in die Konsole.
+import {
+  ATHLETEDATA, FRIST_MS, RANG, WIEDERHOLEN_HOECHSTENS_MS, WIEDERHOLEN_MS, fehlerGrund, fehlerMit, verbindungErstellen, wiederholenNachMs,
+} from './athletedata.js';
 import { auswertungPruefen } from './auswertung.js';
 import { coachFragenErstellen } from './coachfragen.js';
 import { istDatum } from './datum.js';
@@ -21,16 +25,16 @@ import {
   heuteOderGesternOffen, offeneEinheiten, verwendeteIds, zuordnen,
 } from './zuordnung.js';
 
-/** Name des Connectors, wie ihn Claude zeigt. */
-export const ATHLETEDATA = 'athletedata';
+// Gemeinsam mit der Tagesform (athletedata.js), hier weitergereicht
+export {
+  ATHLETEDATA, FRIST_MS, WIEDERHOLEN_HOECHSTENS_MS, WIEDERHOLEN_MS, fehlerGrund, wiederholenNachMs,
+};
 /** Die drei Werkzeuge, die CanDo rufen darf. Alle drei lesen nur. */
 export const WERKZEUGE = Object.freeze({
   liste: 'garmin_get_activities',
   detail: 'get_activity_detail',
   verlauf: 'get_activity_stream',
 });
-/** Frist pro Aufruf. Danach zählt er als Fehler. */
-export const FRIST_MS = 60 * 1000;
 /** Frühestens so lange nach dem letzten Versuch wird wieder geholt (ausser mit «Nochmals versuchen»). */
 export const NEU_HOLEN_NACH_MS = 5 * 60 * 1000;
 /** Höchstens so viele Trainings pro Durchgang. */
@@ -40,31 +44,6 @@ export const HOLT_MELDEN_NACH_MS = 1000;
 /** So viele Trainings verlangt die Liste höchstens. */
 export const LISTE_HOECHSTENS = 50;
 
-// Fehlercodes nach Spec 008, Abschnitt 6. Alles andere, auch die Frist, ist «allgemein».
-const VERBINDUNG = new Set(['kein_mcp', 'server_not_connected', 'needs_reauth', 'selection_required']);
-// not_in_manifest: Das Werkzeug ist für CanDo nicht angemeldet, auch das heisst «nicht erlaubt»
-const ERLAUBNIS = new Set(['not_granted', 'approval_required', 'consent_required', 'blocked_by_policy', 'not_in_manifest']);
-
-/** Grund eines Fehlers: 'verbindung', 'erlaubnis' oder 'allgemein'. Liest nur den Code, nie die Meldung. */
-export function fehlerGrund(fehler) {
-  const code = istObjekt(fehler) && typeof fehler.code === 'string' ? fehler.code : '';
-  if (VERBINDUNG.has(code)) return 'verbindung';
-  if (ERLAUBNIS.has(code)) return 'erlaubnis';
-  return 'allgemein';
-}
-
-/** Wartezeit vor der einen Wiederholung, wenn der Fehler keine nennt. */
-export const WIEDERHOLEN_MS = 2000;
-/** Länger wird vor der Wiederholung nie gewartet. */
-export const WIEDERHOLEN_HOECHSTENS_MS = 10000;
-
-/** Wartezeit vor der Wiederholung: retryAfterMs (Zahl ab 0), sonst 2 Sekunden, höchstens 10 Sekunden. */
-export function wiederholenNachMs(fehler) {
-  const wunsch = istObjekt(fehler) ? fehler.retryAfterMs : undefined;
-  const ms = typeof wunsch === 'number' && Number.isFinite(wunsch) && wunsch >= 0 ? wunsch : WIEDERHOLEN_MS;
-  return Math.min(ms, WIEDERHOLEN_HOECHSTENS_MS);
-}
-
 const SCHLUESSEL_MUSTER = /^auswertung\/(\d{4}-\d{2}-\d{2})_[a-z0-9-]{1,40}$/;
 
 /** true für genau «auswertung/<JJJJ-MM-TT>_<id>» mit gültigem Datum und gültiger id. */
@@ -72,9 +51,6 @@ export function auswertungZumSchreiben(schluessel) {
   const treffer = typeof schluessel === 'string' ? SCHLUESSEL_MUSTER.exec(schluessel) : null;
   return treffer !== null && istDatum(treffer[1]);
 }
-
-/** Fehler mit Code, ohne Inhalte aus einer Antwort. */
-const fehlerMit = (code) => ({ code });
 
 /** Ruft eine Funktion der Seite auf. Wirft sie, kommt nur ein fester Satz in die Konsole. */
 function sicher(funktion, wert) {
@@ -100,15 +76,17 @@ function sicher(funktion, wert) {
  */
 export function holenErstellen({
   claude, zeitgeber = globalThis, jetzt = () => new Date(), lage, dazu = () => {}, melden = () => {}, coachMelden = () => {},
+  verbindung = verbindungErstellen({ claude, zeitgeber }),
 }) {
+  // Geteilt mit der Tagesform (Spec 009): eine Warteschlange, nie zwei Aufrufe gleichzeitig. Hängt ein
+  // Aufruf nach der Frist noch, beginnt dort keine neue Arbeit, bis er antwortet.
+  const { mitFrist, rufenRoh } = verbindung;
+  // Ein Durchgang wartet in der Warteschlange oder läuft
   let laeuft = false;
   let letzterVersuch = null;
-  // versuchen() kam, während ein Durchgang lief oder ein Aufruf hing (zum Beispiel, weil gerade die
+  // versuchen() kam, während ein Durchgang wartete oder lief (zum Beispiel, weil gerade die
   // Rückmeldungen ankamen): Danach gibt es genau einen weiteren Versuch, nie eine Schleife.
   let nachholen = false;
-  // Aufrufe, deren Frist abgelaufen ist, die aber noch nicht geantwortet haben: Solange einer offen ist,
-  // beginnt kein neuer Durchgang. So laufen nie zwei Aufrufe gleichzeitig.
-  let haengend = 0;
   // Selbst geschriebene Dokumente (Schlüssel → Dokument) und Trainings ohne passende Einheit.
   // Beides gilt bis zum Neuladen.
   const eigene = new Map();
@@ -140,30 +118,6 @@ export function holenErstellen({
     return gewaehlt;
   }
 
-  /** Arbeit mit Frist. Antwortet sie zu spät, zählt sie noch als offen, bis sie antwortet. */
-  function mitFrist(arbeit) {
-    return new Promise((ja, nein) => {
-      let vorbei = false;
-      const uhr = zeitgeber.setTimeout(() => {
-        if (vorbei) return;
-        vorbei = true;
-        haengend += 1;
-        nein(fehlerMit('frist'));
-      }, FRIST_MS);
-      const ende = (tun) => (wert) => {
-        if (vorbei) {
-          haengend -= 1;
-          nachholenWennGewuenscht();
-          return;
-        }
-        vorbei = true;
-        zeitgeber.clearTimeout(uhr);
-        tun(wert);
-      };
-      Promise.resolve().then(arbeit).then(ende(ja), ende(nein));
-    });
-  }
-
   /**
    * Der Stand jetzt, nicht der vom Anfang des Durchgangs: Plan, Auswertungen und Rückmeldungen kommen
    * aus lage(), wenn sie dort geladen sind, sonst gilt der alte Teil weiter. Gehört lage() inzwischen
@@ -184,26 +138,6 @@ export function holenErstellen({
       auswertungen: geladen(neu.auswertungen) ? neu.auswertungen : stand.auswertungen,
       rueckmeldungen: geladen(neu.rueckmeldungen) ? neu.rueckmeldungen : stand.rueckmeldungen,
     };
-  }
-
-  /**
-   * Ein Werkzeug von athletedata rufen, die ganze Antwort. Meldet callTool «retryable: true», gibt es
-   * genau eine Wiederholung (nach wiederholenNachMs). Fehler behalten nur ihren Code.
-   */
-  async function rufenRoh(mcp, werkzeug, eingabe) {
-    const aufruf = () => mitFrist(() => mcp.callTool(ATHLETEDATA, werkzeug, eingabe, { cache: false }));
-    try {
-      try {
-        return await aufruf();
-      } catch (fehler) {
-        // Die eigene Frist ist nie «retryable»: Dann hängt der Aufruf vielleicht noch
-        if (!istObjekt(fehler) || fehler.retryable !== true) throw fehler;
-        await new Promise((weiter) => { zeitgeber.setTimeout(weiter, wiederholenNachMs(fehler)); });
-        return await aufruf();
-      }
-    } catch (fehler) {
-      throw fehlerMit(istObjekt(fehler) && typeof fehler.code === 'string' ? fehler.code : 'upstream_error');
-    }
   }
 
   /** Ein Werkzeug von athletedata rufen, Antwort als payload (oder null). */
@@ -257,9 +191,7 @@ export function holenErstellen({
 
   /** Holt, ordnet zu und speichert. Wirft beim ersten Fehler, dann hört der Durchgang auf. */
   async function garminHolen(offene, stand) {
-    if (typeof claude?.use !== 'function') throw fehlerMit('kein_mcp');
-    const mcp = await mitFrist(() => claude.use('mcp'));
-    if (!mcp || typeof mcp.callTool !== 'function') throw fehlerMit('kein_mcp');
+    const mcp = await verbindung.mcpHolen();
     const tage = offene.map((o) => o.datum).sort();
     const antwortListe = await rufenRoh(mcp, WERKZEUGE.liste, {
       start_date: tage[0], end_date: tage.at(-1), limit: LISTE_HOECHSTENS,
@@ -358,40 +290,49 @@ export function holenErstellen({
       }
     }
     if (offene.length === 0 && coach.kandidaten(stand).length === 0) return;
-    laeuft = true;
-    try {
-      if (offene.length > 0) await garminTeil(offene, stand, sofort);
-      // Frisch: Die Rückmeldungen können während des Holens gekommen sein
-      await coach.fragen(frischerStand(stand));
-    } finally {
-      laeuft = false;
-    }
+    if (offene.length > 0) await garminTeil(offene, stand, sofort);
+    // Frisch: Die Rückmeldungen können während des Holens gekommen sein
+    await coach.fragen(frischerStand(stand));
   }
 
-  /**
-   * Startet einen Durchgang, wenn das geht: keiner läuft, kein Aufruf hängt, Plan und Auswertungen
-   * der Woche sind sicher geladen und (ohne «sofort») der letzte Versuch ist mindestens 5 Minuten her.
-   */
-  function versuchen({ sofort = false } = {}) {
-    if (laeuft || haengend > 0) {
-      nachholen = true;
-      return Promise.resolve();
-    }
+  /** Lage, wenn Plan und Auswertungen der Woche sicher geladen sind, sonst null. Wirft nie. */
+  function bereiteLage() {
     let stand;
     try {
       stand = lage();
     } catch {
+      return null;
+    }
+    if (stand?.plan?.zustand !== 'da' || stand.auswertungen?.zustand !== 'da' || !Array.isArray(stand.auswertungen.daten)) return null;
+    return stand;
+  }
+
+  /**
+   * Startet einen Durchgang, wenn das geht: keiner wartet oder läuft, Plan und Auswertungen der Woche
+   * sind sicher geladen und (ohne «sofort») der letzte Versuch ist mindestens 5 Minuten her. Der
+   * Durchgang reiht sich in die gemeinsame Warteschlange ein (nach der Tagesform, vor der Woche) und
+   * nimmt den Stand von dann, wenn er beginnt.
+   */
+  function versuchen({ sofort = false } = {}) {
+    if (laeuft) {
+      nachholen = true;
       return Promise.resolve();
     }
-    if (stand?.plan?.zustand !== 'da' || stand.auswertungen?.zustand !== 'da' || !Array.isArray(stand.auswertungen.daten)) {
-      return Promise.resolve();
-    }
-    // Vor Ablauf der 5 Minuten wird nicht geholt, ein offener Text vom Coach darf aber kommen
-    // (zum Beispiel, wenn die Rückmeldungen erst nach dem Holen geladen sind)
-    const garminErlaubt = sofort || letzterVersuch === null || jetzt().getTime() - letzterVersuch >= NEU_HOLEN_NACH_MS;
-    return durchgang(stand, sofort, garminErlaubt).catch(() => {
+    if (bereiteLage() === null) return Promise.resolve();
+    laeuft = true;
+    return verbindung.exklusiv(RANG.trainings, async () => {
+      const stand = bereiteLage();
+      if (stand === null) return;
+      // Vor Ablauf der 5 Minuten wird nicht geholt, ein offener Text vom Coach darf aber kommen
+      // (zum Beispiel, wenn die Rückmeldungen erst nach dem Holen geladen sind)
+      const garminErlaubt = sofort || letzterVersuch === null || jetzt().getTime() - letzterVersuch >= NEU_HOLEN_NACH_MS;
+      await durchgang(stand, sofort, garminErlaubt);
+    }).catch(() => {
       console.error('CanDo: Neue Trainings lassen sich nicht holen');
-    }).then(nachholenWennGewuenscht);
+    }).then(() => {
+      laeuft = false;
+      return nachholenWennGewuenscht();
+    });
   }
 
   /**
@@ -400,7 +341,7 @@ export function holenErstellen({
    * aussen setzt «nachholen», darum entsteht keine Schleife.
    */
   function nachholenWennGewuenscht() {
-    if (!nachholen || laeuft || haengend > 0) return undefined;
+    if (!nachholen || laeuft) return undefined;
     nachholen = false;
     return versuchen();
   }
