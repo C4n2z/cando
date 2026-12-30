@@ -10,10 +10,12 @@ Zonen und ein paar Sätze vom Coach. Niemand muss etwas eintragen.
 
 ### 1. Wann geholt wird
 - Nach dem Laden von Plan und Auswertungen und beim Zurückkehren in die App, frühestens
-  5 Minuten nach dem letzten Versuch. Kein Timer, keine Schleife.
+  5 Minuten nach dem letzten Versuch. Keine Schleife. Meldet ein Aufruf `retryable: true`, gibt es
+  genau eine Wiederholung nach `retryAfterMs`, sonst nach 2 Sekunden, höchstens nach 10.
 - Geholt wird nur, was in der gezeigten Woche liegt und höchstens heute ist, und nur für
   Tage mit einer Einheit ohne Auswertung. Fehlt nichts, gibt es keinen Aufruf.
-- Pro Öffnen höchstens 4 neue Trainings, das neueste zuerst, eines nach dem anderen.
+- Pro Öffnen höchstens 4 neue Trainings, das neueste zuerst, eines nach dem anderen, nur ganze
+  Tage. Spaziergänge und Wanderungen zählen nicht und werden nie einzeln abgefragt.
 - Nur, wenn die Auswertungen sicher geladen sind (nicht «laden», nicht «fehler»). Sonst
   könnte eine bestehende überschrieben werden.
 - Die Startseite wartet nie darauf. Alles bleibt bedienbar.
@@ -32,6 +34,9 @@ Connector `athletedata` über `claude.use("mcp")`, nur diese drei lesenden Werkz
 - Die Antwort steht in `payload`, als Objekt oder als JSON-Text. Alles gilt als fremd und
   wird geprüft. Unbekannte Felder werden ignoriert.
 - Jeder Aufruf hat eine Frist von 60 Sekunden. Danach zählt er als Fehler.
+- Gibt es im Zeitraum kein Training, antwortet die Liste mit einem Satz statt mit Daten. Das
+  heisst «keine Trainings» und ist kein Fehler.
+- Ohne brauchbare Einzelansicht wird nichts gespeichert, sonst fehlten die Zonen für immer.
 
 ### 3. Welches Training gehört zu welcher Einheit
 - Die Art kommt aus `activity.sportType` der Einzelansicht, sonst aus `activityType` der
@@ -69,7 +74,8 @@ Ein Dokument nach Spec 007 in `auswertung/<datum>_<id>`, dazu neu
 - `km` aus den Runden (`lap_dynamics.laps`), die 980 bis 1020 m lang sind, auf 1000 m
   umgerechnet, ab 2 solchen Runden.
 - `ziel` aus dem längsten Schritt der Einheit, wenn er mindestens die Hälfte von `dauerMin`
-  dauert. Bei Runden zählen alle Runden ohne Pausen zusammen. Sonst fehlt das Ziel.
+  dauert. Bei Runden zählen alle Runden ohne Pausen zusammen. Sonst fehlt das Ziel. Auch eine
+  geschätzte Pace ist ein Ziel.
 - `verlauf` und `strecke` aus dem Verlauf. Aus km/h wird s/km. Unter 3 km/h oder ohne Wert
   steht `null`. Fehlt der Verlauf, wird die Auswertung ohne ihn gespeichert.
 - Vor dem Schreiben prüft `auswertungPruefen` das Dokument. Ungültiges wird nicht gespeichert.
@@ -86,12 +92,14 @@ Ein Dokument nach Spec 007 in `auswertung/<datum>_<id>`, dazu neu
 - **Auftrag an Claude:** Deutsch, Schweizer ss, du, 1 bis 2 Absätze zu je höchstens 300
   Zeichen, einfache Sätze ohne Fachwörter. Zuerst, was auffällt im Vergleich zum Plan, dann
   höchstens ein Hinweis. Ehrlich, auch wenn es nicht nach Plan lief. Nur die gegebenen Zahlen,
-  nie eigene berechnen. Keine Diagnose, keine Änderung am Plan versprechen. Bei Schmerzen oder
+  höchstens 3 im ganzen Text, nie eigene berechnen und nie aufzählen: Der Text sagt, was sie für
+  Can bedeuten. Keine allgemeinen Tipps. Keine Diagnose, keine Änderung am Plan versprechen. Bei Schmerzen oder
   krank: Pause und abklären, kein Ansporn. Antwort als JSON `{ "absaetze": [ … ] }`.
 - **Prüfung:** Jede Zahl im Text muss in den gegebenen Daten stehen, auch als «6:14», «8,0»
   oder gerundet. Sonst wird der Text verworfen. Lieber kein Text als ein falscher.
 - Wird der Text verworfen oder schlägt die Frage fehl: `coachStand` bleibt «offen», beim
   nächsten Öffnen gibt es genau einen weiteren Versuch, danach gilt «ohne». Nie eine Schleife.
+  Gezählt wird im Dokument selbst (`coachVersuche`), damit es auf allen Geräten gilt.
 - Erlaubt Can den Zugriff auf Claude nicht, gibt es bis zum Neuladen keine weitere Frage.
 - Ein Dokument ohne `coachStand` (von Hand eingetragen) bleibt, wie es ist.
 - Nachträge ändert die App nur in Dokumenten mit `coachStand: "offen"`.
@@ -110,7 +118,7 @@ Ein Dokument nach Spec 007 in `auswertung/<datum>_<id>`, dazu neu
 | Grund | Satz |
 |---|---|
 | `mcp` ist null, `server_not_connected`, `needs_reauth`, `selection_required` | «Garmin ist nicht verbunden. Prüfe athletedata in den Einstellungen von Claude.» |
-| `not_granted`, `approval_required`, `consent_required`, `blocked_by_policy` | «CanDo darf deine Trainings nicht lesen. Erlaube athletedata, wenn Claude danach fragt.» |
+| `not_granted`, `approval_required`, `consent_required`, `blocked_by_policy`, `not_in_manifest` | «CanDo darf deine Trainings nicht lesen. Erlaube athletedata, wenn Claude danach fragt.» |
 | alles andere, auch die Frist | «Neue Trainings lassen sich gerade nicht laden.» |
 
 - Bei den ersten zwei steht kein Knopf, beim dritten «Nochmals versuchen». Der Knopf darf
