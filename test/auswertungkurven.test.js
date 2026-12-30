@@ -35,7 +35,7 @@ test('Puls und Pace: Ziel, «Höchster Puls» und schnellster/langsamster km aus
   assert.equal(lesbar(puls.zielText), 'Ziel 130–152 bpm');
   assert.equal(lesbar(puls.unten), 'Höchster Puls 171 bpm');
   assert.equal(lesbar(pace.zielText), 'Ziel 6:00–6:31 /km');
-  assert.equal(pace.unten, 'Schnellster km 6:07 · langsamster km 6:22');
+  assert.equal(lesbar(pace.unten), 'Schnellster km 6:07 /km · langsamster km 6:22 /km', 'mit Einheit (Leitsatz 11)');
   assert.ok(puls.kurve.band && pace.kurve.band);
   assert.doesNotMatch(JSON.stringify(pace), /km\/h/, 'nie km/h');
 });
@@ -57,7 +57,7 @@ test('Fehlt ein Wert, fehlt nur sein Satzteil, nie 0 oder «–»', () => {
   const ohnePace = anzeige({ paceSek: undefined }).pace;
   assert.equal(ohnePace.vorlesen, 'Paceverlauf, oben ist schneller. Schnellster Kilometer 6:07 pro km. Ziel 6:00 bis 6:31 pro km.');
   const ohneSchnellsten = anzeige({ km: { langsamsterSek: 382 } }).pace;
-  assert.equal(ohneSchnellsten.unten, 'Langsamster km 6:22');
+  assert.equal(lesbar(ohneSchnellsten.unten), 'Langsamster km 6:22 /km');
   assert.equal(ohneSchnellsten.vorlesen, 'Paceverlauf, oben ist schneller. Im Schnitt 6:14 pro km. Ziel 6:00 bis 6:31 pro km.');
   const ohneZiel = anzeige({ ziel: undefined });
   assert.equal(ohneZiel.puls.zielText, null);

@@ -68,13 +68,15 @@ export function ausreisserEntfernen(werte, abweichung, abstandSek) {
   const stellen = werte.flatMap((x, i) => (x === null ? [] : [i]));
   const ergebnis = [...werte];
   const weit = (a, b) => Math.abs(a - b) > abweichung;
+  // Die letzten zwei bereinigten gültigen Werte vor «start», laufend mitgeführt (schnell auch bei 1500 Werten).
+  // Davor zählt der bereinigte Wert: Eine schon entfernte Spitze ist kein Bezug.
+  let vorher = [];
   for (let start = 0; start < stellen.length; start += 1) {
+    if (start > 0 && ergebnis[stellen[start - 1]] !== null) vorher = [...vorher, werte[stellen[start - 1]]].slice(-2);
     const amRand = start === 0 || start === stellen.length - 1;
     const hierMax = amRand ? Math.max(1, laengeMax) : laengeMax;
     for (let laenge = 1; laenge <= hierMax && start + laenge <= stellen.length; laenge += 1) {
       const lauf = stellen.slice(start, start + laenge).map((i) => werte[i]);
-      // Davor zählt der bereinigte Wert: Eine schon entfernte Spitze ist kein Bezug
-      const vorher = stellen.slice(0, start).map((i) => ergebnis[i]).filter((x) => x !== null).slice(-2);
       const nachher = stellen.slice(start + laenge, start + laenge + 2).map((i) => werte[i]);
       const davor = vorher.at(-1) ?? null;
       const danach = nachher[0] ?? null;
@@ -106,7 +108,8 @@ export function kurveGlaetten(werte) {
 
 /**
  * Skala nach dem Glätten: das engste Fenster, das mindestens 90 % der gültigen Werte enthält,
- * zusammen mit dem Zielbereich, dazu etwas Luft. Mindestens «spanneMin» hoch.
+ * erweitert bis zum kleinsten und grössten Wert, wenn diese nah sind (höchstens die halbe Spanne
+ * entfernt), zusammen mit dem Zielbereich, dazu etwas Luft. Mindestens «spanneMin» hoch.
  * Werte ausserhalb laufen später am Rand entlang.
  * @param {(number|null)[]} werte geglättet
  * @param {{ von: number, bis: number } | null} ziel
@@ -123,6 +126,12 @@ export function skalaBestimmen(werte, ziel, { spanneMin }) {
       bis = sortiert[i + anzahl - 1];
     }
   }
+  // Liegt der äusserste Wert nicht weiter als die halbe Spanne über dem Fenster, kommt er mit hinein:
+  // So kleben Spitzen (zum Beispiel die Sätze einer Krafteinheit) nicht flach am Rand. Nur was weiter
+  // weg liegt, ist ein Ausreisser und läuft am Rand entlang.
+  const spanne = Math.max(bis - von, spanneMin);
+  if (sortiert[0] >= von - spanne / 2) von = sortiert[0];
+  if (sortiert.at(-1) <= bis + spanne / 2) bis = sortiert.at(-1);
   if (ziel) {
     von = Math.min(von, ziel.von);
     bis = Math.max(bis, ziel.bis);

@@ -109,3 +109,19 @@ test('ausreisserEntfernen: am Rand fällt nie ein richtiger Wert weg, nur weil d
   // Ebenso am Ende
   assert.deepEqual(ausreisserEntfernen([394, 396, 1150, 395], 90, 30), [394, 396, 1150, 395]);
 });
+
+test('skalaBestimmen: nahe Spitzen kommen in die Skala, nur weit entfernte laufen am Rand', () => {
+  // Krafteinheit: Sätze (126) und Pausen (112), ein Drittel der Werte oben, ohne Ziel
+  const kraft = kurveGlaetten(Array.from({ length: 82 }, (_, i) => Math.round(112 + (i % 6 < 2 ? 14 : 0) + Math.sin(i) * 2)));
+  const skala = skalaBestimmen(kraft, null, PULS_KURVE);
+  assert.ok(skala.von < Math.min(...kraft) && skala.bis > Math.max(...kraft), 'nichts klebt am Rand');
+  const punkte = kurvePunkte(kraft, skala);
+  assert.ok(punkte.every((p) => p.y > 2.5 && p.y < KURVE_HOEHE - 2.5));
+});
+
+test('ausreisserEntfernen und kurveBestimmen: 1500 Werte gehen schnell', () => {
+  const werte = Array.from({ length: 1500 }, (_, i) => 140 + Math.round(Math.sin(i / 10) * 8));
+  const beginn = performance.now();
+  for (let i = 0; i < 10; i += 1) kurveBestimmen(werte, { von: 130, bis: 150 }, PULS_KURVE, 1);
+  assert.ok(performance.now() - beginn < 500, `${Math.round(performance.now() - beginn)} ms für 10 Kurven`);
+});
