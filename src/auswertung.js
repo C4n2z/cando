@@ -159,7 +159,7 @@ function zonenZeilen(zonen) {
   return [...zonen].reverse().map((zone) => {
     const zeit = zonenZeitText(zone.sek);
     return {
-      name: `Zone ${zone.zone}`,
+      name: `Zone${NBSP}${zone.zone}`,
       bereich: zonenBereichText(zone),
       zeit: zeit ?? ZONE_OHNE_ZEIT,
       ohneZeit: zeit === null,
