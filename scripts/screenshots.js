@@ -675,6 +675,16 @@ const ANSICHTEN = [
       await tab.waitForSelector('.auswertung .formular');
     },
   },
+  // Spec 008, Teil 8-2: Der erfundene Lauf von heute kommt vom Nachbau von athletedata und erscheint ohne Neuladen
+  { name: 'holen-neu', fall: 'holen', schritt: warten('.auswertung-knopf') },
+  {
+    name: 'holen-neu-offen',
+    fall: 'holen',
+    schritt: async (tab) => {
+      await tab.waitForSelector('.auswertung-knopf');
+      await auswertungOeffnen('2026-12-31')(tab);
+    },
+  },
   // Kurs mit Auswertung, Mobilität ohne: «Auswertung ansehen» und «Training ansehen» je Hauptaktion ihres Bereichs
   { name: 'auswertung-zwei-einheiten', fall: 'auswertung', schritt: tagWaehlen('2026-12-30') },
   { name: 'auswertung-zwei-einheiten-offen', fall: 'auswertung', schritt: auswertungOeffnen('2026-12-30') },

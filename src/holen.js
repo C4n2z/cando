@@ -1,0 +1,278 @@
+// Holt neue Trainings bei Garmin und speichert sie als Auswertung (Spec 008, Abschnitte 1, 2 und 4).
+// Ohne Oberfläche. Uhr, Zeitgeber und claude werden übergeben, damit Tests sie nachbauen können.
+//
+// - Gerufen werden nur drei lesende Werkzeuge von athletedata, eines nach dem anderen, jedes mit
+//   einer Frist von 60 Sekunden. Nie zwei Aufrufe gleichzeitig, nie ein Timer, nie eine Schleife.
+// - Geschrieben wird nur «auswertung/<datum>_<id>», nur neu (set) und nur, wenn direkt davor sicher
+//   feststeht, dass es dort noch kein Dokument gibt. Nie überschreiben, nie löschen, nie «plan» oder
+//   «karten».
+// - Nichts aus Antworten oder Fehlern kommt in die Konsole.
+import { auswertungPruefen } from './auswertung.js';
+import { istDatum } from './datum.js';
+import {
+  abtastSekunden, aktivitaetenLesen, artAusDetail, auswertungBauen, MINDESTDAUER_SEK, payloadLesen,
+  verlaufLesen, verlaufStatus,
+} from './garmin.js';
+import { rueckmeldungPruefen } from './rueckmeldung.js';
+import { istObjekt } from './schritt.js';
+import {
+  heuteOderGesternOffen, offeneEinheiten, verwendeteIds, zuordnen,
+} from './zuordnung.js';
+
+/** Name des Connectors, wie ihn Claude zeigt. */
+export const ATHLETEDATA = 'athletedata';
+/** Die drei Werkzeuge, die CanDo rufen darf. Alle drei lesen nur. */
+export const WERKZEUGE = Object.freeze({
+  liste: 'garmin_get_activities',
+  detail: 'get_activity_detail',
+  verlauf: 'get_activity_stream',
+});
+/** Frist pro Aufruf. Danach zählt er als Fehler. */
+export const FRIST_MS = 60 * 1000;
+/** Frühestens so lange nach dem letzten Versuch wird wieder geholt (ausser mit «Nochmals versuchen»). */
+export const NEU_HOLEN_NACH_MS = 5 * 60 * 1000;
+/** Höchstens so viele Trainings pro Durchgang. */
+export const HOECHSTENS_TRAININGS = 4;
+/** Dauert das Holen länger, meldet es «holt» (dann steht der Satz auf der Seite, Teil 8-4). */
+export const HOLT_MELDEN_NACH_MS = 1000;
+/** So viele Trainings verlangt die Liste höchstens. */
+export const LISTE_HOECHSTENS = 50;
+
+// Fehlercodes nach Spec 008, Abschnitt 6. Alles andere, auch die Frist, ist «allgemein».
+const VERBINDUNG = new Set(['kein_mcp', 'server_not_connected', 'needs_reauth', 'selection_required']);
+const ERLAUBNIS = new Set(['not_granted', 'approval_required', 'consent_required', 'blocked_by_policy']);
+
+/** Grund eines Fehlers: 'verbindung', 'erlaubnis' oder 'allgemein'. Liest nur den Code, nie die Meldung. */
+export function fehlerGrund(fehler) {
+  const code = istObjekt(fehler) && typeof fehler.code === 'string' ? fehler.code : '';
+  if (VERBINDUNG.has(code)) return 'verbindung';
+  if (ERLAUBNIS.has(code)) return 'erlaubnis';
+  return 'allgemein';
+}
+
+const SCHLUESSEL_MUSTER = /^auswertung\/(\d{4}-\d{2}-\d{2})_[a-z0-9-]{1,40}$/;
+
+/** true für genau «auswertung/<JJJJ-MM-TT>_<id>» mit gültigem Datum und gültiger id. */
+export function auswertungZumSchreiben(schluessel) {
+  const treffer = typeof schluessel === 'string' ? SCHLUESSEL_MUSTER.exec(schluessel) : null;
+  return treffer !== null && istDatum(treffer[1]);
+}
+
+/** Fehler mit Code, ohne Inhalte aus einer Antwort. */
+const fehlerMit = (code) => ({ code });
+
+/** Ruft eine Funktion der Seite auf. Wirft sie, kommt nur ein fester Satz in die Konsole. */
+function sicher(funktion, wert) {
+  try {
+    funktion?.(wert);
+  } catch {
+    console.error('CanDo: Neue Trainings lassen sich nicht anzeigen');
+  }
+}
+
+/**
+ * Was die App zum Holen braucht.
+ * - claude: mit use("mcp") und use("db"). Ohne claude gilt Garmin als nicht verbunden.
+ * - zeitgeber: setTimeout und clearTimeout. jetzt: () => Date.
+ * - lage(): { heuteIso, plan, auswertungen, rueckmeldungen }. plan, auswertungen und rueckmeldungen
+ *   sind Stände wie in app.js ({ zustand: 'da', daten } oder anderes), alle für die gezeigte Woche.
+ * - dazu({ schluessel, daten }): ein Dokument ist neu gespeichert (oder lag schon da).
+ * - melden(stand): { zustand: 'holt' } (dauert länger als eine Sekunde), { zustand: 'still' } oder
+ *   { zustand: 'fehler', grund } (nur wenn heute oder gestern eine Einheit ohne Auswertung ist).
+ * @returns {{ versuchen: (optionen?: { sofort?: boolean }) => Promise<void> }}
+ *   versuchen() startet einen Durchgang, wenn keiner läuft und der letzte mindestens 5 Minuten her ist.
+ *   Mit «sofort» (nach «Nochmals versuchen») auch früher, und «holt» kommt gleich.
+ */
+export function holenErstellen({
+  claude, zeitgeber = globalThis, jetzt = () => new Date(), lage, dazu = () => {}, melden = () => {},
+}) {
+  let laeuft = false;
+  let letzterVersuch = null;
+  // Aufrufe, deren Frist abgelaufen ist, die aber noch nicht geantwortet haben: Solange einer offen ist,
+  // beginnt kein neuer Durchgang. So laufen nie zwei Aufrufe gleichzeitig.
+  let haengend = 0;
+  // Selbst geschriebene Dokumente (Schlüssel → Dokument) und Trainings ohne passende Einheit.
+  // Beides gilt bis zum Neuladen.
+  const eigene = new Map();
+  const ohneEinheit = new Set();
+
+  /** Arbeit mit Frist. Antwortet sie zu spät, zählt sie noch als offen, bis sie antwortet. */
+  function mitFrist(arbeit) {
+    return new Promise((ja, nein) => {
+      let vorbei = false;
+      const uhr = zeitgeber.setTimeout(() => {
+        if (vorbei) return;
+        vorbei = true;
+        haengend += 1;
+        nein(fehlerMit('frist'));
+      }, FRIST_MS);
+      const ende = (tun) => (wert) => {
+        if (vorbei) {
+          haengend -= 1;
+          return;
+        }
+        vorbei = true;
+        zeitgeber.clearTimeout(uhr);
+        tun(wert);
+      };
+      Promise.resolve().then(arbeit).then(ende(ja), ende(nein));
+    });
+  }
+
+  /** Ein Werkzeug von athletedata rufen, Antwort als payload. Fehler behalten nur ihren Code. */
+  async function rufen(mcp, werkzeug, eingabe) {
+    try {
+      return payloadLesen(await mitFrist(() => mcp.callTool(ATHLETEDATA, werkzeug, eingabe, { cache: false })));
+    } catch (fehler) {
+      throw fehlerMit(istObjekt(fehler) && typeof fehler.code === 'string' ? fehler.code : 'upstream_error');
+    }
+  }
+
+  /** Hat Can an diesem Tag das Ausweichtraining gemacht? Dann zählen Titel und Ziel von dort. */
+  function gemachtVon(offen, rueckmeldungen) {
+    if (rueckmeldungen?.zustand !== 'da' || !Array.isArray(rueckmeldungen.daten)) return offen.einheit;
+    const eintrag = rueckmeldungen.daten.filter(istObjekt).filter((e) => e.schluessel === `rueckmeldung/${offen.datum}_${offen.id}`).at(-1);
+    const geprueft = eintrag ? rueckmeldungPruefen(eintrag.daten) : null;
+    const ausweich = geprueft?.zustand === 'ok' && geprueft.rueckmeldung.ausweich && istObjekt(offen.einheit.ausweich);
+    return ausweich ? offen.einheit.ausweich : offen.einheit;
+  }
+
+  /**
+   * Schreibt das Dokument nur, wenn es unter dem Schlüssel sicher noch keins gibt. Gibt es eins, meldet
+   * es dieses (zum Beispiel von einem anderen Gerät). Ohne sichere Antwort: nichts.
+   */
+  async function speichern(schluessel, dokument) {
+    if (!auswertungZumSchreiben(schluessel)) return;
+    const db = await mitFrist(() => claude.use('db'));
+    if (!db) throw fehlerMit('kein_db');
+    const vorher = await mitFrist(() => db.doc(schluessel).get());
+    if (vorher?.exists === true) {
+      let daten = null;
+      try {
+        daten = vorher.data();
+      } catch {
+        daten = null;
+      }
+      if (istObjekt(daten)) {
+        eigene.set(schluessel, daten);
+        sicher(dazu, { schluessel, daten });
+      }
+      return;
+    }
+    // Nur «gibt es sicher nicht» erlaubt das Schreiben: nicht aus dem Zwischenspeicher, nicht unklar
+    if (vorher?.exists !== false || vorher?.metadata?.fromCache === true) return;
+    await mitFrist(() => db.doc(schluessel).set(dokument));
+    eigene.set(schluessel, dokument);
+    sicher(dazu, { schluessel, daten: dokument });
+  }
+
+  /** Holt, ordnet zu und speichert. Wirft beim ersten Fehler, dann hört der Durchgang auf. */
+  async function garminHolen(offene, stand) {
+    if (typeof claude?.use !== 'function') throw fehlerMit('kein_mcp');
+    const mcp = await mitFrist(() => claude.use('mcp'));
+    if (!mcp || typeof mcp.callTool !== 'function') throw fehlerMit('kein_mcp');
+    const tage = offene.map((o) => o.datum).sort();
+    const liste = aktivitaetenLesen(await rufen(mcp, WERKZEUGE.liste, {
+      start_date: tage[0], end_date: tage.at(-1), limit: LISTE_HOECHSTENS,
+    }));
+    if (liste === null) throw fehlerMit('unlesbar');
+    const offeneTage = new Set(tage);
+    const verwendet = verwendeteIds(stand.auswertungen, eigene);
+    const kandidaten = liste
+      .filter((a) => offeneTage.has(a.datum) && a.dauerSek >= MINDESTDAUER_SEK && !verwendet.has(a.id) && !ohneEinheit.has(a.id))
+      .sort((a, b) => b.start - a.start || (a.id < b.id ? 1 : -1))
+      .slice(0, HOECHSTENS_TRAININGS);
+    if (kandidaten.length === 0) return;
+
+    const details = new Map();
+    const trainings = [];
+    for (const aktivitaet of kandidaten) {
+      const detail = await rufen(mcp, WERKZEUGE.detail, { source_activity_id: aktivitaet.id, source: 'garmin' });
+      details.set(aktivitaet.id, detail);
+      trainings.push({ ...aktivitaet, art: artAusDetail(detail, aktivitaet) });
+    }
+    const paare = zuordnen(trainings, offene);
+    const zugeordnet = new Set(paare.map((p) => p.training.id));
+    for (const training of trainings) if (!zugeordnet.has(training.id)) ohneEinheit.add(training.id);
+
+    // Das neueste zuerst, eines nach dem anderen
+    paare.sort((a, b) => b.training.start - a.training.start);
+    for (const { training, einheit } of paare) {
+      const lauf = training.art === 'lauf';
+      const abstandSek = abtastSekunden(training.dauerSek);
+      const antwort = await rufen(mcp, WERKZEUGE.verlauf, {
+        source_activity_id: training.id, source: 'garmin', channels: lauf ? 'hr,velocity,lat,lng' : 'hr', sample_seconds: abstandSek,
+      });
+      // Geht der Verlauf gerade nicht, wird nicht gespeichert: sonst bliebe die Auswertung für immer ohne
+      if (verlaufStatus(antwort) === 'fehler') throw fehlerMit('verlauf');
+      const dokument = auswertungBauen({
+        einheit: { ...einheit.einheit, datum: einheit.datum, id: einheit.id },
+        gemacht: gemachtVon(einheit, stand.rueckmeldungen),
+        aktivitaet: training,
+        detail: details.get(training.id),
+        art: training.art,
+        teile: verlaufLesen(antwort, { lauf, abstandSek }),
+        jetzt: jetzt(),
+      });
+      if (auswertungPruefen(dokument, einheit.schluessel).zustand !== 'ok') {
+        ohneEinheit.add(training.id);
+        continue;
+      }
+      await speichern(einheit.schluessel, dokument);
+    }
+  }
+
+  async function durchgang(stand, sofort) {
+    // Ein Plan, der sich nicht lesen lässt, heisst: nichts zu holen (die Seite zeigt «Plan fehlerhaft»)
+    let offene = [];
+    try {
+      offene = offeneEinheiten({
+        plan: stand.plan.daten, heuteIso: stand.heuteIso, auswertungen: stand.auswertungen, eigene,
+      });
+    } catch {
+      offene = [];
+    }
+    // Fehlt nichts, gibt es keinen Aufruf. Das zählt auch nicht als Versuch.
+    if (offene.length === 0) return;
+    laeuft = true;
+    letzterVersuch = jetzt().getTime();
+    let uhr = null;
+    try {
+      if (sofort) sicher(melden, { zustand: 'holt' });
+      else uhr = zeitgeber.setTimeout(() => sicher(melden, { zustand: 'holt' }), HOLT_MELDEN_NACH_MS);
+      try {
+        await garminHolen(offene, stand);
+        sicher(melden, { zustand: 'still' });
+      } catch (fehler) {
+        const zeigen = heuteOderGesternOffen(offene, stand.heuteIso);
+        sicher(melden, zeigen ? { zustand: 'fehler', grund: fehlerGrund(fehler) } : { zustand: 'still' });
+      }
+    } finally {
+      if (uhr !== null) zeitgeber.clearTimeout(uhr);
+      laeuft = false;
+    }
+  }
+
+  /**
+   * Startet einen Durchgang, wenn das geht: keiner läuft, kein Aufruf hängt, Plan und Auswertungen
+   * der Woche sind sicher geladen und (ohne «sofort») der letzte Versuch ist mindestens 5 Minuten her.
+   */
+  function versuchen({ sofort = false } = {}) {
+    if (laeuft || haengend > 0) return Promise.resolve();
+    let stand;
+    try {
+      stand = lage();
+    } catch {
+      return Promise.resolve();
+    }
+    if (stand?.plan?.zustand !== 'da' || stand.auswertungen?.zustand !== 'da' || !Array.isArray(stand.auswertungen.daten)) {
+      return Promise.resolve();
+    }
+    if (!sofort && letzterVersuch !== null && jetzt().getTime() - letzterVersuch < NEU_HOLEN_NACH_MS) return Promise.resolve();
+    return durchgang(stand, sofort).catch(() => {
+      console.error('CanDo: Neue Trainings lassen sich nicht holen');
+    });
+  }
+
+  return { versuchen };
+}

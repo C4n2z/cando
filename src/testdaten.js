@@ -629,10 +629,118 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
     rueckmeldungen,
     auswertungen: auswertungenErstellen(woche, fall),
     // Spec 007, 7-5: Kartenbilder wie in «karten» im Datenspeicher (eigener Name: «karten» sind die Karten unten)
-    kartenbilder: fall.startsWith('auswertung') ? [{ schluessel: 'karten/erfunden-atlantik', daten: ERFUNDENE_KARTE }] : [],
+    kartenbilder: fall.startsWith('auswertung') || fall.startsWith('holen') ? [{ schluessel: 'karten/erfunden-atlantik', daten: ERFUNDENE_KARTE }] : [],
     tagesform: TAGESFORM[fall]
       ?? { wert: 78, empfehlung: 'Durchziehen', begruendung: 'Du bist gut erholt und die Beine sind frisch.' },
     plan: fall === 'ohne-plan' ? null : plan,
     karten: kartenErstellen(heuteIso, fall),
   };
 }
+
+/**
+ * Erfundener Nachbau von athletedata und Datenspeicher für den Testfall «holen» (Spec 008, nur lokal,
+ * in Tests und auf Screenshots). Die Form der Antworten ist nachgebaut wie in der Spec, alle Werte
+ * sind erfunden: ein lockerer Lauf von heute in «Musterstadt» auf der erfundenen Runde im Atlantik,
+ * dazu ein Spaziergang, der zu keiner Einheit passt.
+ * - antworten: { liste, detail, verlauf } ersetzt einzelne Antworten (Objekt oder Funktion, die wirft)
+ * - wartenMs: so lange dauert jede Antwort (über den Zeitgeber), haengt: Die Liste antwortet nie
+ * - auswertungen: Dokumente, die schon im Datenspeicher liegen ([{ schluessel, daten }])
+ * Gibt { claude, aufrufe, gespeichert } zurück. «aufrufe» sammelt die Namen der Werkzeuge und der
+ * Datenspeicher-Aufrufe, «gespeichert» die geschriebenen Dokumente (Schlüssel → Dokument).
+ */
+export function garminNachbauErstellen(heuteIso, {
+  zeitgeber = globalThis, wartenMs = 0, haengt = false, antworten = {}, auswertungen = [], mcp = true,
+} = {}) {
+  const start = Math.round(Date.parse(`${heuteIso}T07:00:00Z`) / 1000);
+  const strecke = erfundeneStrecke();
+  const dauerSek = 2760;
+  const zeilen = Array.from({ length: dauerSek / 10 }, (_, i) => {
+    const stelle = Math.min(strecke.breite.length - 1, Math.round((i / (dauerSek / 10)) * strecke.breite.length));
+    const puls = Math.round(Math.min(138, 112 + i) + Math.sin(i / 4) * 3);
+    const kmh = (9.3 + Math.sin(i / 9) * 0.4).toFixed(1);
+    return `t=${i * 10} hr${puls} ${kmh}km/h pos${strecke.breite[stelle].toFixed(5)},${strecke.laenge[stelle].toFixed(5)}`;
+  });
+  const standard = {
+    liste: {
+      activities: [
+        {
+          activityId: 11111111111, activityName: 'Musterstadt Laufen', activityType: 'RUNNING', local_date: heuteIso,
+          startTimeInSeconds: start, durationInSeconds: dauerSek, distanceInMeters: 7100, averageHeartRateInBeatsPerMinute: 134,
+          maxHeartRateInBeatsPerMinute: 149, averagePaceInMinutesPerKilometer: 6.48,
+        },
+        {
+          activityId: 11111111112, activityName: 'Erfundener Spaziergang', activityType: 'WALKING', local_date: heuteIso,
+          startTimeInSeconds: start + 7200, durationInSeconds: 1500, distanceInMeters: 1800,
+        },
+      ],
+    },
+    detail: {
+      status: 'ok',
+      activity: {
+        sportType: 'Run',
+        name: 'Erfunden',
+        watchHrZones: {
+          zones: {
+            z1: { range: '105-130 bpm', time: '14m10s' },
+            z2: { range: '130-146 bpm', time: '29m40s' },
+            z3: { range: '146-160 bpm', time: '2m10s' },
+            z4: { range: '160-172 bpm', time: '0s' },
+            z5: { range: '172+ bpm', time: '0s' },
+          },
+        },
+      },
+      lap_dynamics: { laps: [392, 386, 384, 389, 381, 388, 377].map((s) => ({ duration_s: s, distance_m: 1000 })) },
+    },
+    verlauf: { status: 'ok', stream: { sample_interval_seconds: 10, samples: zeilen } },
+  };
+  const aufrufe = [];
+  const gespeichert = new Map();
+  const vorhanden = new Map(auswertungen.map((e) => [e.schluessel, e.daten]));
+  const spaeter = (tun) => new Promise((ja, nein) => {
+    zeitgeber.setTimeout(() => {
+      try {
+        ja(tun());
+      } catch (fehler) {
+        nein(fehler);
+      }
+    }, wartenMs);
+  });
+  const antwort = (art) => {
+    const ersatz = antworten[art];
+    if (typeof ersatz === 'function') return ersatz();
+    return JSON.parse(JSON.stringify(ersatz ?? standard[art]));
+  };
+  const art = { [WERKZEUGE_NACHBAU.liste]: 'liste', [WERKZEUGE_NACHBAU.detail]: 'detail', [WERKZEUGE_NACHBAU.verlauf]: 'verlauf' };
+  const callTool = (server, werkzeug, eingabe) => {
+    aufrufe.push(werkzeug);
+    if (server !== 'athletedata' || !art[werkzeug]) return Promise.reject({ code: 'not_in_manifest', message: 'erfunden' });
+    if (haengt && art[werkzeug] === 'liste') return new Promise(() => {});
+    return spaeter(() => ({ content: [], payload: antwort(art[werkzeug]), eingabe }));
+  };
+  const db = {
+    doc: (schluessel) => ({
+      get: () => spaeter(() => {
+        aufrufe.push(`get ${schluessel}`);
+        const daten = gespeichert.get(schluessel) ?? vorhanden.get(schluessel);
+        return { exists: daten !== undefined, metadata: { fromCache: false }, data: () => daten };
+      }),
+      set: (dokument) => spaeter(() => {
+        aufrufe.push(`set ${schluessel}`);
+        gespeichert.set(schluessel, dokument);
+      }),
+    }),
+  };
+  const claude = {
+    use: async (name) => {
+      if (name === 'mcp') return mcp ? { callTool } : null;
+      if (name === 'db') return db;
+      return null;
+    },
+  };
+  return { claude, aufrufe, gespeichert };
+}
+
+/** Die drei Werkzeuge (wie in holen.js), hier ohne Abhängigkeit, damit die Testdaten allein stehen. */
+const WERKZEUGE_NACHBAU = {
+  liste: 'garmin_get_activities', detail: 'get_activity_detail', verlauf: 'get_activity_stream',
+};

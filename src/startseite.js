@@ -18,6 +18,7 @@ import { kartenPruefen } from './kartenbild.js';
 import { FIGUR_RAHMEN, figurenBestimmen } from './koerperbild.js';
 import { kopfBestimmen } from './kopf.js';
 import { gewichtBreiteBestimmen, gewichtHinweisBestimmen } from './zeile.js';
+import { istObjekt } from './schritt.js';
 import {
   FEHLER_SATZ, FEHLER_TITEL, FEHLT_SATZ, IM_CHAT_FRAGEN, LADEN_TITEL, NOCHMALS_KNOPF,
   OHNE_PLAN_KURZ, OHNE_PLAN_TITEL, UNLESBAR_SATZ, UNLESBAR_TITEL, ZU_NEU_SATZ, ZU_NEU_TITEL, ZU_NEU_TUN,
@@ -818,7 +819,8 @@ const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
  *   kartenHolen liest die Kartenbilder aus «karten» (Spec 007, 7-5). Ohne steht die Linie allein.
  * @returns {{ planSetzen: (stand: object) => void, heuteSetzen: (iso: string) => void,
  *   rueckmeldungenSetzen: (stand: object) => void, gespeichertMelden: (meldung: object) => void,
- *   speicherMelden: (meldung: object) => void }}
+ *   speicherMelden: (meldung: object) => void, auswertungenSetzen: (stand: object) => void,
+ *   auswertungDazu: (eintrag: { schluessel: string, daten: object }) => void }}
  *   planSetzen bekommt den Zustand vom Lader. Mit «hintergrund: true» (stilles Neuladen)
  *   bleiben auch offene Schritte offen. Gewählter Tag, «Kurs fällt aus?» und Fokus bleiben immer,
  *   solange es sie im Neubau noch gibt. heuteSetzen wechselt auf einen neuen Tag.
@@ -861,6 +863,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   let auswertungStand = { zustand: 'laden' };
   let auswertungWartet = null;
   const auswertungenOffen = new Set();
+  // Selbst geholte Auswertungen (Spec 008): Schlüssel → Dokument (siehe auswertungenDarueber)
+  const eigeneAuswertungen = new Map();
   // Kartenbilder (Spec 007, 7-5): erst gelesen, wenn eine Auswertung mit Strecke aufgeht, dann für
   // die ganze Seite gemerkt. Nach einem Fehler erst beim nächsten Aufklappen wieder, nie in einer
   // Schleife. «kartenGezeigt»: offene Karten, die beim Eintreffen an Ort und Stelle neu zeichnen.
@@ -1395,7 +1399,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
    * erst nach dem Schliessen (siehe zeigen). Sonst wechselt die Einheit gleich, ohne dass der Fokus
    * verloren geht. Derselbe Zustand ohne Daten (zum Beispiel wieder ein Ladefehler) baut nichts neu.
    */
-  function auswertungenSetzen(neu) {
+  function auswertungenSetzen(roh) {
+    const neu = auswertungenDarueber(roh);
     const bisher = auswertungWartet ?? auswertungStand;
     if (neu?.zustand !== 'da' && neu?.zustand === bisher.zustand) return;
     if (formular !== null || schritteOffen()) {
@@ -1407,6 +1412,40 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     auswertungWartet = null;
     bauen(false);
     fokusZurueck(gemerkt);
+  }
+
+  /**
+   * Selbst geholte Auswertungen (Spec 008) liegen über jedem neuen Stand, bis eine Antwort sie mit
+   * gleichem oder weiterem `coachStand` enthält. So deckt eine ältere Antwort des Laders eine gerade
+   * gespeicherte Auswertung nicht zu. Ohne `coachStand` (von Hand eingetragen) gilt das Geladene.
+   */
+  function auswertungenDarueber(neu) {
+    if (neu?.zustand !== 'da' || eigeneAuswertungen.size === 0) return neu;
+    const daten = Array.isArray(neu.daten) ? [...neu.daten] : [];
+    const rang = (d) => (d?.coachStand === 'offen' ? 0 : 1);
+    for (const [schluessel, eigenes] of [...eigeneAuswertungen]) {
+      const geladen = daten.filter((e) => e?.schluessel === schluessel).at(-1);
+      if (geladen !== undefined && rang(geladen.daten) >= rang(eigenes)) {
+        eigeneAuswertungen.delete(schluessel);
+        continue;
+      }
+      const ohne = daten.filter((e) => e?.schluessel !== schluessel);
+      daten.length = 0;
+      daten.push(...ohne, { schluessel, daten: eigenes });
+    }
+    return { ...neu, daten };
+  }
+
+  /**
+   * Eine Auswertung ist neu gespeichert (Spec 008): { schluessel, daten }. Sie erscheint nach den Regeln
+   * aus Spec 007: Ist das Formular oder das Training offen, wartet sie, der Fokus bleibt, nichts scrollt.
+   * Solange die Auswertungen nicht geladen sind, wird sie nur gemerkt.
+   */
+  function auswertungDazu(eintrag) {
+    if (!istObjekt(eintrag) || typeof eintrag.schluessel !== 'string' || !istObjekt(eintrag.daten)) return;
+    eigeneAuswertungen.set(eintrag.schluessel, eintrag.daten);
+    const bisher = auswertungWartet ?? auswertungStand;
+    if (bisher.zustand === 'da') auswertungenSetzen(bisher);
   }
 
   /** Neue Woche: Die Auswertungen der alten Woche (auch ein alter Ladefehler) gelten nicht mehr. */
@@ -1471,7 +1510,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   wocheBauen();
   zeigen(false);
   return {
-    planSetzen, heuteSetzen, rueckmeldungenSetzen, auswertungenSetzen, gespeichertMelden, speicherMelden,
+    planSetzen, heuteSetzen, rueckmeldungenSetzen, auswertungenSetzen, auswertungDazu, gespeichertMelden, speicherMelden,
   };
 }
 
