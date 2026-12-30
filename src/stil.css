@@ -302,9 +302,58 @@ textarea:focus-visible {
   background: var(--weiss);
 }
 
+/*
+ * Spec 008: Zeile unter der Woche für «Neue Trainings werden geholt.» und Fehler beim Holen. Sie ist
+ * immer da und 32 px hoch (statt 24 px Abstand zum Training), damit nichts springt, wenn der Satz
+ * kommt oder geht. Nur der Fehlerkasten macht sie höher: 12 px darüber, 24 px bis «Heute».
+ */
+.holen-status {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  border-radius: 8px;
+}
+
+.holen-status:focus {
+  outline: none;
+}
+
+.holen-status:focus-visible {
+  outline: 3px solid var(--fokus);
+  outline-offset: 2px;
+}
+
+.holen-status--fehler {
+  display: block;
+  padding: 12px 0 24px;
+}
+
+.holen-satz {
+  font-size: 13px;
+  color: var(--nebentext);
+}
+
+.holen-fehler-satz {
+  color: var(--warnung-text);
+}
+
+/* «Nochmals versuchen» im Kasten: weiss mit Rand, damit er auf Bernstein als Knopf erkennbar ist */
+.holen-knopf {
+  display: block;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 10px 16px;
+  border: 1px solid var(--warnung-text);
+  border-radius: 16px;
+  background: var(--weiss);
+  color: var(--warnung-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
 /* Bereich 3: Training des gewählten Tags */
 .training {
-  margin-top: 24px;
+  margin-top: 0;
 }
 
 /* «Heute» oder der Wochentag, einmal über allen Einheiten */
@@ -1801,6 +1850,13 @@ textarea:focus-visible {
 
 .coach-absatz + .coach-absatz {
   margin-top: 8px;
+}
+
+/* Spec 008: «Dein Coach schreibt noch.» an der Stelle des Texts, ruhig und ohne Bewegung */
+.coach-warten {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--nebentext);
 }
 
 .coach-herkunft {

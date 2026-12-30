@@ -1317,3 +1317,14 @@ test('Spec 008: ohne athletedata (mcp ohne callTool) bleibt die Seite wie bisher
   assert.equal(t.hauptknopf().textContent, 'Training ansehen');
   assert.equal(meldungen.mock.callCount(), 0);
 });
+
+test('Spec 008, 8-4: ohne athletedata steht «Garmin ist nicht verbunden.» unter der Woche, die Seite bleibt bedienbar', async () => {
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER });
+  await kurzWarten();
+  const status = t.dokument.getElementById('holen-status');
+  assert.match(status.textContent, /Garmin ist nicht verbunden\. Prüfe athletedata in den Einstellungen von Claude\./);
+  assert.equal(status.finden((e) => e.tagName === 'BUTTON').length, 0, 'kein Knopf');
+  // Bedienbar: das Training lässt sich wie bisher aufklappen
+  t.hauptknopf().click();
+  assert.equal(t.hauptknopf().textContent, 'Training schliessen');
+});

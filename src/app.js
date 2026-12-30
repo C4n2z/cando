@@ -22,9 +22,30 @@ const FAELLE = [
   'normal', 'ohne-tagesform', 'ohne-empfehlung', 'ohne-plan', 'ohne-zustand', 'ohne-kartenwerte',
   'runde-mit-teilen', 'lange-stufe', 'lange-namen', 'runde-mit-koerperbild', 'ohne-schritte', 'gemischt', 'kurs-ohne-schritte', 'zu-neu',
   'kraft-uebungen', 'kraft-vorschlag', 'kraft-schmerzen', 'auswertung', 'auswertung-ohne-bild', 'auswertung-schmerzen',
-  // Spec 008: Holen mit einem erfundenen Nachbau von athletedata
-  'holen',
+  // Spec 008: Holen mit einem erfundenen Nachbau von athletedata und von claude.use("sample")
+  'holen', 'holen-laeuft', 'holen-nicht-verbunden', 'holen-nicht-erlaubt', 'holen-fehler', 'holen-coach-schreibt',
 ];
+
+/**
+ * Nachbau für die Testfälle «holen…» (nur lokal): wie athletedata antwortet und ob der Coach schreibt.
+ * Alle Antworten und der Text sind erfunden. Der Text nutzt nur Zahlen aus den erfundenen Daten.
+ */
+const HOLEN_FAELLE = {
+  holen: {},
+  'holen-laeuft': { haengt: true },
+  'holen-nicht-verbunden': { mcp: false },
+  'holen-nicht-erlaubt': { antworten: { liste: () => { throw { code: 'not_granted' }; } } },
+  'holen-fehler': { antworten: { liste: () => { throw { code: 'upstream_error' }; } } },
+  'holen-coach-schreibt': { coach: { haengt: true } },
+};
+const ERFUNDENER_COACH = {
+  antwort: {
+    absaetze: [
+      'Erfunden: Du bist 46 min ruhig gelaufen, im Schnitt mit 134 bpm. Das passt gut zum Plan.',
+      'Erfunden: Bleib beim nächsten lockeren Lauf genauso ruhig.',
+    ],
+  },
+};
 
 /** Montag der Woche um «iso»: Schlüssel, unter dem die Auswertungen einer Woche geladen werden. */
 const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
@@ -135,10 +156,14 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
       diktat.alleBeenden();
       const daten = testdatenErstellen(heute, fall);
       rueckmeldungen ??= daten.rueckmeldungen;
-      seite = startseiteAufbauen(dokument, { ...daten, rueckmeldungen }, heute, { feedback });
-      if (fall !== 'holen') return;
+      seite = startseiteAufbauen(dokument, { ...daten, rueckmeldungen }, heute, {
+        feedback, holenNochmals: () => holen?.versuchen({ sofort: true }),
+      });
+      if (!Object.hasOwn(HOLEN_FAELLE, fall)) return;
       let auswertungen = daten.auswertungen;
-      const nachbau = garminNachbauErstellen(heute, { zeitgeber: zeitgeberVon(fenster), wartenMs: 800, auswertungen });
+      const nachbau = garminNachbauErstellen(heute, {
+        zeitgeber: zeitgeberVon(fenster), wartenMs: 800, auswertungen, coach: ERFUNDENER_COACH, ...HOLEN_FAELLE[fall],
+      });
       holen = holenErstellen({
         claude: nachbau.claude,
         zeitgeber: zeitgeberVon(fenster),
@@ -153,6 +178,8 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
           auswertungen = [...auswertungen.filter((e) => e.schluessel !== eintrag.schluessel), eintrag];
           seite.auswertungDazu(eintrag);
         },
+        melden: (stand) => seite.holenMelden(stand),
+        coachMelden: (meldung) => seite.coachMelden(meldung),
       });
       holen.versuchen();
     };
@@ -185,6 +212,8 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
     feedback: feedbackVon(speicherer, { jetzt, fenster, diktat }),
     // Spec 007, 7-5: «karten» nur lesen, erst wenn eine Auswertung mit Strecke aufgeht
     kartenHolen: () => kartenLesen(fenster.claude),
+    // Spec 008: «Nochmals versuchen» unter der Woche holt sofort
+    holenNochmals: () => holen.versuchen({ sofort: true }),
   });
   diktatHolen(fenster, diktat);
 
@@ -219,6 +248,8 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
       rueckmeldungen: staende.rueckmeldungen?.schluessel === heute ? staende.rueckmeldungen : null,
     }),
     dazu: (eintrag) => seite.auswertungDazu(eintrag),
+    melden: (stand) => seite.holenMelden(stand),
+    coachMelden: (meldung) => seite.coachMelden(meldung),
   });
   /** Stand merken. Ein stilles Neuladen ohne Änderung meldet nichts, der alte Stand gilt dann weiter. */
   const merken = (art, stand) => {

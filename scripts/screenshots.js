@@ -683,6 +683,33 @@ const ANSICHTEN = [
     schritt: async (tab) => {
       await tab.waitForSelector('.auswertung-knopf');
       await auswertungOeffnen('2026-12-31')(tab);
+      // Spec 008, 8-3: der erfundene Text vom Coach kommt an der Stelle von «Dein Coach schreibt noch.»
+      await tab.waitForSelector('.auswertung .coach-absatz');
+    },
+  },
+  // Spec 008, Teil 8-4: Statuszeile unter der Woche und «Dein Coach schreibt noch.»
+  { name: 'holen-laeuft', fall: 'holen-laeuft', schritt: warten('.holen-satz') },
+  { name: 'holen-nicht-verbunden', fall: 'holen-nicht-verbunden', schritt: warten('.holen-fehler') },
+  { name: 'holen-nicht-erlaubt', fall: 'holen-nicht-erlaubt', schritt: warten('.holen-fehler') },
+  { name: 'holen-fehler', fall: 'holen-fehler', schritt: warten('.holen-knopf') },
+  {
+    name: 'holen-fehler-fokus',
+    fall: 'holen-fehler',
+    schritt: async (tab) => {
+      await tab.waitForSelector('.holen-knopf');
+      // Tastatur: vom Sonntag mit Tab auf «Nochmals versuchen» (die Zeile selbst ist nicht in der Tab-Reihenfolge)
+      await tab.focus('.tag[data-datum="2027-01-03"]');
+      await tab.keyboard.press('Tab');
+      await fokusPruefen(tab, '.holen-knopf', 'holen-fehler-fokus: Fokus liegt nicht auf «Nochmals versuchen»');
+    },
+  },
+  {
+    name: 'holen-coach-schreibt',
+    fall: 'holen-coach-schreibt',
+    schritt: async (tab) => {
+      await tab.waitForSelector('.auswertung-knopf');
+      await auswertungOeffnen('2026-12-31')(tab);
+      await tab.waitForSelector('.auswertung .coach-warten');
     },
   },
   // Kurs mit Auswertung, Mobilität ohne: «Auswertung ansehen» und «Training ansehen» je Hauptaktion ihres Bereichs
