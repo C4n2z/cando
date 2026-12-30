@@ -4,7 +4,8 @@
 // Dazu lädt sie die Rückmeldungen (Spec 006, Abschnitt 4). Das Formular «Feedback» speichert über
 // den Speicherer aus rueckmeldungspeicher.js, im Artefakt in den Datenspeicher, lokal in den Arbeitsspeicher.
 // Fenster, Dokument und Uhr werden übergeben, damit Tests sie nachbauen können.
-import { isoAusDatum } from './datum.js';
+import { auswertungenLesen } from './auswertungspeicher.js';
+import { isoAusDatum, wocheBerechnen } from './datum.js';
 import { diktatErstellen } from './diktat.js';
 import { kopfOhneLiveDaten } from './kopf.js';
 import { planSchluessel } from './plan.js';
@@ -21,6 +22,24 @@ const FAELLE = [
   'runde-mit-teilen', 'lange-stufe', 'lange-namen', 'runde-mit-koerperbild', 'ohne-schritte', 'gemischt', 'kurs-ohne-schritte', 'zu-neu',
   'kraft-uebungen', 'kraft-vorschlag', 'kraft-schmerzen',
 ];
+
+/** Montag der Woche um «iso»: Schlüssel, unter dem die Auswertungen einer Woche geladen werden. */
+const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
+
+/**
+ * Testfall lokal: vom Screenshot-Skript («candoTestfall») oder aus der Adresse («?fall=kraft-vorschlag»),
+ * damit Can ihn mit npm start ansehen kann. Unbekannte Werte gelten als «normal». Im Artefakt zählt
+ * beides nie (dort wird diese Funktion nicht gerufen).
+ */
+function testfallLesen(fenster) {
+  if (FAELLE.includes(fenster?.candoTestfall)) return fenster.candoTestfall;
+  try {
+    const fall = new URLSearchParams(String(fenster?.location?.search ?? '')).get('fall');
+    return FAELLE.includes(fall) ? fall : 'normal';
+  } catch {
+    return 'normal';
+  }
+}
 
 /** Zeitgeber fürs Speichern: der des Fensters, sonst der von JavaScript (lokale Tests). */
 const zeitgeberVon = (fenster) => (typeof fenster?.setTimeout === 'function' ? fenster : globalThis);
@@ -89,7 +108,7 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   });
 
   if (umgebung === 'lokal') {
-    const fall = FAELLE.includes(fenster?.candoTestfall) ? fenster.candoTestfall : 'normal';
+    const fall = testfallLesen(fenster);
     erfundenesZeigen(dokument, true);
     // Rückmeldungen nur im Arbeitsspeicher, am Anfang die erfundenen aus den Testdaten (Spec 006)
     // Gespeichert wird über denselben Speicherer wie im Artefakt.
@@ -196,10 +215,34 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   });
   rueckmeldungLader.laden(heute);
 
+  // Auswertungen (Spec 007, Abschnitt 4): nur lesend, eigener Lader, Schlüssel ist der Montag der Woche.
+  // Ein Fehler lässt das Training stehen. Nichts davon kommt in die Konsole, ausser einem festen Satz.
+  const auswertungLader = planLaderErstellen({
+    lesen: (montag) => auswertungenLesen(fenster.claude, montag),
+    melden: (stand) => {
+      // Während des Ladens bleibt die Kurzfassung stehen, ohne Hinweis
+      if (stand.schluessel !== montagVon(heute) || stand.zustand === 'laden') return;
+      try {
+        seite.auswertungenSetzen(stand);
+        return;
+      } catch {
+        console.error('CanDo: Auswertung lässt sich nicht anzeigen');
+      }
+      try {
+        seite.auswertungenSetzen({ zustand: 'fehler' });
+      } catch {
+        // Der Satz steht schon in der Konsole
+      }
+    },
+    zeitgeber: fenster,
+    zeit: () => jetzt().getTime(),
+  });
+  auswertungLader.laden(montagVon(heute));
+
   // Neuer Tag: Tag wechseln. In einer neuen Woche (oder nach einem Ladefehler) lädt laden() den Plan.
   // Sonst lädt auffrischen() still neu, wenn die letzte Antwort älter als 5 Minuten ist.
   // Die Rückmeldungen laden mit: laden(), solange es für heute keine Antwort gibt (auch nach
-  // einem Fehler), sonst still auffrischen().
+  // einem Fehler), sonst still auffrischen(). Die Auswertungen genauso, pro Woche.
   beimZurueckkehren((neu) => {
     let planNeuGeladen = false;
     if (neu !== heute) {
@@ -208,6 +251,7 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
       planNeuGeladen = lader.laden(schluessel());
     }
     if (!rueckmeldungLader.laden(heute)) rueckmeldungLader.auffrischen(heute);
+    if (!auswertungLader.laden(montagVon(heute))) auswertungLader.auffrischen(montagVon(heute));
     if (!planNeuGeladen) lader.auffrischen(schluessel());
   });
 }

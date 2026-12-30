@@ -1645,3 +1645,65 @@ test('6-7: «Feedback speichern» beim Zuhören wartet auf die letzten Worte, sp
   feedbackKnoepfe(t.dok)[0].click(); // Feedback ändern
   assert.equal(imTraining(t.dok, 'notiz')[0].value, 'Erfunden gesprochen.');
 });
+
+// Spec 007, Teil 7-2: Ein neuer Stand der Auswertungen wartet, solange Formular oder Training offen
+// sind (Abschnitte 1 und 4). Ohne Anzeige der Auswertung (die kommt mit 7-3) sieht man das daran,
+// ob die Einheit neu gebaut wird. Alle Daten sind erfunden.
+test('Spec 007: ohne offenes Formular oder Training baut ein neuer Stand der Auswertungen neu, der Fokus bleibt', () => {
+  const { dok, seite } = mitFeedback();
+  const vorher = ersteZeile(dok);
+  hauptknopf(dok).focus();
+  seite.auswertungenSetzen({ zustand: 'fehler' });
+  assert.notEqual(ersteZeile(dok), vorher, 'neu gebaut');
+  assert.equal(dok.activeElement, hauptknopf(dok), 'Fokus bleibt auf «Training ansehen»');
+  const danach = ersteZeile(dok);
+  seite.auswertungenSetzen({ zustand: 'fehler' });
+  assert.equal(ersteZeile(dok), danach, 'derselbe Fehler baut nichts neu');
+});
+
+test('Spec 007: bei offenem Formular wartet ein neuer Stand der Auswertungen; Formular und Fokus bleiben', () => {
+  const { dok, seite } = mitFeedback();
+  const notiz = formularAusfuellen(dok);
+  notiz.focus();
+  const formular = formulare(dok)[0];
+  seite.auswertungenSetzen({ zustand: 'da', daten: [] });
+  seite.auswertungenSetzen({ zustand: 'fehler' });
+  assert.equal(formulare(dok)[0], formular, 'dasselbe Formular');
+  assert.equal(notiz.value, 'Erfundene Notiz');
+  assert.equal(dok.activeElement, notiz);
+});
+
+test('Spec 007: bei offenem Training wartet ein neuer Stand; nach «Training schliessen» gilt er, Fokus auf dem Knopf', () => {
+  const { dok, seite } = mitFeedback();
+  hauptknopf(dok).click();
+  assert.equal(hauptknopf(dok).textContent, 'Training schliessen');
+  const vorher = ersteZeile(dok);
+  seite.auswertungenSetzen({ zustand: 'fehler' });
+  assert.equal(ersteZeile(dok), vorher, 'solange das Training offen ist, nichts neu');
+  assert.equal(hauptknopf(dok).textContent, 'Training schliessen');
+  hauptknopf(dok).focus();
+  hauptknopf(dok).click();
+  assert.notEqual(ersteZeile(dok), vorher, 'nach dem Schliessen gilt der wartende Stand');
+  assert.equal(hauptknopf(dok).textContent, 'Training ansehen');
+  assert.equal(dok.activeElement, hauptknopf(dok));
+  // Ohne wartenden Stand baut «Training schliessen» nichts neu
+  hauptknopf(dok).click();
+  const offen = ersteZeile(dok);
+  hauptknopf(dok).click();
+  assert.equal(ersteZeile(dok), offen);
+});
+
+test('Spec 007: in einer neuen Woche gilt ein alter Ladefehler der Auswertungen nicht mehr', () => {
+  const { dok, seite } = mitFeedback();
+  seite.auswertungenSetzen({ zustand: 'fehler' });
+  // Gleiche Woche: der Fehler bleibt, derselbe Fehler baut nichts neu
+  seite.heuteSetzen('2027-01-01');
+  const gleicheWoche = ersteZeile(dok);
+  seite.auswertungenSetzen({ zustand: 'fehler' });
+  assert.equal(ersteZeile(dok), gleicheWoche);
+  // Neue Woche: der Stand ist wieder «laden», ein neuer Fehler baut darum neu
+  seite.heuteSetzen('2027-01-04');
+  const neueWoche = ersteZeile(dok);
+  seite.auswertungenSetzen({ zustand: 'fehler' });
+  assert.notEqual(ersteZeile(dok), neueWoche);
+});

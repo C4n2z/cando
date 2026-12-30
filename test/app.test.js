@@ -32,6 +32,7 @@ const schnappschuss = (daten) => Object.freeze({ exists: daten !== null, metadat
  */
 function artefakt(antwort, {
   start = new Date(2026, 11, 31, 9, 0), speicher, rueckmeldungen, schreiben = async () => {}, diktat = null,
+  auswertungen = () => ({ docs: [], metadata: { fromCache: false } }), suche = '',
 } = {}) {
   const genutzt = [];
   let zeit = start.getTime();
@@ -40,22 +41,32 @@ function artefakt(antwort, {
   const gelesen = [];
   const abgefragt = [];
   const geschrieben = [];
+  // Spec 007: Abfragen auf «auswertung» stehen getrennt in «ausgewertet». Ohne Angabe gibt es keine.
+  const ausgewertet = [];
   const db = {
     doc: (schluessel) => ({
       get: async () => { gelesen.push(schluessel); return antwort(schluessel); },
       set: (dokument) => { geschrieben.push({ schluessel, dokument }); return schreiben(schluessel, dokument); },
     }),
   };
-  if (rueckmeldungen) {
-    db.collection = (pfad) => {
+  db.collection = (pfad) => {
+    if (pfad === 'auswertung') {
       const abfrage = {
-        where: (feld, op, wert) => { abgefragt.push(`${pfad} ${feld} ${op} ${wert}`); return abfrage; },
-        get: async () => rueckmeldungen(),
+        where: (feld, op, wert) => { ausgewertet.push(`${pfad} ${feld} ${op} ${wert}`); return abfrage; },
+        get: async () => auswertungen(),
       };
       return abfrage;
+    }
+    // Ohne «rueckmeldungen» scheitert das Lesen der Rückmeldungen wie bisher
+    if (!rueckmeldungen) throw new Error('keine Rückmeldungen im Nachbau');
+    const abfrage = {
+      where: (feld, op, wert) => { abgefragt.push(`${pfad} ${feld} ${op} ${wert}`); return abfrage; },
+      get: async () => rueckmeldungen(),
     };
-  }
+    return abfrage;
+  };
   const fenster = {
+    location: { search: suche },
     claude: {
       use: async (name) => {
         genutzt.push(name);
@@ -73,6 +84,7 @@ function artefakt(antwort, {
     genutzt,
     gelesen,
     abgefragt,
+    ausgewertet,
     geschrieben,
     training: () => dokument.getElementById('training'),
     text: () => dokument.getElementById('training').textContent,
@@ -634,8 +646,10 @@ test('Konsole: scheitert auch der Rückfall, geht kein Fehler nach aussen, nur d
   await warten(); // Plan: Bau und «Plan fehlerhaft» werfen beide
   antworten({ docs: [], metadata: { fromCache: false } });
   await warten(); // Rückmeldungen: Bau und «fehler» werfen beide
+  // Spec 007: Die Auswertungen (leer) kommen vor den Rückmeldungen, auch dort werfen Bau und «fehler»
   assert.deepEqual(meldungen.mock.calls.map((aufruf) => aufruf.arguments), [
-    ['CanDo: Plan lässt sich nicht anzeigen'], ['CanDo: Feedback lässt sich nicht anzeigen'],
+    ['CanDo: Plan lässt sich nicht anzeigen'], ['CanDo: Auswertung lässt sich nicht anzeigen'],
+    ['CanDo: Feedback lässt sich nicht anzeigen'],
   ]);
   assert.deepEqual(ablehnungen, []);
 });
@@ -1194,4 +1208,69 @@ test('Spec 006, Kriterium 2 und 12: nach dem Neuladen ist das Feedback da, mit g
   assert.equal(zweites.geschrieben.length, 1);
   assert.equal(zweites.geschrieben[0].dokument.anstrengung, 5);
   assert.equal(zweites.geschrieben[0].dokument.notiz, 'Getippt erfunden. Gesprochen erfunden.');
+});
+
+// Spec 007, Teil 7-2: Auswertungen laden, nur lesend. Alle Werte sind erfunden.
+test('Spec 007: Auswertungen der Woche beim Start, still beim Zurückkehren und mit dem Plan einer neuen Woche', async () => {
+  let antworten = 0;
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), {
+    rueckmeldungen: LEER,
+    auswertungen: () => { antworten += 1; return LEER(); },
+  });
+  await warten();
+  assert.deepEqual(t.ausgewertet, ['auswertung datum >= 2026-12-28'], 'einmal beim Start, ab Montag der Woche');
+  t.zurueckkehren();
+  await warten();
+  assert.equal(antworten, 1, 'innert 5 Minuten nicht nochmals');
+  t.vorspulen(AUFFRISCHEN_NACH_MS + MINUTE);
+  t.zurueckkehren();
+  await warten();
+  assert.equal(antworten, 2, 'still mit dem Plan neu geladen');
+  // Neuer Tag in derselben Woche: still neu, weil die letzte Antwort älter als 5 Minuten ist
+  t.zeitSetzen(new Date(2027, 0, 1, 7, 0));
+  t.zurueckkehren();
+  await warten();
+  assert.equal(antworten, 3);
+  assert.equal(t.ausgewertet.at(-1), 'auswertung datum >= 2026-12-28', 'dieselbe Woche');
+  // Neue Woche: mit dem Plan der neuen Woche
+  t.zeitSetzen(new Date(2027, 0, 4, 7, 0));
+  t.zurueckkehren();
+  await warten();
+  assert.deepEqual(t.ausgewertet.at(-1), 'auswertung datum >= 2027-01-04');
+  assert.deepEqual(t.geschrieben, [], 'Kriterium 7: nie schreiben');
+});
+
+test('Spec 007: scheitert das Laden der Auswertungen, bleibt das Training nutzbar, das Zurückkehren lädt nochmals', async () => {
+  let versuch = 0;
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), {
+    rueckmeldungen: LEER,
+    auswertungen: () => {
+      versuch += 1;
+      if (versuch === 1) throw new Error('erfundener Fehler');
+      return LEER();
+    },
+  });
+  await warten();
+  assert.equal(t.hauptknopf().textContent, 'Training ansehen', 'das Training bleibt nutzbar');
+  t.zurueckkehren();
+  await warten();
+  assert.equal(versuch, 2, 'ohne Antwort beim Zurückkehren sofort nochmals');
+});
+
+test('Lokal lässt sich der Testfall über die Adresse wählen (?fall=…), unbekannte gelten als «normal»', () => {
+  const vorschlagSichtbar = (suche) => {
+    const dokument = dokumentErstellen(kennungenAus(geruest));
+    appStarten({ dokument, fenster: { location: { search: suche } }, jetzt: () => new Date(2026, 11, 31, 9, 0) });
+    dokument.getElementById('woche').children.find((k) => k.getAttribute('data-datum') === '2026-12-29').click();
+    return dokument.getElementById('training').textContent.includes('Kraft: Ganzkörper');
+  };
+  assert.equal(vorschlagSichtbar('?fall=kraft-vorschlag'), true);
+  assert.equal(vorschlagSichtbar('?fall=<erfunden>'), false);
+  assert.equal(vorschlagSichtbar(''), false);
+});
+
+test('Im Artefakt zählt der Testfall aus der Adresse nie', async () => {
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, suche: '?fall=kraft-vorschlag' });
+  await warten();
+  assert.doesNotMatch(t.dokument.body.textContent, /Ganzkörper|Schwellenlauf/, 'im Artefakt nie Testdaten');
 });
