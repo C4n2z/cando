@@ -63,8 +63,8 @@ function holenMit({ lage = {}, plan, rueckmeldungen = [], ...nachbauOptionen } =
         return {
           doc: (s) => {
             const d = ns.doc(s);
-            // Nur get und set gibt es: update oder delete würden hier scheitern
-            return { get: zaehlen(d.get), set: zaehlen(d.set) };
+            // Nur get, set und update (Text vom Coach, coachfragen.js) gibt es: delete würde hier scheitern
+            return { get: zaehlen(d.get), set: zaehlen(d.set), update: zaehlen(d.update) };
           },
         };
       }
@@ -125,12 +125,19 @@ test('Kriterium 1: beim nächsten Öffnen gibt es für ein gespeichertes Trainin
   await zweites.holen.versuchen();
   assert.equal(zweites.nachbau.aufrufe.filter((a) => a === WERKZEUGE.detail || a === WERKZEUGE.verlauf).length, 0);
   assert.equal(zweites.nachbau.gespeichert.size, 0);
-  // Fehlt in der Woche gar nichts mehr, gibt es überhaupt keinen Aufruf
+  // Fehlt in der Woche gar nichts mehr, gibt es keinen Aufruf bei Garmin. Der Text vom Coach ist
+  // aber noch «offen» (8-3): Darum fragt die App nach «sample». Hier gibt es keins, also bleibt alles.
   const plan = { schema: 1, einheiten: [{ datum: HEUTE, id: 'erfunden-locker', art: 'lauf', titel: 'Lockerer Lauf', dauerMin: 45 }] };
   const drittes = holenMit({ auswertungen: gespeichert, plan });
   await drittes.holen.versuchen();
   assert.deepEqual(drittes.nachbau.aufrufe, []);
-  assert.deepEqual(drittes.genutzt, []);
+  assert.deepEqual(drittes.genutzt, ['sample']);
+  // Ist der Text fertig, gibt es überhaupt keinen Aufruf
+  const fertig = gespeichert.map((e) => ({ ...e, daten: { ...e.daten, coachStand: 'fertig', coach: ['Erfunden.'] } }));
+  const viertes = holenMit({ auswertungen: fertig, plan });
+  await viertes.holen.versuchen();
+  assert.deepEqual(viertes.nachbau.aufrufe, []);
+  assert.deepEqual(viertes.genutzt, []);
 });
 
 test('Kriterium 4: nie überschreiben, wenn schon ein Dokument da ist (zweites Gerät)', async () => {

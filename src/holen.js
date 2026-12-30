@@ -8,6 +8,7 @@
 //   «karten».
 // - Nichts aus Antworten oder Fehlern kommt in die Konsole.
 import { auswertungPruefen } from './auswertung.js';
+import { coachFragenErstellen } from './coachfragen.js';
 import { istDatum } from './datum.js';
 import {
   abtastSekunden, aktivitaetenLesen, artAusDetail, auswertungBauen, MINDESTDAUER_SEK, payloadLesen,
@@ -84,7 +85,7 @@ function sicher(funktion, wert) {
  *   Mit «sofort» (nach «Nochmals versuchen») auch früher, und «holt» kommt gleich.
  */
 export function holenErstellen({
-  claude, zeitgeber = globalThis, jetzt = () => new Date(), lage, dazu = () => {}, melden = () => {},
+  claude, zeitgeber = globalThis, jetzt = () => new Date(), lage, dazu = () => {}, melden = () => {}, coachMelden = () => {},
 }) {
   let laeuft = false;
   let letzterVersuch = null;
@@ -97,6 +98,10 @@ export function holenErstellen({
   const ohneEinheit = new Set();
   // Tage mit mehr als 4 Trainings: Sie werden nicht geholt (siehe ganzeTage), bis zum Neuladen.
   const zuVoll = new Set();
+  // Text vom Coach (8-3): eigenes Modul, es teilt die Frist und die selbst geschriebenen Dokumente
+  const coach = coachFragenErstellen({
+    claude, mitFrist: (arbeit) => mitFrist(arbeit), jetzt, eigene, dazu: (eintrag) => sicher(dazu, eintrag), melden: coachMelden,
+  });
 
   /**
    * Höchstens 4 Trainings, aber nur ganze Tage, das neueste zuerst. Sonst könnte das passende Training
@@ -252,19 +257,8 @@ export function holenErstellen({
     }
   }
 
-  async function durchgang(stand, sofort) {
-    // Ein Plan, der sich nicht lesen lässt, heisst: nichts zu holen (die Seite zeigt «Plan fehlerhaft»)
-    let offene = [];
-    try {
-      offene = offeneEinheiten({
-        plan: stand.plan.daten, heuteIso: stand.heuteIso, auswertungen: stand.auswertungen, eigene,
-      });
-    } catch {
-      offene = [];
-    }
-    // Fehlt nichts, gibt es keinen Aufruf. Das zählt auch nicht als Versuch.
-    if (offene.length === 0) return;
-    laeuft = true;
+  /** Holen bei Garmin mit «holt» nach einer Sekunde und der Meldung am Ende. Wirft nie. */
+  async function garminTeil(offene, stand, sofort) {
     letzterVersuch = jetzt().getTime();
     let uhr = null;
     try {
@@ -279,6 +273,32 @@ export function holenErstellen({
       }
     } finally {
       if (uhr !== null) zeitgeber.clearTimeout(uhr);
+    }
+  }
+
+  /**
+   * Ein Durchgang: zuerst holen (nur wenn «garminErlaubt»), danach im selben Durchgang die Texte vom
+   * Coach (8-3). Fehlt nichts und ist kein Text offen, gibt es keinen Aufruf. Das zählt auch nicht
+   * als Versuch. Solange er läuft, beginnt kein zweiter.
+   */
+  async function durchgang(stand, sofort, garminErlaubt) {
+    // Ein Plan, der sich nicht lesen lässt, heisst: nichts zu holen (die Seite zeigt «Plan fehlerhaft»)
+    let offene = [];
+    if (garminErlaubt) {
+      try {
+        offene = offeneEinheiten({
+          plan: stand.plan.daten, heuteIso: stand.heuteIso, auswertungen: stand.auswertungen, eigene,
+        });
+      } catch {
+        offene = [];
+      }
+    }
+    if (offene.length === 0 && coach.kandidaten(stand).length === 0) return;
+    laeuft = true;
+    try {
+      if (offene.length > 0) await garminTeil(offene, stand, sofort);
+      await coach.fragen(stand);
+    } finally {
       laeuft = false;
     }
   }
@@ -298,8 +318,10 @@ export function holenErstellen({
     if (stand?.plan?.zustand !== 'da' || stand.auswertungen?.zustand !== 'da' || !Array.isArray(stand.auswertungen.daten)) {
       return Promise.resolve();
     }
-    if (!sofort && letzterVersuch !== null && jetzt().getTime() - letzterVersuch < NEU_HOLEN_NACH_MS) return Promise.resolve();
-    return durchgang(stand, sofort).catch(() => {
+    // Vor Ablauf der 5 Minuten wird nicht geholt, ein offener Text vom Coach darf aber kommen
+    // (zum Beispiel, wenn die Rückmeldungen erst nach dem Holen geladen sind)
+    const garminErlaubt = sofort || letzterVersuch === null || jetzt().getTime() - letzterVersuch >= NEU_HOLEN_NACH_MS;
+    return durchgang(stand, sofort, garminErlaubt).catch(() => {
       console.error('CanDo: Neue Trainings lassen sich nicht holen');
     });
   }
