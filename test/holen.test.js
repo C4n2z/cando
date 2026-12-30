@@ -106,12 +106,13 @@ test('Kriterium 1: ein Lauf von heute wird gespeichert und gemeldet, ohne dass C
   assert.ok(dokument.verlauf.puls.length > 2 && dokument.verlauf.pace.length > 2);
   assert.ok(dokument.strecke.breite.length > 2);
   assert.equal(dokument.zonen.length, 5);
-  // Geschätzte Pace im Plan: nur das Pulsziel
-  assert.deepEqual(dokument.ziel, { puls: { von: 130, bis: 145 } });
+  // Auch die geschätzte Pace im Plan wird zum Ziel (Entscheid von Can)
+  assert.deepEqual(dokument.ziel, { puls: { von: 130, bis: 145 }, pace: { vonSek: 340, bisSek: 360 } });
   assert.deepEqual(t.dazu, [{ schluessel: SCHLUESSEL, daten: dokument }]);
   assert.deepEqual(t.meldungen, [{ zustand: 'still' }]);
-  // Der Spaziergang passt zu keiner Einheit: nicht gespeichert
+  // Der Spaziergang wird nie einzeln abgefragt und nicht gespeichert
   assert.equal(t.nachbau.gespeichert.size, 1);
+  assert.equal(t.nachbau.aufrufe.filter((a) => a === WERKZEUGE.detail).length, 1);
 });
 
 test('Kriterium 1: beim nächsten Öffnen gibt es für ein gespeichertes Training keinen Aufruf mehr', async () => {
@@ -212,6 +213,27 @@ test('Kriterium 8: höchstens 4 Trainings pro Öffnen, nur ganze Tage, das neues
   assert.equal(t.gleichzeitig(), 1);
 });
 
+test('Spaziergänge und Wanderungen zählen nicht zu den 4 Trainings und werden nie einzeln abgefragt', async () => {
+  // Erfunden: heute ein Lauf und fünf Spaziergänge oder Wanderungen. Ohne sie zu zählen, ist der Tag nicht zu voll.
+  const gehen = (nummer, typ) => ({
+    activityId: 60000000000 + nummer, activityType: typ, local_date: HEUTE, startTimeInSeconds: 1000 + nummer, durationInSeconds: 1800,
+  });
+  const activities = [
+    lauf(1, HEUTE, 500, 2700), gehen(1, 'WALKING'), gehen(2, 'HIKING'), gehen(3, 'casual_walking'), gehen(4, 'Hike'), gehen(5, 'WALKING'),
+  ];
+  const eingaben = [];
+  const t = holenMit({ antworten: { liste: { activities } } });
+  const echtesUse = t.nachbau.claude.use;
+  t.nachbau.claude.use = async (name) => {
+    const ns = await echtesUse(name);
+    if (name !== 'mcp') return ns;
+    return { callTool: (server, werkzeug, eingabe) => { eingaben.push({ werkzeug, eingabe }); return ns.callTool(server, werkzeug, eingabe); } };
+  };
+  await t.holen.versuchen();
+  assert.deepEqual(eingaben.filter((e) => e.werkzeug === WERKZEUGE.detail).map((e) => e.eingabe.source_activity_id), ['30000000001']);
+  assert.deepEqual([...t.nachbau.gespeichert.keys()], [SCHLUESSEL]);
+});
+
 test('Kriterium 8: ein Tag mit mehr als 4 Trainings wird nie angeschnitten, sondern ausgelassen', async () => {
   // Erfunden: der Hauptlauf am Morgen und vier kurze Läufe danach. Die vier neuesten allein hätten
   // einen kurzen Lauf zur Einheit gemacht, für immer.
@@ -297,9 +319,8 @@ test('Kriterium 9: nur die drei lesenden Werkzeuge von athletedata, mit den Eing
   await t.holen.versuchen();
   assert.ok(eingaben.every((e) => e.server === ATHLETEDATA && WERKZEUG_NAMEN.includes(e.werkzeug)));
   assert.deepEqual(eingaben[0].eingabe, { start_date: '2026-12-28', end_date: HEUTE, limit: 50 });
-  // Das neueste zuerst: der Spaziergang, dann der Lauf
+  // Nur der Lauf: Der Spaziergang wird nie einzeln abgefragt (Entscheid von Can)
   assert.deepEqual(eingaben.filter((e) => e.werkzeug === WERKZEUGE.detail).map((e) => e.eingabe), [
-    { source_activity_id: '11111111112', source: 'garmin' },
     { source_activity_id: '11111111111', source: 'garmin' },
   ]);
   assert.deepEqual(eingaben.find((e) => e.werkzeug === WERKZEUGE.verlauf).eingabe, {

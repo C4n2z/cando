@@ -11,7 +11,7 @@ import { auswertungPruefen } from './auswertung.js';
 import { istDatum } from './datum.js';
 import {
   abtastSekunden, aktivitaetenLesen, artAusDetail, auswertungBauen, MINDESTDAUER_SEK, payloadLesen,
-  verlaufLesen, verlaufStatus,
+  spaziergang, verlaufLesen, verlaufStatus,
 } from './garmin.js';
 import { rueckmeldungPruefen } from './rueckmeldung.js';
 import { istObjekt } from './schritt.js';
@@ -207,7 +207,8 @@ export function holenErstellen({
     const offeneTage = new Set(tage);
     const verwendet = verwendeteIds(stand.auswertungen, eigene);
     const kandidaten = ganzeTage(liste
-      .filter((a) => offeneTage.has(a.datum) && !zuVoll.has(a.datum) && a.dauerSek >= MINDESTDAUER_SEK && !verwendet.has(a.id) && !ohneEinheit.has(a.id))
+      // Spaziergänge und Wanderungen fallen vorher weg: Sie zählen nicht zu den 4 und werden nie einzeln abgefragt
+      .filter((a) => !spaziergang(a) && offeneTage.has(a.datum) && !zuVoll.has(a.datum) && a.dauerSek >= MINDESTDAUER_SEK && !verwendet.has(a.id) && !ohneEinheit.has(a.id))
       .sort((a, b) => b.start - a.start || (a.id < b.id ? 1 : -1)));
     if (kandidaten.length === 0) return;
 
