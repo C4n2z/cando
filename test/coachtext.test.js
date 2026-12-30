@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { auswertungPruefen } from '../src/auswertung.js';
 import {
   AUSWEICH_UNKLAR, KEINE_MESSUNG, SCHMERZ_SATZ, coachDatenBestimmen, coachFrageBauen, coachTextPruefen,
-  erlaubteZahlen, gemachtBestimmen, rueckmeldungFuerEinheit, schmerzenFuerCoach, zahlenImText,
+  erlaubteZahlen, gemachtBestimmen, rueckmeldungFuerEinheit, schmerzenFuerCoach, unklareZahlwoerter, zahlenImText,
 } from '../src/coachtext.js';
 import { rueckmeldungPruefen } from '../src/rueckmeldung.js';
 
@@ -209,4 +209,19 @@ test('Regel 6: Schmerzen zählen bei «ja» und «unklar», auch aus einem ander
   // Das Feedback zu dieser Einheit lässt sich nicht lesen: Schmerzen unbekannt
   assert.equal(frage([{ schluessel: `rueckmeldung/${HEUTE}_erfunden-locker`, daten: { schema: 1, datum: 'kaputt' } }]), true);
   assert.equal(rueckmeldungFuerEinheit({ eintraege: [eintrag(HEUTE, 'erfunden-locker', { anstrengung: 3 })], datum: HEUTE, id: 'erfunden-locker' }).anstrengung, 3);
+});
+
+test('unklareZahlwoerter: nicht sauber erkannte Zahlwörter verwerfen den Text, Alltagswörter nicht', () => {
+  for (const wort of ['zweihundert', 'einhundertzwanzig', 'dreizehnten', 'achtzehnte', 'dreissigsten', 'eineinhalb',
+    'anderthalb', 'dreifach', 'Vierer', 'Zehnminutenlauf', 'Viertelstunde']) {
+    assert.deepEqual(unklareZahlwoerter(`Erfunden: ${wort} Mal ruhig.`), [wort.toLowerCase()], wort);
+  }
+  // Sauber erkannte Zahlwörter und Alltagswörter gehören nicht dazu
+  assert.deepEqual(unklareZahlwoerter('Vier Runden, zweimal, im dritten Abschnitt, zweiundzwanzig, zehn'), []);
+  assert.deepEqual(unklareZahlwoerter('Achte auf die Haltung, ohne Zweifel, ein Zweig, achtsam, Nacht, gemacht, helfen.'), []);
+  // In der Prüfung: ein unklares Zahlwort verwirft den Text, auch wenn sonst alles stimmt
+  const daten = 'Dauer: 46 min\nPuls im Schnitt: 134 bpm';
+  assert.ok(coachTextPruefen({ absaetze: ['Erfunden: 46 min ruhig mit 134 bpm.'] }, { daten, schmerzen: false }));
+  assert.equal(coachTextPruefen({ absaetze: ['Erfunden: 46 min ruhig, mach das dreifach.'] }, { daten, schmerzen: false }), null);
+  assert.equal(coachTextPruefen({ absaetze: ['Erfunden: Lauf zweihundert Meter locker aus.'] }, { daten, schmerzen: false }), null);
 });

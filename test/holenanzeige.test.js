@@ -150,7 +150,27 @@ test('Kommt kein Text: «Dein Coach hat gerade keinen Text.» bis zum Zuklappen,
   assert.equal(alle(offen(), 'coach').length, 0);
 });
 
-test('Offenes Training wartet: «schreibt» baut nichts neu, solange die Schritte offen sind', () => {
+test('Offenes Training und offenes Formular warten: «schreibt» und «fertig» bauen erst danach neu', () => {
+  for (const art of ['training', 'formular']) {
+    const { dok, seite } = aufbauen();
+    seite.auswertungDazu({ schluessel: SCHLUESSEL, daten: geholt() });
+    alle(training(dok), 'auswertung-knopf')[0].click();
+    const oeffnen = art === 'training'
+      ? training(dok).finden((e) => e.getAttribute('data-fokus') === 'training')[0]
+      : alle(alle(training(dok), 'auswertung')[0], 'feedback-knopf')[0];
+    oeffnen.click();
+    const offen = art === 'training' ? dok.getElementById('schritte') : alle(training(dok), 'formular')[0];
+    assert.ok(offen, art);
+    if (art === 'training') assert.equal(offen.hidden, false);
+    const vorher = alle(training(dok), 'auswertung')[0];
+    seite.coachMelden({ schluessel: SCHLUESSEL, zustand: 'schreibt' });
+    assert.equal(alle(training(dok), 'auswertung')[0], vorher, `${art}: nichts neu gebaut`);
+    assert.equal(alle(training(dok), 'coach-warten').length, 0, art);
+    if (art === 'formular') assert.equal(alle(training(dok), 'formular')[0], offen, 'das Formular bleibt');
+  }
+});
+
+test('Fremde und kaputte Meldungen an coachMelden ändern nichts', () => {
   const { dok, seite } = aufbauen();
   seite.auswertungDazu({ schluessel: SCHLUESSEL, daten: geholt() });
   alle(training(dok), 'auswertung-knopf')[0].click();

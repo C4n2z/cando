@@ -247,6 +247,21 @@ function zahlwortWert(wort) {
   return null;
 }
 
+// Wörter, die mit einem Zahlstamm beginnen («zweihundert», «dreizehnten», «Viertelstunde», «dreifach»,
+// «eineinhalb»). Erkennt zahlwortWert sie nicht sauber, wird der Text verworfen: lieber kein Text als
+// ein falscher. Bewusste Ausnahmen: «ein/eine/einmal», «erste» und die Wörter in KEIN_ZAHLWORT.
+const ZAHLSTAMM = /^(zwei|zwo|drei|vier|fünf|fuenf|sechs|sieben|acht|neun|zehn|elf|zwölf|zwoelf|hundert|tausend|eineinhalb|anderthalb|einhundert|eintausend|einund)/;
+const KEIN_ZAHLWORT = /^(achte|achten|achtest|achtet|achtung|achtsam[a-zäöüß]*|achtlos[a-zäöüß]*|zweifel[a-zäöüß]*|zweig[a-zäöüß]*|dreist[a-zäöüß]*|elfe|elfen)$/;
+
+/**
+ * Wörter mit Zahlstamm, die keine sauber erkannte Zahl sind («zweihundert», «Zehnminutenlauf»).
+ * Ein solches Wort im Text vom Coach verwirft ihn.
+ */
+export function unklareZahlwoerter(text) {
+  return String(text).toLowerCase().split(/[^a-zäöüß]+/)
+    .filter((wort) => ZAHLSTAMM.test(wort) && zahlwortWert(wort) === null && !KEIN_ZAHLWORT.test(wort));
+}
+
 /** Zeit «6:05», «1:02:13» in fester Form (führende Nullen ab dem zweiten Teil), sonst null. */
 function zeitForm(teile) {
   if (teile.length < 2 || teile.length > 3) return null;
@@ -330,6 +345,7 @@ export function coachTextPruefen(antwort, { daten, schmerzen }) {
   if (texte.some((text) => text === '' || [...text].length > COACH_ZEICHEN_HOECHSTENS)) return null;
   const erlaubt = erlaubteZahlen(daten);
   if (texte.some((text) => zahlenImText(text).some((zahl) => !erlaubt.has(zahl)))) return null;
+  if (texte.some((text) => unklareZahlwoerter(text).length > 0)) return null;
   if (schmerzen && !PAUSE_ODER_ABKLAEREN.test(texte.join(' '))) return null;
   return coachPruefen(texte);
 }
