@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { auswertungPruefen, auswertungSchluessel } from '../src/auswertung.js';
 import {
   abtastSekunden, aktivitaetenLesen, artAusDetail, artBestimmen, auswertungBauen, garminIdPruefen,
-  kmAusRunden, ortAusName, paceAusKmh, payloadLesen, verlaufLesen, verlaufStatus, zeitInSekunden,
+  kmAusRunden, ortAusName, paceAusKmh, payloadLesen, spaziergang, verlaufLesen, verlaufStatus, zeitInSekunden,
   zielBestimmen, zonenAusUhr,
 } from '../src/garmin.js';
 
@@ -247,12 +247,30 @@ test('zielBestimmen: kein Ziel, wenn der längste Schritt kürzer als die Hälft
   }
 });
 
-test('zielBestimmen: geschätzte Pace, einzelner Puls, Teile und Gleichstand ergeben kein Ziel', () => {
-  // Geschätzte Pace wird nie ein festes Ziel, der Puls bleibt
+test('zielBestimmen: geschätzte Pace wird zum Ziel wie eine feste (Entscheid von Can)', () => {
+  // Can sieht den Bereich im Plan, darum gehört er in die Kurve: «geschaetzt» spielt keine Rolle
   assert.deepEqual(zielBestimmen(einheit({
     schritte: [{ dauerMin: 60, pace: { vonSek: 340, bisSek: 360, geschaetzt: true }, puls: { von: 125, bis: 145 } }],
-  })).ziel, { puls: { von: 125, bis: 145 } });
-  assert.equal(zielBestimmen(einheit({ schritte: [{ dauerMin: 60, pace: { vonSek: 340, bisSek: 360, geschaetzt: true } }] })), null);
+  })).ziel, { puls: { von: 125, bis: 145 }, pace: { vonSek: 340, bisSek: 360 } });
+  assert.deepEqual(
+    zielBestimmen(einheit({ schritte: [{ dauerMin: 60, pace: { vonSek: 340, bisSek: 360, geschaetzt: true } }] })).ziel,
+    zielBestimmen(einheit({ schritte: [{ dauerMin: 60, pace: { vonSek: 340, bisSek: 360 } }] })).ziel,
+  );
+  // Auch geschätzt: ein einzelner Wert ist kein Bereich
+  assert.equal(zielBestimmen(einheit({ schritte: [{ dauerMin: 60, pace: { vonSek: 340, geschaetzt: true } }] })), null);
+});
+
+test('spaziergang: «walk» und «hik» in der Art der Liste, ohne Gross- und Kleinschreibung und Trennzeichen', () => {
+  for (const typ of ['WALKING', 'walking', 'Casual_Walking', 'HIKING', 'Hike', 'speed-walking', 'TREADMILL_WALK']) {
+    assert.equal(spaziergang({ typ }), true, typ);
+  }
+  for (const typ of ['RUNNING', 'HIIT', 'STRENGTH_TRAINING', 'INDOOR_ROWING', '', undefined]) {
+    assert.equal(spaziergang({ typ }), false, String(typ));
+  }
+  assert.equal(spaziergang(null), false);
+});
+
+test('zielBestimmen: einzelner Puls, Teile und Gleichstand ergeben kein Ziel', () => {
   // Ein einzelner Pulswert ist kein Bereich
   assert.equal(zielBestimmen(einheit({ schritte: [{ dauerMin: 60, puls: { von: 140 } }] })), null);
   // Ein Schritt nur mit Teilen hat keine eigene Dauer, Teile werden nicht gelesen

@@ -8,6 +8,7 @@ import { kurveElement, streckeElement } from './auswertungsgrafik.js';
 import { BELASTUNG_SATZ } from './belastung.js';
 import { doppelteIds, erledigtBestimmen, feedbackKnopfBestimmen } from './formular.js';
 import { formularErstellen } from './formularansicht.js';
+import { coachWartetElement, holenStatusBauen } from './holenanzeige.js';
 import { rueckmeldungenOrdnen } from './vorschlag.js';
 import {
   GEWICHTE_LADEFEHLER, VORSCHLAG_WORT, anzeigenMitVorschlag, schmerzHinweisBestimmen, uebungOhneGewicht,
@@ -238,7 +239,8 @@ function coachElement(dokument, coach) {
  * die Zahlen, der Knopf «Auswertung ansehen» und darunter die Auswertung zum Aufklappen mit Puls,
  * Zonen, Pace, Coach und Feedback. Zugeklappt steht das Feedback zurückhaltend unter dem Knopf, aufgeklappt nur
  * am Ende der Auswertung, dort als Hauptaktion. Der Knopf bleibt beim Auf- und Zuklappen am Ort.
- * «auswertung»: { anzeige, kennung, offen, zurueck, umschalten, karten, karteGezeigt }. zurueck: ein
+ * «auswertung»: { anzeige, kennung, offen, zurueck, umschalten, karten, karteGezeigt, coachWartet }.
+ * coachWartet: «schreibt» oder «ohne-text», solange der Text vom Coach fehlt (Spec 008), sonst null. zurueck: ein
  * Formular ist offen. karten: geprüfte Kartenbilder oder null. karteGezeigt(element): die offene Karte
  * meldet sich, damit sie neu gezeichnet wird, wenn die Kartenbilder kommen (Spec 007, 7-5).
  */
@@ -271,6 +273,8 @@ function auswertungTeile(dokument, auswertung, { mitTitel, feedback }) {
   if (anzeige.zonen) inhalt.append(zonenElement(dokument, anzeige.zonen));
   if (anzeige.pace) inhalt.append(kurveElement(dokument, anzeige.pace));
   if (anzeige.coach) inhalt.append(coachElement(dokument, anzeige.coach));
+  // Spec 008: Solange der Text vom Coach fehlt, an seiner Stelle «Dein Coach schreibt noch.»
+  else if (auswertung.coachWartet) inhalt.append(coachWartetElement(dokument, auswertung.coachWartet));
   teile.push(inhalt);
   const feedbackTeile = feedback?.teile ?? [];
   if (offen) {
@@ -817,10 +821,13 @@ const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
  *   und die Kennung des Formulars, verwerfen(schluessel) kommt nach «Verwerfen» in der Nachfrage.
  *   diktat ist der Verteiler aus diktat.js für «Notiz sprechen», touch() sagt, ob das Gerät Touch hat.
  *   kartenHolen liest die Kartenbilder aus «karten» (Spec 007, 7-5). Ohne steht die Linie allein.
+ *   holenNochmals holt nach «Nochmals versuchen» unter der Woche sofort neue Trainings (Spec 008).
  * @returns {{ planSetzen: (stand: object) => void, heuteSetzen: (iso: string) => void,
  *   rueckmeldungenSetzen: (stand: object) => void, gespeichertMelden: (meldung: object) => void,
  *   speicherMelden: (meldung: object) => void, auswertungenSetzen: (stand: object) => void,
- *   auswertungDazu: (eintrag: { schluessel: string, daten: object }) => void }}
+ *   auswertungDazu: (eintrag: { schluessel: string, daten: object }) => void,
+ *   holenMelden: (stand: object) => void, coachMelden: (meldung: object) => void }}
+ *   holenMelden und coachMelden bekommen die Meldungen aus holen.js (Spec 008, Abschnitt 6).
  *   planSetzen bekommt den Zustand vom Lader. Mit «hintergrund: true» (stilles Neuladen)
  *   bleiben auch offene Schritte offen. Gewählter Tag, «Kurs fällt aus?» und Fokus bleiben immer,
  *   solange es sie im Neubau noch gibt. heuteSetzen wechselt auf einen neuen Tag.
@@ -830,7 +837,9 @@ const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
  *   Ist ein Formular offen, merken sich planSetzen und heuteSetzen den neuen Stand nur. Gebaut wird
  *   erst, wenn es gespeichert oder geschlossen ist. Bei rueckmeldungenSetzen bleibt es stehen.
  */
-export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () => {}, feedback = null, kartenHolen = null } = {}) {
+export function startseiteErstellen(dokument, heuteStart, kopf, {
+  nochmals = () => {}, feedback = null, kartenHolen = null, holenNochmals = () => {},
+} = {}) {
   let heuteIso = heuteStart;
   let stand = { zustand: 'laden' };
   let wochenplan = wochenplanAus(stand, heuteIso);
@@ -872,7 +881,14 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   let kartenLaedt = false;
   let kartenVersuchen = true;
   const kartenGezeigt = new Set();
+  // Spec 008: Text vom Coach in Arbeit («schreibt») und ohne Text, bis die Auswertung zugeklappt
+  // wird («ohneText»). Schlüssel wie bei auswertungenOffen: «<datum>_<id>».
+  const coachSchreibt = new Set();
+  const coachOhneText = new Set();
+  // Nach «Nochmals versuchen» folgt der Fokus der Statuszeile, bis eine Antwort da ist
+  let holenFokusFolgen = false;
   const zeile = dokument.getElementById('tageszeile');
+  const status = dokument.getElementById('holen-status');
   const woche = dokument.getElementById('woche');
   const bereich = dokument.getElementById('training');
 
@@ -1091,12 +1107,25 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       offen: auswertungenOffen.has(schluessel),
       zurueck: formular !== null,
       umschalten: () => auswertungUmschalten(schluessel),
+      coachWartet: coachWartetBestimmen(schluessel),
       karten: kartenGeprueft,
       karteGezeigt: (karte) => {
         kartenGezeigt.add(karte);
         kartenLaden();
       },
     };
+  }
+
+  /** «schreibt» oder «ohne-text», solange der Text vom Coach fehlt, sonst null (Spec 008, Abschnitt 6). */
+  function coachWartetBestimmen(schluessel) {
+    if (coachSchreibt.has(schluessel)) return 'schreibt';
+    return coachOhneText.has(schluessel) ? 'ohne-text' : null;
+  }
+
+  /** Zugeklappt: Kam kein Text, ist «Dein Coach» beim nächsten Aufklappen weg. */
+  function auswertungZu(schluessel) {
+    auswertungenOffen.delete(schluessel);
+    coachOhneText.delete(schluessel);
   }
 
   /**
@@ -1141,14 +1170,14 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       nachFrage({
         block: 'center',
         tun: () => {
-          auswertungenOffen.delete(schluessel);
+          auswertungZu(schluessel);
           formularSchliessen(schritteOffen());
           fokusNach(fokus);
         },
       });
       return;
     }
-    auswertungenOffen.delete(schluessel);
+    auswertungZu(schluessel);
     jetzt();
   }
 
@@ -1291,6 +1320,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     gewaehlterTag = iso;
     // Wie die Schritte sind Auswertungen nach dem Wechsel des Tags zu
     auswertungenOffen.clear();
+    coachOhneText.clear();
     const gemerkt = ausFrage ? { element: dokument.activeElement, kennung: `tag:${iso}` } : fokusMerken();
     if (neubauWartet) {
       formularSchliessen(false);
@@ -1357,6 +1387,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     heuteIso = iso;
     gewaehlterTag = iso;
     auswertungenOffen.clear();
+    coachOhneText.clear();
     dokument.getElementById('datum').textContent = datumLang(iso);
     neuBauen(false);
     fokusZurueck(gemerkt);
@@ -1448,6 +1479,60 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     if (bisher.zustand === 'da') auswertungenSetzen(bisher);
   }
 
+  /**
+   * Stand des Holens (Spec 008, Abschnitt 6): { zustand: 'holt' | 'still' | 'fehler', grund }. Er steht
+   * in der Zeile unter der Woche, für alle Tage gleich. Die Zeile ist immer da und 32 px hoch, nichts
+   * springt; nur der Fehlerkasten macht sie höher. Den Fokus nimmt sie nur nach «Nochmals versuchen»:
+   * Dann geht er auf die Zeile und, kommt wieder ein Fehler mit Knopf, auf den neuen Knopf.
+   */
+  function holenMelden(stand) {
+    if (!status) return;
+    const aktiv = dokument.activeElement;
+    const folgen = holenFokusFolgen && (aktiv === status || status.contains(aktiv) || aktiv === null || aktiv === dokument.body);
+    const neu = holenStatusBauen(dokument, stand, holenNochmalsVersuchen);
+    status.classList.toggle('holen-status--fehler', neu.fehler);
+    status.replaceChildren(...neu.teile);
+    if (!folgen) {
+      holenFokusFolgen = false;
+      return;
+    }
+    if (neu.knopf) neu.knopf.focus();
+    else status.focus();
+    if (stand?.zustand !== 'holt') holenFokusFolgen = false;
+  }
+
+  /** «Nochmals versuchen» unter der Woche: Fokus auf die Zeile, damit er nicht verloren geht, dann holen. */
+  function holenNochmalsVersuchen() {
+    holenFokusFolgen = true;
+    status.focus();
+    holenNochmals();
+  }
+
+  /**
+   * Text vom Coach (Spec 008, Abschnitt 6): { schluessel: «auswertung/<datum>_<id>», zustand:
+   * 'schreibt' | 'fertig' | 'ohne-text' }. Gebaut wird nur, wenn diese Auswertung offen ist und weder
+   * Formular noch Training offen sind (wie in Spec 007). Der Fokus bleibt, nichts scrollt.
+   */
+  function coachMelden(meldung) {
+    const treffer = typeof meldung?.schluessel === 'string' ? /^auswertung\/(.+)$/.exec(meldung.schluessel) : null;
+    if (treffer === null) return;
+    const schluessel = treffer[1];
+    if (meldung.zustand === 'schreibt') {
+      coachSchreibt.add(schluessel);
+      coachOhneText.delete(schluessel);
+    } else if (meldung.zustand === 'fertig' || meldung.zustand === 'ohne-text') {
+      if (!coachSchreibt.delete(schluessel)) return;
+      // Kam kein Text, bleibt der Teil in der offenen Auswertung bis zum Zuklappen stehen
+      if (meldung.zustand === 'ohne-text' && auswertungenOffen.has(schluessel)) coachOhneText.add(schluessel);
+    } else {
+      return;
+    }
+    if (!auswertungenOffen.has(schluessel) || formular !== null || schritteOffen()) return;
+    const gemerkt = fokusMerken();
+    bauen(false);
+    fokusZurueck(gemerkt);
+  }
+
   /** Neue Woche: Die Auswertungen der alten Woche (auch ein alter Ladefehler) gelten nicht mehr. */
   function auswertungenZuruecksetzen() {
     auswertungStand = { zustand: 'laden' };
@@ -1511,6 +1596,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   zeigen(false);
   return {
     planSetzen, heuteSetzen, rueckmeldungenSetzen, auswertungenSetzen, auswertungDazu, gespeichertMelden, speicherMelden,
+    holenMelden, coachMelden,
   };
 }
 
@@ -1525,9 +1611,9 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
  *   «daten.rueckmeldungen» als geladene Rückmeldungen ([{ schluessel, daten }]).
  *   «daten.kartenbilder» sind die erfundenen Kartenbilder wie in «karten» (Spec 007, 7-5).
  */
-export function startseiteAufbauen(dokument, daten, heuteIso, { feedback = null } = {}) {
+export function startseiteAufbauen(dokument, daten, heuteIso, { feedback = null, holenNochmals = () => {} } = {}) {
   const kartenHolen = async () => (Array.isArray(daten?.kartenbilder) ? daten.kartenbilder : []);
-  const seite = startseiteErstellen(dokument, heuteIso, kopfBestimmen(daten?.tagesform), { feedback, kartenHolen });
+  const seite = startseiteErstellen(dokument, heuteIso, kopfBestimmen(daten?.tagesform), { feedback, kartenHolen, holenNochmals });
   kartenFuellen(dokument, daten?.karten, heuteIso);
   if (feedback) seite.rueckmeldungenSetzen({ zustand: 'da', daten: daten?.rueckmeldungen ?? [] });
   // Lokal und in Tests: die erfundenen Auswertungen (Spec 007), ohne sie eine leere Liste

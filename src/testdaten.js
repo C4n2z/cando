@@ -645,11 +645,14 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
  * - antworten: { liste, detail, verlauf } ersetzt einzelne Antworten (Objekt oder Funktion, die wirft)
  * - wartenMs: so lange dauert jede Antwort (über den Zeitgeber), haengt: Die Liste antwortet nie
  * - auswertungen: Dokumente, die schon im Datenspeicher liegen ([{ schluessel, daten }])
- * Gibt { claude, aufrufe, gespeichert } zurück. «aufrufe» sammelt die Namen der Werkzeuge und der
+ * - coach: Nachbau von claude.use("sample") (Spec 008, 8-3). Ohne gibt use("sample") null.
+ *   { antwort }: Wert oder Funktion (frage) => Wert, die auch werfen darf ({ code }); { haengt: true }:
+ *   Die Frage antwortet nie. «fragen» sammelt die gestellten Fragen.
+ * Gibt { claude, aufrufe, gespeichert, fragen } zurück. «aufrufe» sammelt die Namen der Werkzeuge und der
  * Datenspeicher-Aufrufe, «gespeichert» die geschriebenen Dokumente (Schlüssel → Dokument).
  */
 export function garminNachbauErstellen(heuteIso, {
-  zeitgeber = globalThis, wartenMs = 0, haengt = false, antworten = {}, auswertungen = [], mcp = true,
+  zeitgeber = globalThis, wartenMs = 0, haengt = false, antworten = {}, auswertungen = [], mcp = true, coach = null,
 } = {}) {
   const start = Math.round(Date.parse(`${heuteIso}T07:00:00Z`) / 1000);
   const strecke = erfundeneStrecke();
@@ -728,16 +731,34 @@ export function garminNachbauErstellen(heuteIso, {
         aufrufe.push(`set ${schluessel}`);
         gespeichert.set(schluessel, dokument);
       }),
+      // Wie im Datenspeicher: nur ein bestehendes Dokument, die Felder kommen dazu
+      update: (felder) => spaeter(() => {
+        aufrufe.push(`update ${schluessel} ${Object.keys(felder).sort().join(',')}`);
+        const bisher = gespeichert.get(schluessel) ?? vorhanden.get(schluessel);
+        if (bisher === undefined) throw { code: 'not_found' };
+        gespeichert.set(schluessel, { ...bisher, ...felder });
+      }),
     }),
+  };
+  const fragen = [];
+  const sample = {
+    json: (frage) => {
+      fragen.push(frage);
+      if (coach?.haengt) return new Promise(() => {});
+      return spaeter(() => (typeof coach.antwort === 'function' ? coach.antwort(frage) : JSON.parse(JSON.stringify(coach.antwort))));
+    },
   };
   const claude = {
     use: async (name) => {
       if (name === 'mcp') return mcp ? { callTool } : null;
       if (name === 'db') return db;
+      if (name === 'sample') return coach ? sample : null;
       return null;
     },
   };
-  return { claude, aufrufe, gespeichert };
+  return {
+    claude, aufrufe, gespeichert, fragen,
+  };
 }
 
 /** Die drei Werkzeuge (wie in holen.js), hier ohne Abhängigkeit, damit die Testdaten allein stehen. */

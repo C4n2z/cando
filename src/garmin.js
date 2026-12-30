@@ -108,6 +108,16 @@ export function artAusDetail(detail, aktivitaet) {
   return artBestimmen(sport !== '' ? sport : aktivitaet?.typ);
 }
 
+/**
+ * true für Spaziergänge und Wanderungen: `activityType` der Liste enthält ohne Gross- und
+ * Kleinschreibung und Trennzeichen «walk» oder «hik» (Entscheid von Can). Sie zählen nicht zu den
+ * 4 Trainings und werden nie einzeln abgefragt.
+ */
+export function spaziergang(aktivitaet) {
+  const rein = textVon(aktivitaet?.typ).toLowerCase().replace(/[\s_\-./]+/g, '');
+  return rein.includes('walk') || rein.includes('hik');
+}
+
 /** Zeit wie «1h02m13s», «33m34s», «45s» oder «0s» in Sekunden, sonst null. */
 export function zeitInSekunden(text) {
   const treffer = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(textVon(text));
@@ -280,13 +290,15 @@ function zielBereich(von, bis) {
   return istZahl(von) && istZahl(bis) && von < bis ? { von, bis } : null;
 }
 
-/** Ziel eines Schritts: { puls?, pace? } oder null. Eine geschätzte Pace wird nie ein Ziel. */
+/**
+ * Ziel eines Schritts: { puls?, pace? } oder null. Auch eine geschätzte Pace wird ein Ziel: Can sieht
+ * den Bereich im Plan, darum gehört er in die Kurve (Entscheid von Can, «geschaetzt» zählt hier nicht).
+ */
 function schrittZiel(schritt) {
   const ziel = {};
   const puls = istObjekt(schritt.puls) ? zielBereich(schritt.puls.von, schritt.puls.bis) : null;
   if (puls) ziel.puls = puls;
-  const pace = istObjekt(schritt.pace) && schritt.pace.geschaetzt !== true
-    ? zielBereich(schritt.pace.vonSek, schritt.pace.bisSek) : null;
+  const pace = istObjekt(schritt.pace) ? zielBereich(schritt.pace.vonSek, schritt.pace.bisSek) : null;
   if (pace) ziel.pace = { vonSek: pace.von, bisSek: pace.bis };
   return Object.keys(ziel).length > 0 ? ziel : null;
 }

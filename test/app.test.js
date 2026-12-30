@@ -28,11 +28,13 @@ const schnappschuss = (daten) => Object.freeze({ exists: daten !== null, metadat
  * keine Abfrage, und das Laden der Rückmeldungen scheitert still. Abfragen stehen in «abgefragt».
  * «schreiben(schluessel, dokument)» ist, was set() tut (ein Versprechen). Jedes set steht in «geschrieben».
  * «diktat» ist, was claude.use("dictation") liefert (sonst null). Jeder Name von use() steht in «genutzt».
+ * Spec 008: «mcp» und «sample» sind, was claude.use("mcp") und claude.use("sample") liefern,
+ * «aktualisieren(schluessel, felder)» ist, was update() tut (ohne Angabe gibt es kein update).
  * Die Uhr läuft nur mit «vorspulen».
  */
 function artefakt(antwort, {
   start = new Date(2026, 11, 31, 9, 0), speicher, rueckmeldungen, schreiben = async () => {}, diktat = null,
-  auswertungen = () => ({ docs: [], metadata: { fromCache: false } }), suche = '', mcp,
+  auswertungen = () => ({ docs: [], metadata: { fromCache: false } }), suche = '', mcp, aktualisieren, sample,
 } = {}) {
   const genutzt = [];
   let zeit = start.getTime();
@@ -47,6 +49,7 @@ function artefakt(antwort, {
     doc: (schluessel) => ({
       get: async () => { gelesen.push(schluessel); return antwort(schluessel); },
       set: (dokument) => { geschrieben.push({ schluessel, dokument }); return schreiben(schluessel, dokument); },
+      ...(aktualisieren ? { update: (felder) => aktualisieren(schluessel, felder) } : {}),
     }),
   };
   db.collection = (pfad) => {
@@ -73,6 +76,7 @@ function artefakt(antwort, {
         if (name === 'dictation') return diktat;
         // Spec 008: ohne Angabe gibt es kein callTool, das Holen gilt dann als nicht verbunden
         if (name === 'mcp' && mcp !== undefined) return mcp;
+        if (name === 'sample' && sample !== undefined) return sample;
         return speicher === undefined ? db : speicher;
       },
     },
@@ -1317,3 +1321,103 @@ test('Spec 008: ohne athletedata (mcp ohne callTool) bleibt die Seite wie bisher
   assert.equal(t.hauptknopf().textContent, 'Training ansehen');
   assert.equal(meldungen.mock.callCount(), 0);
 });
+
+test('Spec 008, 8-4: ohne athletedata steht «Garmin ist nicht verbunden.» unter der Woche, die Seite bleibt bedienbar', async () => {
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER });
+  await kurzWarten();
+  const status = t.dokument.getElementById('holen-status');
+  assert.match(status.textContent, /Garmin ist nicht verbunden\. Prüfe athletedata in den Einstellungen von Claude\./);
+  assert.equal(status.finden((e) => e.tagName === 'BUTTON').length, 0, 'kein Knopf');
+  // Bedienbar: das Training lässt sich wie bisher aufklappen
+  t.hauptknopf().click();
+  assert.equal(t.hauptknopf().textContent, 'Training schliessen');
+});
+
+// Fix zu 8-3: Der Text vom Coach kommt beim ersten Öffnen, egal in welcher Reihenfolge Rückmeldungen,
+// Auswertungen und Garmin antworten. Ohne Zurückkehren, ohne Schleife. Alles erfunden.
+const GUTER_COACH = { absaetze: ['Erfunden: Du bist 46 min ruhig gelaufen, im Schnitt mit 134 bpm.'] };
+const GEHOLT = 'auswertung/2026-12-31_erfunden-locker';
+
+/** Ein Versprechen, das erst mit auf() aufgeht. */
+function tor() {
+  let auf;
+  const zu = new Promise((ja) => { auf = ja; });
+  return { zu, auf: () => auf() };
+}
+
+/**
+ * Ganze Seite im Artefakt mit einem Datenspeicher im Arbeitsspeicher. Rückmeldungen, Auswertungen und
+ * Garmin antworten erst, wenn ihr Tor offen ist. Gezählt werden die Listen bei Garmin und die Fragen an Claude.
+ */
+async function seiteMitCoach() {
+  const tore = { rueckmeldungen: tor(), auswertungen: tor(), garmin: tor() };
+  const ablage = new Map();
+  const garmin = await garminNachbauErstellen('2026-12-31').claude.use('mcp');
+  const listen = [];
+  const fragen = [];
+  const t = artefakt((s) => schnappschuss(s.startsWith('auswertung/') ? ablage.get(s) ?? null : erfundenerPlan('2026-12-31')), {
+    rueckmeldungen: async () => { await tore.rueckmeldungen.zu; return LEER(); },
+    auswertungen: async () => { await tore.auswertungen.zu; return LEER(); },
+    schreiben: async (s, dokument) => { ablage.set(s, dokument); },
+    aktualisieren: async (s, felder) => { ablage.set(s, { ...ablage.get(s), ...felder }); },
+    mcp: {
+      callTool: async (server, werkzeug, ...rest) => {
+        if (werkzeug === 'garmin_get_activities') listen.push(werkzeug);
+        await tore.garmin.zu;
+        return garmin.callTool(server, werkzeug, ...rest);
+      },
+    },
+    sample: { json: async (frage) => { fragen.push(frage); return JSON.parse(JSON.stringify(GUTER_COACH)); } },
+  });
+  /** Klappt die Auswertung auf und gibt die Absätze vom Coach. */
+  const coachText = () => {
+    t.training().finden((e) => e.classList.contains('auswertung-knopf'))[0]?.click();
+    return t.training().finden((e) => e.classList.contains('coach-absatz')).map((a) => a.textContent);
+  };
+  return {
+    t, tore, ablage, listen, fragen, coachText,
+  };
+}
+
+const REIHENFOLGEN = {
+  'alle gleich schnell': async ({ tore }) => {
+    tore.rueckmeldungen.auf();
+    tore.auswertungen.auf();
+    tore.garmin.auf();
+  },
+  'Rückmeldungen während des Holens': async ({ tore, listen }) => {
+    tore.auswertungen.auf();
+    await kurzWarten();
+    assert.equal(listen.length, 1, 'das Holen läuft schon');
+    tore.rueckmeldungen.auf();
+    await kurzWarten();
+    tore.garmin.auf();
+  },
+  'Rückmeldungen erst nach dem Holen': async ({ tore, ablage }) => {
+    tore.auswertungen.auf();
+    tore.garmin.auf();
+    await kurzWarten();
+    assert.equal(ablage.get(GEHOLT)?.coachStand, 'offen', 'geholt, noch ohne Text');
+    tore.rueckmeldungen.auf();
+  },
+  'Auswertungen zuletzt': async ({ tore }) => {
+    tore.rueckmeldungen.auf();
+    tore.garmin.auf();
+    await kurzWarten();
+    tore.auswertungen.auf();
+  },
+};
+
+for (const [name, ablauf] of Object.entries(REIHENFOLGEN)) {
+  test(`Fix 8-3: ${name} → der Text vom Coach steht beim ersten Öffnen da, einmal gefragt`, async () => {
+    const s = await seiteMitCoach();
+    await ablauf(s);
+    await kurzWarten(40);
+    assert.equal(s.ablage.get(GEHOLT)?.coachStand, 'fertig');
+    assert.deepEqual(s.coachText(), GUTER_COACH.absaetze);
+    // Keine Schleife: genau eine Liste bei Garmin und genau eine Frage an Claude, auch wenn man wartet
+    await kurzWarten(40);
+    assert.equal(s.listen.length, 1);
+    assert.equal(s.fragen.length, 1);
+  });
+}

@@ -8,10 +8,11 @@
 //   «karten».
 // - Nichts aus Antworten oder Fehlern kommt in die Konsole.
 import { auswertungPruefen } from './auswertung.js';
+import { coachFragenErstellen } from './coachfragen.js';
 import { istDatum } from './datum.js';
 import {
   abtastSekunden, aktivitaetenLesen, artAusDetail, auswertungBauen, MINDESTDAUER_SEK, payloadLesen,
-  verlaufLesen, verlaufStatus,
+  spaziergang, verlaufLesen, verlaufStatus,
 } from './garmin.js';
 import { rueckmeldungPruefen } from './rueckmeldung.js';
 import { istObjekt } from './schritt.js';
@@ -84,10 +85,13 @@ function sicher(funktion, wert) {
  *   Mit «sofort» (nach «Nochmals versuchen») auch früher, und «holt» kommt gleich.
  */
 export function holenErstellen({
-  claude, zeitgeber = globalThis, jetzt = () => new Date(), lage, dazu = () => {}, melden = () => {},
+  claude, zeitgeber = globalThis, jetzt = () => new Date(), lage, dazu = () => {}, melden = () => {}, coachMelden = () => {},
 }) {
   let laeuft = false;
   let letzterVersuch = null;
+  // versuchen() kam, während ein Durchgang lief oder ein Aufruf hing (zum Beispiel, weil gerade die
+  // Rückmeldungen ankamen): Danach gibt es genau einen weiteren Versuch, nie eine Schleife.
+  let nachholen = false;
   // Aufrufe, deren Frist abgelaufen ist, die aber noch nicht geantwortet haben: Solange einer offen ist,
   // beginnt kein neuer Durchgang. So laufen nie zwei Aufrufe gleichzeitig.
   let haengend = 0;
@@ -97,6 +101,10 @@ export function holenErstellen({
   const ohneEinheit = new Set();
   // Tage mit mehr als 4 Trainings: Sie werden nicht geholt (siehe ganzeTage), bis zum Neuladen.
   const zuVoll = new Set();
+  // Text vom Coach (8-3): eigenes Modul, es teilt die Frist und die selbst geschriebenen Dokumente
+  const coach = coachFragenErstellen({
+    claude, mitFrist: (arbeit) => mitFrist(arbeit), jetzt, eigene, dazu: (eintrag) => sicher(dazu, eintrag), melden: coachMelden,
+  });
 
   /**
    * Höchstens 4 Trainings, aber nur ganze Tage, das neueste zuerst. Sonst könnte das passende Training
@@ -131,6 +139,7 @@ export function holenErstellen({
       const ende = (tun) => (wert) => {
         if (vorbei) {
           haengend -= 1;
+          nachholenWennGewuenscht();
           return;
         }
         vorbei = true;
@@ -139,6 +148,28 @@ export function holenErstellen({
       };
       Promise.resolve().then(arbeit).then(ende(ja), ende(nein));
     });
+  }
+
+  /**
+   * Der Stand jetzt, nicht der vom Anfang des Durchgangs: Plan, Auswertungen und Rückmeldungen kommen
+   * aus lage(), wenn sie dort geladen sind, sonst gilt der alte Teil weiter. Gehört lage() inzwischen
+   * zu einem anderen Tag (oder einer anderen Woche), bleibt der ganze alte Stand: nichts vermischen.
+   */
+  function frischerStand(stand) {
+    let neu;
+    try {
+      neu = lage();
+    } catch {
+      return stand;
+    }
+    if (!istObjekt(neu) || neu.heuteIso !== stand.heuteIso) return stand;
+    const geladen = (teil) => teil?.zustand === 'da' && Array.isArray(teil.daten);
+    return {
+      ...stand,
+      plan: neu.plan?.zustand === 'da' ? neu.plan : stand.plan,
+      auswertungen: geladen(neu.auswertungen) ? neu.auswertungen : stand.auswertungen,
+      rueckmeldungen: geladen(neu.rueckmeldungen) ? neu.rueckmeldungen : stand.rueckmeldungen,
+    };
   }
 
   /** Ein Werkzeug von athletedata rufen, Antwort als payload. Fehler behalten nur ihren Code. */
@@ -207,7 +238,8 @@ export function holenErstellen({
     const offeneTage = new Set(tage);
     const verwendet = verwendeteIds(stand.auswertungen, eigene);
     const kandidaten = ganzeTage(liste
-      .filter((a) => offeneTage.has(a.datum) && !zuVoll.has(a.datum) && a.dauerSek >= MINDESTDAUER_SEK && !verwendet.has(a.id) && !ohneEinheit.has(a.id))
+      // Spaziergänge und Wanderungen fallen vorher weg: Sie zählen nicht zu den 4 und werden nie einzeln abgefragt
+      .filter((a) => !spaziergang(a) && offeneTage.has(a.datum) && !zuVoll.has(a.datum) && a.dauerSek >= MINDESTDAUER_SEK && !verwendet.has(a.id) && !ohneEinheit.has(a.id))
       .sort((a, b) => b.start - a.start || (a.id < b.id ? 1 : -1)));
     if (kandidaten.length === 0) return;
 
@@ -232,7 +264,8 @@ export function holenErstellen({
       });
       // Geht der Verlauf gerade nicht, wird nicht gespeichert: sonst bliebe die Auswertung für immer ohne
       if (verlaufStatus(antwort) === 'fehler') throw fehlerMit('verlauf');
-      const { gemacht, zielSicher } = gemachtVon(einheit, stand.rueckmeldungen);
+      // Rückmeldungen frisch: Ist das Feedback inzwischen da, steht das Ziel des Ausweichtrainings drin
+      const { gemacht, zielSicher } = gemachtVon(einheit, frischerStand(stand).rueckmeldungen);
       const dokument = auswertungBauen({
         einheit: { ...einheit.einheit, datum: einheit.datum, id: einheit.id },
         gemacht,
@@ -251,19 +284,8 @@ export function holenErstellen({
     }
   }
 
-  async function durchgang(stand, sofort) {
-    // Ein Plan, der sich nicht lesen lässt, heisst: nichts zu holen (die Seite zeigt «Plan fehlerhaft»)
-    let offene = [];
-    try {
-      offene = offeneEinheiten({
-        plan: stand.plan.daten, heuteIso: stand.heuteIso, auswertungen: stand.auswertungen, eigene,
-      });
-    } catch {
-      offene = [];
-    }
-    // Fehlt nichts, gibt es keinen Aufruf. Das zählt auch nicht als Versuch.
-    if (offene.length === 0) return;
-    laeuft = true;
+  /** Holen bei Garmin mit «holt» nach einer Sekunde und der Meldung am Ende. Wirft nie. */
+  async function garminTeil(offene, stand, sofort) {
     letzterVersuch = jetzt().getTime();
     let uhr = null;
     try {
@@ -278,6 +300,33 @@ export function holenErstellen({
       }
     } finally {
       if (uhr !== null) zeitgeber.clearTimeout(uhr);
+    }
+  }
+
+  /**
+   * Ein Durchgang: zuerst holen (nur wenn «garminErlaubt»), danach im selben Durchgang die Texte vom
+   * Coach (8-3). Fehlt nichts und ist kein Text offen, gibt es keinen Aufruf. Das zählt auch nicht
+   * als Versuch. Solange er läuft, beginnt kein zweiter.
+   */
+  async function durchgang(stand, sofort, garminErlaubt) {
+    // Ein Plan, der sich nicht lesen lässt, heisst: nichts zu holen (die Seite zeigt «Plan fehlerhaft»)
+    let offene = [];
+    if (garminErlaubt) {
+      try {
+        offene = offeneEinheiten({
+          plan: stand.plan.daten, heuteIso: stand.heuteIso, auswertungen: stand.auswertungen, eigene,
+        });
+      } catch {
+        offene = [];
+      }
+    }
+    if (offene.length === 0 && coach.kandidaten(stand).length === 0) return;
+    laeuft = true;
+    try {
+      if (offene.length > 0) await garminTeil(offene, stand, sofort);
+      // Frisch: Die Rückmeldungen können während des Holens gekommen sein
+      await coach.fragen(frischerStand(stand));
+    } finally {
       laeuft = false;
     }
   }
@@ -287,7 +336,10 @@ export function holenErstellen({
    * der Woche sind sicher geladen und (ohne «sofort») der letzte Versuch ist mindestens 5 Minuten her.
    */
   function versuchen({ sofort = false } = {}) {
-    if (laeuft || haengend > 0) return Promise.resolve();
+    if (laeuft || haengend > 0) {
+      nachholen = true;
+      return Promise.resolve();
+    }
     let stand;
     try {
       stand = lage();
@@ -297,10 +349,23 @@ export function holenErstellen({
     if (stand?.plan?.zustand !== 'da' || stand.auswertungen?.zustand !== 'da' || !Array.isArray(stand.auswertungen.daten)) {
       return Promise.resolve();
     }
-    if (!sofort && letzterVersuch !== null && jetzt().getTime() - letzterVersuch < NEU_HOLEN_NACH_MS) return Promise.resolve();
-    return durchgang(stand, sofort).catch(() => {
+    // Vor Ablauf der 5 Minuten wird nicht geholt, ein offener Text vom Coach darf aber kommen
+    // (zum Beispiel, wenn die Rückmeldungen erst nach dem Holen geladen sind)
+    const garminErlaubt = sofort || letzterVersuch === null || jetzt().getTime() - letzterVersuch >= NEU_HOLEN_NACH_MS;
+    return durchgang(stand, sofort, garminErlaubt).catch(() => {
       console.error('CanDo: Neue Trainings lassen sich nicht holen');
-    });
+    }).then(nachholenWennGewuenscht);
+  }
+
+  /**
+   * Kam versuchen() während eines Durchgangs, gibt es danach genau einen Versuch mit dem Stand von
+   * dann (ohne «sofort», also frühestens nach 5 Minuten wieder bei Garmin). Nur ein Anstoss von
+   * aussen setzt «nachholen», darum entsteht keine Schleife.
+   */
+  function nachholenWennGewuenscht() {
+    if (!nachholen || laeuft || haengend > 0) return undefined;
+    nachholen = false;
+    return versuchen();
   }
 
   return { versuchen };
