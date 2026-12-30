@@ -1080,6 +1080,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     if (formular !== null) {
       const bisher = tagWartet ?? heuteIso;
       if (iso === bisher) return;
+      if (montagVon(iso) !== montagVon(bisher)) auswertungenZuruecksetzen();
       if (montagVon(iso) !== montagVon(bisher)) stand = { zustand: 'laden' };
       tagWartet = iso;
       neubauWartet = true;
@@ -1088,6 +1089,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     }
     if (iso === heuteIso) return;
     const gemerkt = fokusMerken();
+    if (montagVon(iso) !== montagVon(heuteIso)) auswertungenZuruecksetzen();
     if (montagVon(iso) !== montagVon(heuteIso)) stand = { zustand: 'laden' };
     heuteIso = iso;
     gewaehlterTag = iso;
@@ -1145,6 +1147,12 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     auswertungWartet = null;
     bauen(false);
     fokusZurueck(gemerkt);
+  }
+
+  /** Neue Woche: Die Auswertungen der alten Woche (auch ein alter Ladefehler) gelten nicht mehr. */
+  function auswertungenZuruecksetzen() {
+    auswertungStand = { zustand: 'laden' };
+    auswertungWartet = null;
   }
 
   /** «Training schliessen»: Wartet ein Stand der Auswertungen, kommt er jetzt, der Fokus bleibt auf dem Knopf. */
