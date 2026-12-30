@@ -372,6 +372,16 @@ textarea:focus-visible {
   border-top: 1px solid var(--linie);
 }
 
+/* Mehrere Einheiten: dieselbe Linie vor «Training ansehen», der Knopf gehört zum ganzen Tag */
+.training-trenner {
+  margin-top: 14px;
+  border-top: 1px solid var(--linie);
+}
+
+.training-trenner + .hauptknopf {
+  margin-top: 14px;
+}
+
 /* Dauer und Zustand: wird es eng, rutscht das Etikett unter die Dauer */
 .einheit-zeile {
   display: flex;

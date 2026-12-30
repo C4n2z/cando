@@ -692,6 +692,12 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
     // Zugeklappt: Eine Auswertung, die inzwischen gekommen ist, erscheint jetzt (Spec 007)
     if (schritte.hidden) wahl.trainingZu?.();
   });
+  // Mehrere Einheiten: eine Linie vor dem Knopf zeigt, dass er zum ganzen Tag gehört (Spec 007)
+  if (training.einheiten.length > 1) {
+    const trenner = element(dokument, 'div', 'training-trenner');
+    trenner.setAttribute('aria-hidden', 'true');
+    teile.push(trenner);
+  }
   teile.push(knopf, schritte);
   bereich.replaceChildren(...teile);
 }

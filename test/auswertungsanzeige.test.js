@@ -331,3 +331,27 @@ test('Regel 6: der Hinweis nach Schmerzen bleibt über dem Training von heute, a
   const kinder = training(dok).children;
   assert.ok(kinder.indexOf(hinweis()[0]) < kinder.indexOf(einheiten(dok)[0]), 'über der Einheit');
 });
+
+test('Mehrere Einheiten: eine Linie direkt vor «Training ansehen», auch unter dem Ladehinweis; bei einer Einheit keine', () => {
+  const trainingKnopf = (dok) => training(dok).finden((e) => e.getAttribute('data-fokus') === 'training')[0];
+  const vorKnopf = (dok) => {
+    const kinder = training(dok).children;
+    return kinder[kinder.indexOf(trainingKnopf(dok)) - 1];
+  };
+  const { dok } = aufbauen();
+  tag(dok, MITTWOCH);
+  assert.equal(alle(dok, 'training-trenner').length, 1);
+  assert.equal(vorKnopf(dok), alle(dok, 'training-trenner')[0], 'direkt vor dem Knopf');
+  assert.equal(vorKnopf(dok).getAttribute('aria-hidden'), 'true', 'Vorlesegeräte hören nichts');
+  tag(dok, MONTAG);
+  assert.equal(alle(dok, 'training-trenner').length, 0, 'eine Einheit: wie bisher');
+  // Mit Ladehinweis: Hinweis, Linie, Knopf
+  const t = artefakt();
+  t.seite.rueckmeldungenSetzen({ zustand: 'da', daten: [] });
+  t.seite.auswertungenSetzen({ zustand: 'fehler' });
+  tag(t.dok, MITTWOCH);
+  const kinder = training(t.dok).children;
+  const i = kinder.indexOf(trainingKnopf(t.dok));
+  assert.equal(kinder[i - 1].classList.contains('training-trenner'), true);
+  assert.equal(kinder[i - 2].classList.contains('auswertung-fehler'), true);
+});

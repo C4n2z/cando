@@ -643,6 +643,16 @@ const ANSICHTEN = [
   // Kurs mit Auswertung, Mobilität ohne: «Auswertung ansehen» und «Training ansehen» je Hauptaktion ihres Bereichs
   { name: 'auswertung-zwei-einheiten', fall: 'auswertung', schritt: tagWaehlen('2026-12-30') },
   { name: 'auswertung-zwei-einheiten-offen', fall: 'auswertung', schritt: auswertungOeffnen('2026-12-30') },
+  // Linie vor «Training ansehen» bei mehreren Einheiten, auch mit aufgeklapptem Training
+  {
+    name: 'auswertung-zwei-einheiten-training',
+    fall: 'auswertung',
+    schritt: async (tab) => {
+      await tagWaehlen('2026-12-30')(tab);
+      await tab.click('[data-fokus="training"]');
+      await tab.waitForSelector('#schritte:not([hidden])');
+    },
+  },
   // Tastatur: Nach «Auswertung schliessen» liegt der Fokus mit sichtbarem Ring auf «Auswertung ansehen»
   {
     name: 'auswertung-zu-fokus',
@@ -673,6 +683,16 @@ const ANSICHTEN = [
       await tab.waitForSelector('.auswertung-fehler');
       await tagWaehlen('2026-12-28')(tab);
       await tab.waitForSelector('.auswertung-fehler');
+    },
+  },
+  // Zwei Einheiten mit Ladehinweis: Hinweis, Linie, «Training ansehen»
+  {
+    name: 'artefakt-auswertung-ladefehler-zwei',
+    artefakt: 'auswertung-ladefehler',
+    schritt: async (tab) => {
+      await tab.waitForSelector('.auswertung-fehler');
+      await tagWaehlen('2026-12-30')(tab);
+      await tab.waitForSelector('.training-trenner');
     },
   },
 ];
