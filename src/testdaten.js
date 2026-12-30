@@ -358,6 +358,65 @@ function schmerzenFeedback(datum) {
   };
 }
 
+/** Erfundene Zonen: Grenzen und Zeiten in Sekunden für Zone 1 bis 5 (Spec 007). */
+const erfundeneZonen = (sek) => [
+  { zone: 1, von: 110, bis: 135, sek: sek[0] },
+  { zone: 2, von: 136, bis: 150, sek: sek[1] },
+  { zone: 3, von: 151, bis: 165, sek: sek[2] },
+  { zone: 4, von: 166, bis: 180, sek: sek[3] },
+  { zone: 5, von: 181, sek: sek[4] },
+];
+
+/** Erfundene Auswertung (Spec 007) im Aufbau des Datenspeichers. Ort und Werte gibt es nicht wirklich. */
+function erfundeneAuswertung(datum, einheitId, daten) {
+  return {
+    schluessel: `auswertung/${datum}_${einheitId}`,
+    daten: { schema: 1, datum, einheitId, erstellt: `${datum}T19:00:00.000Z`, ...daten },
+  };
+}
+
+/**
+ * Erfundene Auswertungen für die Fälle «auswertung» und «auswertung-schmerzen» (Spec 007):
+ * - Montag Schwellenlauf: Lauf mit allen Zahlen, Zonen (Zone 5 ohne Zeit) und Coach aus «garmin»
+ * - Dienstag Kraft: ohne Distanz, ohne Zonen, Coach mit anderer Quelle (ohne Herkunft)
+ * - Mittwoch Kurs: mit Ausweichtraining im Plan und ohne Feedback (ohne «geplant waren»),
+ *   die Mobilität am selben Tag ohne Auswertung
+ * - «auswertung-schmerzen»: nur heute der lockere Lauf, für den Hinweis nach Schmerzen darüber
+ */
+function auswertungenErstellen(woche, fall) {
+  const heute = woche.find((tag) => tag.istHeute)?.iso;
+  if (fall === 'auswertung-schmerzen') {
+    return [erfundeneAuswertung(heute, 'erfunden-locker', {
+      titel: 'Lockerer Lauf', ort: 'Erfundenes Dorf', art: 'lauf', quelle: 'garmin',
+      dauerSek: 2710, distanzM: 7020, paceSek: 386, puls: { schnitt: 138 },
+      zonen: erfundeneZonen([840, 1690, 180, 0, 0]),
+      coach: ['Erfunden: Ruhig gelaufen, genau so soll ein lockerer Lauf sein.'],
+    })];
+  }
+  if (fall !== 'auswertung') return [];
+  return [
+    erfundeneAuswertung(woche[0].iso, 'erfunden-schwelle', {
+      titel: 'Schwellenlauf', ort: 'Erfundenes Dorf', art: 'lauf', quelle: 'garmin',
+      dauerSek: 4680, distanzM: 12400, paceSek: 374, puls: { schnitt: 152, max: 171 },
+      zonen: erfundeneZonen([480, 1080, 2520, 600, 0]),
+      coach: [
+        'Erfunden: Die drei Abschnitte an der Schwelle waren gleichmässig. Genau so soll es sein.',
+        'Erfunden: Im letzten Abschnitt stieg der Puls etwas. Nimm dir beim nächsten Mal mehr Zeit zum Einlaufen.',
+      ],
+    }),
+    erfundeneAuswertung(woche[1].iso, 'erfunden-ziehen', {
+      titel: 'Kraft: Ziehen', art: 'kraft', quelle: 'erfunden',
+      dauerSek: 2460, puls: { schnitt: 118 },
+      coach: ['Erfunden: Eine ruhige Krafteinheit, der Puls blieb niedrig.'],
+    }),
+    erfundeneAuswertung(woche[2].iso, 'erfunden-kurs', {
+      titel: 'HYROX-Kurs', ort: 'Erfundene Halle', art: 'kurs', quelle: 'garmin',
+      dauerSek: 3720, puls: { schnitt: 146 },
+      zonen: erfundeneZonen([600, 1200, 1320, 540, 60]),
+    }),
+  ];
+}
+
 /**
  * Das Ausweichtraining an Stelle des Kurses, für die Testfälle. Vom Kurs bleiben nur
  * Angaben, die das Ausweichtraining nicht selbst hat und die nicht zum Inhalt gehören
@@ -371,7 +430,7 @@ export function ausweichStattKurs(einheit) {
 
 /** Ändert eine Einheit für die Fälle «runde-mit-teilen», «lange-stufe», «lange-namen», «runde-mit-koerperbild», «ohne-schritte», «gemischt» und «kurs-ohne-schritte». */
 function fallAnwenden(einheit, fall) {
-  if (['kraft-uebungen', 'kraft-vorschlag', 'kraft-schmerzen'].includes(fall) && einheit.id === 'erfunden-ziehen') {
+  if (['kraft-uebungen', 'kraft-vorschlag', 'kraft-schmerzen', 'auswertung-schmerzen'].includes(fall) && einheit.id === 'erfunden-ziehen') {
     const { warum, quellen, herkunft, belastung, schritte, ...rest } = einheit;
     // Erledigt laut Plan: So zeigt das Bild, wie man danach Feedback gibt
     const ganz = { ...rest, ...GANZKOERPER, erledigt: true };
@@ -403,7 +462,7 @@ function fallAnwenden(einheit, fall) {
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  * @param {'normal' | 'ohne-tagesform' | 'ohne-empfehlung' | 'ohne-plan' | 'ohne-zustand' | 'ohne-kartenwerte'
  *   | 'runde-mit-teilen' | 'lange-stufe' | 'lange-namen' | 'runde-mit-koerperbild' | 'ohne-schritte' | 'gemischt' | 'kurs-ohne-schritte' | 'zu-neu'
- *   | 'kraft-uebungen' | 'kraft-vorschlag' | 'kraft-schmerzen'} [fall]
+ *   | 'kraft-uebungen' | 'kraft-vorschlag' | 'kraft-schmerzen' | 'auswertung' | 'auswertung-schmerzen'} [fall]
  *   für Tests und Screenshots.
  *   «ohne-zustand»: bei keiner Einheit steht, ob sie erledigt wurde.
  *   «ohne-kartenwerte»: Schlaf fehlt ganz, Essen hat keinen gültigen Wert.
@@ -421,6 +480,8 @@ function fallAnwenden(einheit, fall) {
  *   früher (Vorschläge und «Letztes Mal …»).
  *   «kraft-schmerzen»: wie «kraft-vorschlag», dazu am Dienstag ein Feedback mit Schmerzen
  *   (Hinweis über dem Training von heute, am Dienstag «nie mehr» mit Grund).
+ *   «auswertung»: erfundene Auswertungen am Montag, Dienstag und Mittwoch (siehe auswertungenErstellen).
+ *   «auswertung-schmerzen»: wie «kraft-schmerzen», dazu eine erfundene Auswertung des Laufs von heute.
  */
 export function testdatenErstellen(heuteIso, fall = 'normal') {
   const woche = wocheBerechnen(heuteIso);
@@ -455,13 +516,15 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
       gespeichert: `${montag}T18:00:00.000Z`,
     },
   }];
-  if (fall === 'kraft-vorschlag' || fall === 'kraft-schmerzen') {
+  const mitSchmerzen = fall === 'kraft-schmerzen' || fall === 'auswertung-schmerzen';
+  if (fall === 'kraft-vorschlag' || mitSchmerzen) {
     rueckmeldungen.unshift(ganzkoerperFeedback(tageVerschieben(woche[1].iso, -7)));
   }
-  if (fall === 'kraft-schmerzen') rueckmeldungen.push(schmerzenFeedback(woche[1].iso));
+  if (mitSchmerzen) rueckmeldungen.push(schmerzenFeedback(woche[1].iso));
   return {
     erfunden: true,
     rueckmeldungen,
+    auswertungen: auswertungenErstellen(woche, fall),
     tagesform: TAGESFORM[fall]
       ?? { wert: 78, empfehlung: 'Durchziehen', begruendung: 'Du bist gut erholt und die Beine sind frisch.' },
     plan: fall === 'ohne-plan' ? null : plan,

@@ -1274,3 +1274,14 @@ test('Im Artefakt zählt der Testfall aus der Adresse nie', async () => {
   await warten();
   assert.doesNotMatch(t.dokument.body.textContent, /Ganzkörper|Schwellenlauf/, 'im Artefakt nie Testdaten');
 });
+
+test('Spec 007: lokal lässt sich der Testfall «auswertung» über die Adresse wählen, im Artefakt nie', async () => {
+  const dokument = dokumentErstellen(kennungenAus(geruest));
+  appStarten({ dokument, fenster: { location: { search: '?fall=auswertung' } }, jetzt: () => new Date(2026, 11, 31, 9, 0) });
+  dokument.getElementById('woche').children.find((k) => k.getAttribute('data-datum') === '2026-12-28').click();
+  assert.equal(dokument.getElementById('training').finden((e) => e.classList.contains('auswertung-knopf')).length, 1);
+
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, suche: '?fall=auswertung' });
+  await warten();
+  assert.doesNotMatch(t.dokument.body.textContent, /Erfundenes Dorf|Schwellenlauf/, 'im Artefakt nie Testdaten');
+});

@@ -33,11 +33,17 @@ const planText = (fall) => JSON.stringify(testdatenErstellen('2026-12-31', fall)
 const TESTPLAN = planText('normal');
 // Spec 006, 6-6: Krafteinheit mit Übungen, damit der Ladefehler der Rückmeldungen bei den Gewichten steht
 const KRAFTPLAN = planText('kraft-uebungen');
-/** Datenspeicher mit Plan. «abfrage» liefert die Rückmeldungen (leer), «setzen» ist set(). */
-function mitPlan({ abfrage = 'async () => ({ docs: [], metadata: { fromCache: false } })', setzen = 'async () => {}', plan = TESTPLAN } = {}) {
+/**
+ * Datenspeicher mit Plan. «abfrage» liefert die Rückmeldungen (leer), «setzen» ist set().
+ * Spec 007: «auswertungen» liefert die Sammlung «auswertung» (leer).
+ */
+function mitPlan({
+  abfrage = 'async () => ({ docs: [], metadata: { fromCache: false } })', setzen = 'async () => {}', plan = TESTPLAN,
+  auswertungen = 'async () => ({ docs: [], metadata: { fromCache: false } })',
+} = {}) {
   return `async () => ({
     doc: () => ({ get: async () => ({ exists: true, data: () => Object.freeze(${plan}) }), set: ${setzen} }),
-    collection: () => { const a = { where: () => a, get: ${abfrage} }; return a; },
+    collection: (p) => { const a = { where: () => a, get: p === 'auswertung' ? ${auswertungen} : ${abfrage} }; return a; },
   })`;
 }
 const DATENSPEICHER = {
@@ -51,6 +57,8 @@ const DATENSPEICHER = {
   'speichern-fehler': mitPlan({ setzen: "async () => { throw new Error('erfunden'); }" }),
   'gewichte-ladefehler': mitPlan({ plan: KRAFTPLAN, abfrage: "async () => { throw new Error('erfunden'); }" }),
   'speichern-spaet': mitPlan({ setzen: '() => new Promise((ja) => { globalThis.candoAntwort = ja; })' }),
+  // Spec 007: Die Auswertungen lassen sich nicht laden
+  'auswertung-ladefehler': mitPlan({ auswertungen: "async () => { throw new Error('erfunden'); }" }),
 };
 // Spec 006, 6-7: nachgebautes «dictation». Mit globalThis.candoDiktat spielt das Skript die Plattform
 // (sagen, vorlaeufig). da: geht, fehler: start() scheitert, weg: abgelehnt, haengt: stop() antwortet nie.
@@ -94,6 +102,12 @@ const artefaktAusfuellen = async (tab) => {
 const kraftOeffnen = async (tab) => {
   await tagWaehlen('2026-12-29')(tab);
   await feedbackOeffnen(tab);
+};
+// Spec 007: Tag wählen und «Auswertung ansehen» der ersten Einheit mit Auswertung
+const auswertungOeffnen = (iso) => async (tab) => {
+  await tagWaehlen(iso)(tab);
+  await tab.click('.auswertung-knopf');
+  await tab.waitForSelector('.auswertung:not([hidden])');
 };
 // Spec 006, 6-5b1: «Abbrechen» unter dem Hauptknopf (nicht «Verwerfen», das dieselbe Klasse hat)
 const abbrechenKlicken = (tab) => tab.click('.formular-abbrechen:text-is("Abbrechen")');
@@ -613,6 +627,74 @@ const ANSICHTEN = [
       await fokusPruefen(tab, '.feedback-knopf', 'formular-abbrechen-fokus: Fokus liegt nicht auf «Feedback geben»');
     },
   },
+  // Spec 007, Teil 7-3: Auswertung mit Zahlen, Zonen und Coach (Testfall «auswertung», alles erfunden)
+  { name: 'auswertung-zu', fall: 'auswertung', schritt: tagWaehlen('2026-12-28') },
+  { name: 'auswertung-lauf', fall: 'auswertung', schritt: auswertungOeffnen('2026-12-28') },
+  { name: 'auswertung-kraft', fall: 'auswertung', schritt: auswertungOeffnen('2026-12-29') },
+  {
+    name: 'auswertung-formular',
+    fall: 'auswertung',
+    schritt: async (tab) => {
+      await auswertungOeffnen('2026-12-29')(tab);
+      await tab.click('.auswertung .feedback-knopf');
+      await tab.waitForSelector('.auswertung .formular');
+    },
+  },
+  // Kurs mit Auswertung, Mobilität ohne: «Auswertung ansehen» und «Training ansehen» je Hauptaktion ihres Bereichs
+  { name: 'auswertung-zwei-einheiten', fall: 'auswertung', schritt: tagWaehlen('2026-12-30') },
+  { name: 'auswertung-zwei-einheiten-offen', fall: 'auswertung', schritt: auswertungOeffnen('2026-12-30') },
+  // Linie vor «Training ansehen» bei mehreren Einheiten, auch mit aufgeklapptem Training
+  {
+    name: 'auswertung-zwei-einheiten-training',
+    fall: 'auswertung',
+    schritt: async (tab) => {
+      await tagWaehlen('2026-12-30')(tab);
+      await tab.click('[data-fokus="training"]');
+      await tab.waitForSelector('#schritte:not([hidden])');
+    },
+  },
+  // Tastatur: Nach «Auswertung schliessen» liegt der Fokus mit sichtbarem Ring auf «Auswertung ansehen»
+  {
+    name: 'auswertung-zu-fokus',
+    fall: 'auswertung',
+    sichtfenster: true,
+    schritt: async (tab) => {
+      await auswertungOeffnen('2026-12-28')(tab);
+      await tab.focus('.auswertung-knopf');
+      await tab.keyboard.press('Enter');
+      await fokusPruefen(tab, '.auswertung-knopf[aria-expanded="false"]', 'auswertung-zu-fokus: Fokus liegt nicht auf «Auswertung ansehen»');
+      const ring = await tab.evaluate(() => getComputedStyle(document.activeElement).outlineStyle);
+      if (ring === 'none') throw new Error('auswertung-zu-fokus: kein sichtbarer Fokusring');
+    },
+  },
+  // Regel 6: Der Hinweis nach Schmerzen bleibt über dem Training von heute, auch mit offener Auswertung
+  {
+    name: 'auswertung-schmerzen',
+    fall: 'auswertung-schmerzen',
+    schritt: async (tab) => {
+      await tab.click('.auswertung-knopf');
+      await tab.waitForSelector('.schmerz-hinweis');
+    },
+  },
+  {
+    name: 'artefakt-auswertung-ladefehler',
+    artefakt: 'auswertung-ladefehler',
+    schritt: async (tab) => {
+      await tab.waitForSelector('.auswertung-fehler');
+      await tagWaehlen('2026-12-28')(tab);
+      await tab.waitForSelector('.auswertung-fehler');
+    },
+  },
+  // Zwei Einheiten mit Ladehinweis: Hinweis, Linie, «Training ansehen»
+  {
+    name: 'artefakt-auswertung-ladefehler-zwei',
+    artefakt: 'auswertung-ladefehler',
+    schritt: async (tab) => {
+      await tab.waitForSelector('.auswertung-fehler');
+      await tagWaehlen('2026-12-30')(tab);
+      await tab.waitForSelector('.training-trenner');
+    },
+  },
 ];
 
 /**
@@ -643,6 +725,28 @@ function seitePruefen({ hoeheMax = null } = {}) {
     if (formular.closest('.einheit')?.querySelector('.feedback-knopf')) {
       probleme.push('Neben dem offenen Formular steht noch «Feedback geben»');
     }
+  }
+  // Spec 007, Abschnitt 1: pro Einheit höchstens eine sichtbare Hauptaktion (gefüllter Knopf)
+  for (const einheit of document.querySelectorAll('.einheit')) {
+    const haupt = [...einheit.querySelectorAll('.hauptknopf:not(.hauptknopf--zurueck), .feedback-knopf--haupt')].filter(sichtbar);
+    if (haupt.length > 1) probleme.push(`Einheit «${einheit.querySelector('.training-titel').textContent}»: ${haupt.length} Hauptaktionen`);
+  }
+  // Spec 007, Kriterium 9: Zahl und Einheit bleiben in ihrer Spalte und brechen nicht auseinander
+  for (const zahl of [...document.querySelectorAll('.auswertung-zahl')].filter(sichtbar)) {
+    const spalte = zahl.getBoundingClientRect();
+    for (const teil of zahl.querySelectorAll('.zahl-gross, .zahl-klein')) {
+      const r = teil.getBoundingClientRect();
+      if (r.right > spalte.right + 0.5 || r.left < spalte.left - 0.5) probleme.push(`Zahl «${teil.textContent}» ragt aus ihrer Spalte`);
+      if (teil.getClientRects().length > 1 || r.height > parseFloat(getComputedStyle(teil).lineHeight) * 1.5) {
+        probleme.push(`Zahl «${teil.textContent}» bricht um`);
+      }
+    }
+  }
+  // Spec 007: Zeiten der Zonen stehen rechtsbündig untereinander
+  for (const tabelle of [...document.querySelectorAll('.zonen-tabelle')].filter(sichtbar)) {
+    const kanten = [...tabelle.querySelectorAll('tbody .zonen-zeit')].map((z) => z.getBoundingClientRect().right);
+    if (Math.max(...kanten) - Math.min(...kanten) > 1) probleme.push('Zeiten der Zonen stehen nicht untereinander');
+    if (tabelle.getBoundingClientRect().right > breite + 0.5) probleme.push('Zonen ragen über den Rand');
   }
   // Wunsch von Can: Die Meldung der Anstrengung steht unter «sehr leicht» und «alles gegeben»
   for (const enden of document.querySelectorAll('.formular .skala-enden')) {

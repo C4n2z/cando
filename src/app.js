@@ -20,7 +20,7 @@ import { umgebungErkennen } from './umgebung.js';
 const FAELLE = [
   'normal', 'ohne-tagesform', 'ohne-empfehlung', 'ohne-plan', 'ohne-zustand', 'ohne-kartenwerte',
   'runde-mit-teilen', 'lange-stufe', 'lange-namen', 'runde-mit-koerperbild', 'ohne-schritte', 'gemischt', 'kurs-ohne-schritte', 'zu-neu',
-  'kraft-uebungen', 'kraft-vorschlag', 'kraft-schmerzen',
+  'kraft-uebungen', 'kraft-vorschlag', 'kraft-schmerzen', 'auswertung', 'auswertung-schmerzen',
 ];
 
 /** Montag der Woche um «iso»: Schlüssel, unter dem die Auswertungen einer Woche geladen werden. */

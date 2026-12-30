@@ -194,8 +194,8 @@ test('Zonen: Zeit «28:00 min», auch über einer Stunde «75:00 min», Bereich 
 
 test('Anzeige: Zonen mit Zone 5 oben, Anteil an der Zeit, ohne Zeit «–» und leerer Balken', () => {
   const { zonen: zeilen } = auswertungAnzeigeBestimmen({ auswertung: ok({ zonen: zonen([480, 1080, 2520, 600, 0]) }) });
-  assert.deepEqual(zeilen.map((z) => z.name), ['Zone 5', 'Zone 4', 'Zone 3', 'Zone 2', 'Zone 1']);
-  assert.deepEqual(zeilen[0], { name: 'Zone 5', bereich: `ab${NB}181`, zeit: ZONE_OHNE_ZEIT, ohneZeit: true, anteil: 0 });
+  assert.deepEqual(zeilen.map((z) => z.name), [5, 4, 3, 2, 1].map((n) => `Zone${NB}${n}`));
+  assert.deepEqual(zeilen[0], { name: `Zone${NB}5`, bereich: `ab${NB}181`, zeit: ZONE_OHNE_ZEIT, ohneZeit: true, anteil: 0 });
   assert.deepEqual(zeilen.map((z) => z.anteil), [0, 12.8, 53.8, 23.1, 10.3]);
   assert.equal(zeilen[2].zeit, `42:00${NB}min`);
   assert.equal(auswertungAnzeigeBestimmen({ auswertung: ok({ zonen: undefined }) }).zonen, null);

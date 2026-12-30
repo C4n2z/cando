@@ -1,5 +1,9 @@
 // Anzeige der Startseite. Alle Werte kommen mit textContent auf die Seite,
 // nie als HTML. Gerechnet wird in datum.js, kopf.js, zeile.js und training.js.
+import {
+  AUSWERTUNG_ANSEHEN, AUSWERTUNG_LADEFEHLER, AUSWERTUNG_SCHLIESSEN, COACH_TITEL, ZONEN_TITEL,
+  auswertungAnzeigeBestimmen, auswertungFuerEinheit, auswertungLadefehlerZeigen,
+} from './auswertung.js';
 import { BELASTUNG_SATZ } from './belastung.js';
 import { doppelteIds, erledigtBestimmen, feedbackKnopfBestimmen } from './formular.js';
 import { formularErstellen } from './formularansicht.js';
@@ -116,29 +120,157 @@ function ausweichKnopf(dokument, einheit, mitTitel) {
  * «Kurs fällt aus?» steht immer als Letztes im Block.
  */
 function einheitBlock(dokument, einheit, {
-  satz = '', mitTitel = '', umschalten = null, feedback = null,
+  satz = '', mitTitel = '', umschalten = null, feedback = null, auswertung = null,
 } = {}) {
   const block = element(dokument, 'div', 'einheit');
-  block.append(element(dokument, 'h3', 'training-titel', einheit.titel));
+  // Mit Auswertung (Spec 007): Titel der Auswertung, statt der Dauer aus dem Plan die Zahlen
+  block.append(element(dokument, 'h3', 'training-titel', auswertung?.anzeige.titel ?? einheit.titel));
   if (einheit.stattTitel) block.append(element(dokument, 'p', 'einheit-statt', `Statt ${einheit.stattTitel}`));
   const zeile = element(dokument, 'div', 'einheit-zeile');
-  zeile.append(element(dokument, 'span', 'einheit-dauer', einheit.dauer));
-  // Eine gespeicherte Rückmeldung gilt vor «erledigt» aus dem Plan, auch heute (Spec 006)
-  const erledigt = feedback?.erledigt ?? null;
+  if (!auswertung) zeile.append(element(dokument, 'span', 'einheit-dauer', einheit.dauer));
+  // Eine gespeicherte Rückmeldung gilt vor der Auswertung, die vor «erledigt» aus dem Plan, auch heute
+  const erledigt = feedback?.erledigt ?? (auswertung ? erledigtBestimmen(null, true) : null);
   if (erledigt) zeile.append(etikett(dokument, { zustand: 'erledigt', zustandWort: erledigt.wort }));
   else if (einheit.zustandWort) zeile.append(etikett(dokument, einheit));
-  block.append(zeile);
+  if (zeile.children.length > 0) block.append(zeile);
   const ruhig = erledigt ? ruhigZeile(dokument, erledigt.ruhig, 'einheit-feedback') : null;
   if (ruhig) block.append(ruhig);
   if (satz) block.append(infoSatz(dokument, satz));
-  // «Feedback geben» und das offene Formular stehen vor «Kurs fällt aus?»
-  if (feedback) block.append(...feedback.teile);
+  if (auswertung) {
+    // Ist die Auswertung offen, steht das Feedback nur an ihrem Ende, sonst am bisherigen Ort
+    block.append(...auswertungTeile(dokument, auswertung, { mitTitel, feedback }));
+  } else if (feedback) {
+    // «Feedback geben» und das offene Formular stehen vor «Kurs fällt aus?»
+    block.append(...feedback.teile);
+  }
   if (einheit.ausweichKnopf && umschalten) {
     const knopf = ausweichKnopf(dokument, einheit, mitTitel);
     knopf.addEventListener('click', () => umschalten(einheit.schluessel));
     block.append(knopf);
   }
   return block;
+}
+
+/**
+ * Die wichtigsten Zahlen (Spec 007, Abschnitt 2): Zahl gross, Einheit klein darunter, eine bis vier
+ * Spalten. Vorlesegeräte hören pro Zahl einen ganzen Satz, zum Beispiel «Pace 6:14 pro km».
+ */
+function zahlenElement(dokument, zahlen) {
+  const liste = element(dokument, 'ul', `auswertung-zahlen auswertung-zahlen--${zahlen.length}`);
+  liste.setAttribute('role', 'list');
+  for (const zahl of zahlen) {
+    const punkt = element(dokument, 'li', 'auswertung-zahl');
+    const sichtbar = element(dokument, 'span', 'zahl-teile');
+    sichtbar.setAttribute('aria-hidden', 'true');
+    sichtbar.append(element(dokument, 'span', 'zahl-gross', zahl.gross), element(dokument, 'span', 'zahl-klein', zahl.klein));
+    punkt.append(sichtbar, element(dokument, 'span', 'nur-vorlesen', zahl.vorlesen));
+    liste.append(punkt);
+  }
+  return liste;
+}
+
+/**
+ * Herzfrequenzzonen als Tabelle: Zone 5 oben, Pulsbereich, Balken und Zeit. Über den Spalten
+ * «bpm» und «Zeit». Die Zonen unterscheiden sich durch ihr Wort, alle Balken sind im Hauptrot.
+ * Der Balken ist nur fürs Auge. Eine Zone ohne Zeit hat «–» und einen leeren Balken.
+ */
+function zonenElement(dokument, zonen) {
+  const bereich = element(dokument, 'div', 'zonen');
+  bereich.append(element(dokument, 'h4', 'auswertung-titel', ZONEN_TITEL));
+  const tabelle = element(dokument, 'table', 'zonen-tabelle');
+  const spaltenKopf = (klasse, text, vorlesen = '') => {
+    const zelle = element(dokument, 'th', klasse, text);
+    zelle.setAttribute('scope', 'col');
+    if (vorlesen) zelle.append(element(dokument, 'span', 'nur-vorlesen', vorlesen));
+    return zelle;
+  };
+  const balkenKopf = spaltenKopf('zonen-balken-zelle');
+  balkenKopf.setAttribute('aria-hidden', 'true');
+  const kopfZeile = element(dokument, 'tr');
+  kopfZeile.append(
+    spaltenKopf('zonen-name', '', 'Zone'), spaltenKopf('zonen-bereich', 'bpm'), balkenKopf, spaltenKopf('zonen-zeit', 'Zeit'),
+  );
+  const kopf = element(dokument, 'thead');
+  kopf.append(kopfZeile);
+  const rumpf = element(dokument, 'tbody');
+  for (const zone of zonen) {
+    const zeile = element(dokument, 'tr', 'zonen-zeile');
+    const name = element(dokument, 'th', 'zonen-name', zone.name);
+    name.setAttribute('scope', 'row');
+    const balkenZelle = element(dokument, 'td', 'zonen-balken-zelle');
+    balkenZelle.setAttribute('aria-hidden', 'true');
+    const balken = element(dokument, 'span', 'zonen-balken');
+    // Mit Zeit nie schmaler als der Balken hoch ist, ohne Zeit leer
+    const fuellung = element(dokument, 'span', zone.ohneZeit ? 'zonen-fuellung zonen-fuellung--leer' : 'zonen-fuellung');
+    fuellung.style.width = `${zone.anteil}%`;
+    balken.append(fuellung);
+    balkenZelle.append(balken);
+    const zeit = element(dokument, 'td', zone.ohneZeit ? 'zonen-zeit zonen-zeit--ohne' : 'zonen-zeit');
+    if (zone.ohneZeit) {
+      const strich = element(dokument, 'span', '', zone.zeit);
+      strich.setAttribute('aria-hidden', 'true');
+      zeit.append(strich, element(dokument, 'span', 'nur-vorlesen', 'keine Zeit'));
+    } else {
+      zeit.textContent = zone.zeit;
+    }
+    zeile.append(name, element(dokument, 'td', 'zonen-bereich', zone.bereich), balkenZelle, zeit);
+    rumpf.append(zeile);
+  }
+  tabelle.append(kopf, rumpf);
+  bereich.append(tabelle);
+  return bereich;
+}
+
+/** «Dein Coach»: höchstens 3 Absätze, darunter ruhig die Herkunft. Alles als Text, nie als HTML. */
+function coachElement(dokument, coach) {
+  const karte = element(dokument, 'div', 'coach');
+  karte.append(element(dokument, 'h4', 'coach-titel', COACH_TITEL));
+  for (const absatz of coach.absaetze) karte.append(element(dokument, 'p', 'coach-absatz', absatz));
+  if (coach.herkunft) karte.append(element(dokument, 'p', 'coach-herkunft', coach.herkunft));
+  return karte;
+}
+
+/**
+ * Teile einer Einheit mit Auswertung (Spec 007, Abschnitte 1 und 2): ruhig Ort und «geplant waren …»,
+ * die Zahlen, der Knopf «Auswertung ansehen» und darunter die Auswertung zum Aufklappen mit Zonen,
+ * Coach und Feedback. Zugeklappt steht das Feedback zurückhaltend unter dem Knopf, aufgeklappt nur
+ * am Ende der Auswertung, dort als Hauptaktion. Der Knopf bleibt beim Auf- und Zuklappen am Ort.
+ * «auswertung»: { anzeige, kennung, offen, zurueck, umschalten }. zurueck: ein Formular ist offen.
+ */
+function auswertungTeile(dokument, auswertung, { mitTitel, feedback }) {
+  const { anzeige, kennung, offen } = auswertung;
+  const teile = [];
+  const ort = ruhigZeile(dokument, anzeige.ortGeplant, 'auswertung-ort');
+  if (ort) teile.push(ort);
+  teile.push(zahlenElement(dokument, anzeige.zahlen));
+  const knopf = hauptknopf(dokument, offen ? AUSWERTUNG_SCHLIESSEN : AUSWERTUNG_ANSEHEN, mitTitel ? `, ${mitTitel}` : '');
+  knopf.classList.add('auswertung-knopf');
+  // Aufgeklappt führt das Feedback, bei offenem Formular «Feedback speichern»
+  if (offen || auswertung.zurueck) knopf.classList.add('hauptknopf--zurueck');
+  knopf.setAttribute('aria-expanded', String(offen));
+  knopf.setAttribute('aria-controls', kennung);
+  knopf.setAttribute('data-fokus', `auswertung:${kennung}`);
+  knopf.addEventListener('click', () => auswertung.umschalten());
+  teile.push(knopf);
+
+  const inhalt = element(dokument, 'div', 'auswertung');
+  inhalt.id = kennung;
+  inhalt.hidden = !offen;
+  if (anzeige.zonen) inhalt.append(zonenElement(dokument, anzeige.zonen));
+  if (anzeige.coach) inhalt.append(coachElement(dokument, anzeige.coach));
+  teile.push(inhalt);
+  const feedbackTeile = feedback?.teile ?? [];
+  if (offen) {
+    for (const teil of feedbackTeile) {
+      if (teil.classList.contains('feedback-knopf') && teil.getAttribute('aria-disabled') !== 'true') {
+        teil.classList.add('feedback-knopf--haupt');
+      }
+    }
+    inhalt.append(...feedbackTeile);
+  } else {
+    teile.push(...feedbackTeile);
+  }
+  return teile;
 }
 
 /**
@@ -490,14 +622,21 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
   // Geprüfte Einheiten des Tags, in derselben Reihenfolge wie training.einheiten
   const roh = trainingsDesTags(wochenplan.einheiten, tagIso);
   const doppelt = doppelteIds(roh);
-  const blockOptionen = (einheit, satz = '') => ({
-    satz,
-    mitTitel: mehrere ? einheit.titel : '',
-    umschalten: wahl.umschalten,
-    feedback: wahl.feedback?.({
-      anzeige: einheit, einheit: roh[training.einheiten.indexOf(einheit)], doppelt, tagIso, mehrere,
-    }) ?? null,
-  });
+  // Pro Einheit genau einmal: Das Feedback platziert dabei ein offenes Formular
+  const blockOptionen = (einheit, satz = '') => {
+    const angaben = { anzeige: einheit, einheit: roh[training.einheiten.indexOf(einheit)], doppelt, tagIso, mehrere };
+    return {
+      satz,
+      mitTitel: mehrere ? einheit.titel : '',
+      umschalten: wahl.umschalten,
+      feedback: wahl.feedback?.(angaben) ?? null,
+      auswertung: wahl.auswertung?.(angaben) ?? null,
+    };
+  };
+  // Lassen sich die Auswertungen nicht laden: einmal pro Tag unter der letzten Einheit (Spec 007)
+  const auswertungFehler = () => (auswertungLadefehlerZeigen({
+    einheiten: roh, tagIso, heuteIso, doppelt, stand: wahl.auswertungStand,
+  }) ? [warnSatz(dokument, 'auswertung-fehler', AUSWERTUNG_LADEFEHLER)] : []);
 
   const teile = [element(dokument, 'p', 'training-tag', training.tag)];
   if (training.art === 'ruhetag') {
@@ -520,14 +659,21 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
     for (const einheit of training.einheiten) {
       teile.push(einheitBlock(dokument, einheit, blockOptionen(einheit, einheit.ohneSchritteSatz)));
     }
-    bereich.replaceChildren(...teile);
+    bereich.replaceChildren(...teile, ...auswertungFehler());
     return;
   }
 
-  teile.push(...training.einheiten.map((einheit) => einheitBlock(dokument, einheit, blockOptionen(einheit))));
+  const optionen = training.einheiten.map((einheit) => blockOptionen(einheit));
+  teile.push(...training.einheiten.map((einheit, i) => einheitBlock(dokument, einheit, optionen[i])));
+  teile.push(...auswertungFehler());
   const knopf = hauptknopf(dokument, '');
-  // Ist das Formular offen, ist «Feedback speichern» die Hauptaktion: «Training ansehen» tritt zurück
-  if (wahl.formularOffen?.()) knopf.classList.add('hauptknopf--zurueck');
+  // Ist das Formular offen, ist «Feedback speichern» die Hauptaktion: «Training ansehen» tritt zurück.
+  // Ebenso, wenn jede Einheit des Tags (ausser «Ruhe») eine Auswertung hat: Dann führt «Auswertung
+  // ansehen». Ist noch eine ohne, bleibt «Training ansehen» die Hauptaktion des Trainings (Spec 007).
+  const mitAuswertung = optionen.filter((o) => o.auswertung !== null).length;
+  const alleAusgewertet = mitAuswertung > 0
+    && training.einheiten.every((_, i) => optionen[i].auswertung !== null || roh[i]?.art === 'ruhe');
+  if (wahl.formularOffen?.() || alleAusgewertet) knopf.classList.add('hauptknopf--zurueck');
   knopf.setAttribute('aria-controls', 'schritte');
   knopf.setAttribute('data-fokus', 'training');
   const schritte = schritteBlock(dokument, training.einheiten, {
@@ -546,6 +692,12 @@ function trainingZeigen(dokument, bereich, wochenplan, tagIso, heuteIso, wahl) {
     // Zugeklappt: Eine Auswertung, die inzwischen gekommen ist, erscheint jetzt (Spec 007)
     if (schritte.hidden) wahl.trainingZu?.();
   });
+  // Mehrere Einheiten: eine Linie vor dem Knopf zeigt, dass er zum ganzen Tag gehört (Spec 007)
+  if (training.einheiten.length > 1) {
+    const trenner = element(dokument, 'div', 'training-trenner');
+    trenner.setAttribute('aria-hidden', 'true');
+    teile.push(trenner);
+  }
   teile.push(knopf, schritte);
   bereich.replaceChildren(...teile);
 }
@@ -736,6 +888,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       formularOffen: () => formular?.platziert === true,
       trainingSchliessen,
       trainingZu,
+      auswertung: auswertungTeil,
+      auswertungStand,
     });
     // Gibt es die Einheit des Formulars nicht mehr, ist es zu
     if (formular && !formular.platziert) formularWeg();
@@ -892,6 +1046,59 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   }
 
   /**
+   * Auswertung einer Einheit (Spec 007) oder null, wenn es keine gibt (dann bleibt alles wie in Spec 006).
+   * «geplant waren …» rechnet mit der gespeicherten Rückmeldung, solange sie da ist.
+   */
+  function auswertungTeil({ anzeige, einheit, doppelt, tagIso }) {
+    const gefunden = auswertungFuerEinheit({ einheit, tagIso, heuteIso, doppelt, stand: auswertungStand });
+    if (gefunden === null) return null;
+    const bestehend = feedbackKnopfBestimmen({ einheit, tagIso, heuteIso, doppelt, stand: rueckmeldungStand })?.bestehend ?? null;
+    const schluessel = `${tagIso}_${gefunden.einheitId}`;
+    return {
+      anzeige: auswertungAnzeigeBestimmen({
+        auswertung: gefunden,
+        einheit: { titel: anzeige.titel, dauerMin: einheit.dauerMin, ausweich: einheit.ausweich },
+        bestehend,
+      }),
+      kennung: `auswertung-${schluessel}`,
+      offen: auswertungenOffen.has(schluessel),
+      zurueck: formular !== null,
+      umschalten: () => auswertungUmschalten(schluessel),
+    };
+  }
+
+  /**
+   * «Auswertung ansehen» und «Auswertung schliessen». Der Fokus bleibt auf dem Knopf, nichts scrollt.
+   * Ist das Formular dieser Einheit offen, gilt beim Schliessen dieselbe Regel wie bei «Training
+   * schliessen» (Spec 006): bei geänderten Eingaben zuerst «Eingaben verwerfen?», danach ist es zu.
+   */
+  function auswertungUmschalten(schluessel) {
+    const fokus = `auswertung:auswertung-${schluessel}`;
+    const jetzt = () => {
+      zeigen(schritteOffen());
+      fokusNach(fokus);
+    };
+    if (!auswertungenOffen.has(schluessel)) {
+      auswertungenOffen.add(schluessel);
+      jetzt();
+      return;
+    }
+    if (formular !== null && formular.schluessel === `rueckmeldung/${schluessel}`) {
+      nachFrage({
+        block: 'center',
+        tun: () => {
+          auswertungenOffen.delete(schluessel);
+          formularSchliessen(schritteOffen());
+          fokusNach(fokus);
+        },
+      });
+      return;
+    }
+    auswertungenOffen.delete(schluessel);
+    jetzt();
+  }
+
+  /**
    * Wunsch, der das offene Formular schliesst: Gingen dabei Eingaben verloren, steht zuerst
    * «Eingaben verwerfen?» im Formular, und der Wunsch wartet. Sonst gleich ausführen.
    * Solange die Frage steht, bleibt alles, wie es ist, auch ein wartender Neubau. Kommt ein
@@ -1028,6 +1235,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   function tagZeigen(iso, ausFrage) {
     for (const { iso: tagIso, knopf } of knoepfe) knopf.setAttribute('aria-pressed', String(tagIso === iso));
     gewaehlterTag = iso;
+    // Wie die Schritte sind Auswertungen nach dem Wechsel des Tags zu
+    auswertungenOffen.clear();
     const gemerkt = ausFrage ? { element: dokument.activeElement, kennung: `tag:${iso}` } : fokusMerken();
     if (neubauWartet) {
       formularSchliessen(false);
@@ -1093,6 +1302,7 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     if (montagVon(iso) !== montagVon(heuteIso)) stand = { zustand: 'laden' };
     heuteIso = iso;
     gewaehlterTag = iso;
+    auswertungenOffen.clear();
     dokument.getElementById('datum').textContent = datumLang(iso);
     neuBauen(false);
     fokusZurueck(gemerkt);

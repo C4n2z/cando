@@ -372,6 +372,16 @@ textarea:focus-visible {
   border-top: 1px solid var(--linie);
 }
 
+/* Mehrere Einheiten: dieselbe Linie vor «Training ansehen», der Knopf gehört zum ganzen Tag */
+.training-trenner {
+  margin-top: 14px;
+  border-top: 1px solid var(--linie);
+}
+
+.training-trenner + .hauptknopf {
+  margin-top: 14px;
+}
+
 /* Dauer und Zustand: wird es eng, rutscht das Etikett unter die Dauer */
 .einheit-zeile {
   display: flex;
@@ -1626,5 +1636,202 @@ textarea:focus-visible {
 }
 
 .nachfrage .hauptknopf {
+  margin-top: 12px;
+}
+
+/*
+ * Spec 007: Auswertung nach dem Training. Zugeklappt Ort, Zahlen und «Auswertung ansehen»,
+ * aufgeklappt darunter Zonen, Coach und Feedback. Farben nur aus den Variablen oben.
+ */
+.auswertung-ort {
+  margin-top: 4px;
+}
+
+/* Zahl gross, Einheit klein darunter. So viele Spalten wie Werte, nie eine leere */
+.auswertung-zahlen {
+  display: grid;
+  grid-template-columns: repeat(var(--spalten, 4), minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auswertung-zahlen--1 { --spalten: 1; }
+.auswertung-zahlen--2 { --spalten: 2; }
+.auswertung-zahlen--3 { --spalten: 3; }
+.auswertung-zahlen--4 { --spalten: 4; }
+
+.zahl-teile {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Zahl und Einheit stehen je auf einer Zeile und brechen nie auseinander (Kriterium 9) */
+.zahl-gross {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.2;
+  width: max-content; /* bricht nicht innen um */
+}
+
+.zahl-klein {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--nebentext);
+  width: max-content;
+}
+
+.auswertung {
+  margin-top: 18px;
+}
+
+.auswertung-titel {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* Zonen: feste Spalten, damit Bereiche und Zeiten untereinander stehen, auch bei 320 px */
+.zonen-tabelle {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 14px;
+}
+
+.zonen-tabelle th,
+.zonen-tabelle td {
+  padding: 0;
+  text-align: left;
+}
+
+.zonen-tabelle thead th {
+  padding-bottom: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--nebentext);
+}
+
+.zonen-tabelle .zonen-name {
+  width: 60px;
+}
+
+.zonen-tabelle .zonen-bereich {
+  width: 64px;
+}
+
+.zonen-tabelle .zonen-zeit {
+  width: 78px;
+  text-align: right;
+}
+
+.zonen-zeile {
+  height: 28px;
+}
+
+.zonen-zeile .zonen-name {
+  font-weight: 700;
+}
+
+.zonen-zeile .zonen-bereich {
+  font-size: 13px;
+  color: var(--nebentext);
+}
+
+.zonen-zeile .zonen-zeit {
+  font-weight: 700;
+}
+
+.zonen-zeile .zonen-zeit--ohne {
+  font-weight: 400;
+  color: var(--nebentext);
+}
+
+/* Leerer Balken in der Farbe für Linien, gefüllt im Hauptrot: der Anteil an der Zeit in allen Zonen */
+.zonen-balken {
+  display: block;
+  height: 12px;
+  margin: 0 8px;
+  border-radius: 999px;
+  background: var(--linie);
+  overflow: hidden;
+}
+
+.zonen-fuellung {
+  display: block;
+  min-width: 12px; /* sehr kurze Zeiten nicht als angeschnittene Sichel */
+  height: 100%;
+  border-radius: 999px;
+  background: var(--rot-haupt);
+}
+
+.zonen-fuellung--leer {
+  min-width: 0;
+}
+
+/* «Dein Coach»: eigene ruhige Fläche ohne Rahmen */
+.coach {
+  margin-top: 20px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--tag-flaeche);
+}
+
+.zonen + .coach {
+  margin-top: 20px;
+}
+
+.auswertung > .coach:first-child {
+  margin-top: 0;
+}
+
+.coach-titel {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--rot-haupt);
+}
+
+.coach-absatz {
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.coach-absatz + .coach-absatz {
+  margin-top: 8px;
+}
+
+.coach-herkunft {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--nebentext);
+}
+
+/* Aufgeklappt ist das Feedback die Hauptaktion: wie der Hauptknopf, ohne Stift */
+.feedback-knopf--haupt {
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 18px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--zartrot);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.feedback-knopf--haupt::before {
+  content: none;
+}
+
+.auswertung > .feedback-knopf--haupt:first-child,
+.auswertung > .formular:first-child {
+  margin-top: 0;
+}
+
+/* «Die Auswertung lässt sich gerade nicht laden.»: unter der letzten Einheit, wie der Satz zu den Gewichten */
+.auswertung-fehler {
   margin-top: 12px;
 }
