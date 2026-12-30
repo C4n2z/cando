@@ -199,8 +199,11 @@ test('Regel 6: Schmerzen zählen bei «ja» und «unklar», auch aus einem ander
   assert.equal(frage([eintrag(HEUTE, 'erfunden-locker', { schmerzen: false })]), false);
   // Ja in einem anderen, noch geltenden Feedback (gestern), zu dieser Einheit noch keins
   assert.equal(frage([eintrag('2026-12-30', 'erfunden-anderes', { schmerzen: true })]), true);
-  // Ein neueres «nein» beendet das «ja» (wie schmerzenStand in vorschlag.js)
+  // Ein neueres «nein» beendet das «ja» eines anderen Feedbacks (wie schmerzenStand in vorschlag.js)
   assert.equal(frage([eintrag('2026-12-30', 'erfunden-anderes', { schmerzen: true }), eintrag(HEUTE, 'erfunden-locker', { schmerzen: false })]), false);
+  // Meldet aber das Feedback zu dieser Einheit Schmerzen, gilt das für ihren Text, auch nach einem neueren «nein»
+  const amDienstag = (eintraege) => schmerzenFuerCoach({ eintraege, datum: '2026-12-29', id: 'erfunden-kraft', heuteIso: HEUTE });
+  assert.equal(amDienstag([eintrag('2026-12-29', 'erfunden-kraft', { schmerzen: true }), eintrag('2026-12-30', 'erfunden-y', { schmerzen: false })]), true);
   // Unklar: zuletzt klar «nein», danach eine Meldung ohne Angabe
   assert.equal(frage([eintrag('2026-12-29', 'erfunden-x', { schmerzen: false }), eintrag('2026-12-30', 'erfunden-y', { schmerzen: null })]), true);
   // Das Feedback zu dieser Einheit lässt sich nicht lesen: Schmerzen unbekannt

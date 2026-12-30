@@ -199,10 +199,12 @@ test('Regel 6: Rückmeldungen nicht sicher geladen → keine Frage, kein Versuch
   }
 });
 
-test('Regel 6: Schmerzen in einem anderen Feedback oder «unklar»: ohne Pause verworfen, mit Pause gut', async () => {
+test('Regel 6: Schmerzen in einem anderen Feedback, «unklar» oder im eigenen: ohne Pause verworfen, mit Pause gut', async () => {
   const eintrag = (datum, id, mehr) => ({ schluessel: `rueckmeldung/${datum}_${id}`, daten: { schema: 1, datum, einheitId: id, ...mehr } });
   const faelle = [
     [eintrag('2026-12-30', 'erfunden-anderes', { schmerzen: true })],
+    // Eigenes Feedback meldet Schmerzen, am selben Tag sagt ein anderes «nein» (neueres «nein»: coachtext.test.js)
+    [eintrag(HEUTE, 'erfunden-locker', { schmerzen: true }), eintrag(HEUTE, 'erfunden-spaeter', { schmerzen: false })],
     [eintrag('2026-12-29', 'erfunden-x', { schmerzen: false }), eintrag('2026-12-30', 'erfunden-y', { schmerzen: null })],
     [{ schluessel: `rueckmeldung/${HEUTE}_erfunden-locker`, daten: { schema: 1, datum: 'kaputt' } }],
   ];

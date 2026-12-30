@@ -55,8 +55,9 @@ export function gemachtBestimmen(einheit, rueckmeldung) {
 
 /**
  * Gilt «Schmerzen oder krank» für den Coach? Ja, wenn der aktuelle Stand bis heute «ja» oder
- * «unklar» ist (schmerzenStand aus vorschlag.js, alle geladenen Rückmeldungen), oder wenn es zu
- * dieser Einheit ein Feedback gibt, das sich nicht lesen lässt (dann sind die Schmerzen unbekannt).
+ * «unklar» ist (schmerzenStand aus vorschlag.js, alle geladenen Rückmeldungen), wenn das Feedback zu
+ * dieser Einheit Schmerzen meldet (auch wenn ein neueres «nein» sagt), oder wenn es sich nicht lesen
+ * lässt (dann sind die Schmerzen unbekannt).
  * - eintraege: geladene Rückmeldungen [{ schluessel, daten }], datum und id der Einheit
  */
 export function schmerzenFuerCoach({ eintraege, datum, id, heuteIso }) {
@@ -64,7 +65,9 @@ export function schmerzenFuerCoach({ eintraege, datum, id, heuteIso }) {
   if (stand.zustand !== 'nein') return true;
   const schluessel = rueckmeldungSchluessel(datum, id);
   const eigenes = (Array.isArray(eintraege) ? eintraege : []).filter((e) => istObjekt(e) && e.schluessel === schluessel).at(-1);
-  return eigenes !== undefined && rueckmeldungPruefen(eigenes.daten).zustand !== 'ok';
+  if (eigenes === undefined) return false;
+  const geprueft = rueckmeldungPruefen(eigenes.daten);
+  return geprueft.zustand !== 'ok' || geprueft.rueckmeldung.schmerzen === true;
 }
 
 /** Die geprüfte Rückmeldung zu dieser Einheit oder null. */
