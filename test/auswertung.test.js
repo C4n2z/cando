@@ -76,8 +76,20 @@ test('auswertungPruefen: gültiges Dokument, unbekannte Felder werden ignoriert'
     km: { schnellsterSek: null, langsamsterSek: null },
     verlauf: null,
     strecke: null,
+    // Spec 008: ohne Kennung bei Garmin und ohne Stand des Coach-Texts (von Hand eingetragen)
+    quelleId: null,
+    coachStand: null,
   });
   assert.equal(AUSWERTUNG_SCHEMA, 1);
+});
+
+test('Spec 008: auswertungPruefen liest quelleId (nur Ziffern) und coachStand', () => {
+  assert.equal(ok({ quelleId: '11111111111', coachStand: 'offen' }).quelleId, '11111111111');
+  assert.equal(ok({ coachStand: 'fertig' }).coachStand, 'fertig');
+  assert.equal(ok({ coachStand: 'ohne' }).coachStand, 'ohne');
+  assert.equal(ok({ quelleId: 11111111111 }).quelleId, null, 'gespeichert wird sie als Text');
+  assert.equal(ok({ quelleId: '12a' }).quelleId, null);
+  assert.equal(ok({ coachStand: 'erfunden' }).coachStand, null);
 });
 
 test('auswertungPruefen: ohne gültiges datum, einheitId oder dauerSek keine Auswertung', () => {

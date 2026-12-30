@@ -14,6 +14,8 @@ import { kennungPruefen } from './uebung.js';
 
 export const AUSWERTUNG_SCHEMA = 1;
 export const AUSWERTUNG_ARTEN = ['lauf', 'kraft', 'kurs', 'geraet', 'anderes'];
+/** Stand des Texts vom Coach (Spec 008, Abschnitt 5). Ohne Feld: von Hand eingetragen. */
+export const COACH_STAENDE = ['offen', 'fertig', 'ohne'];
 export const AUSWERTUNG_ANSEHEN = 'Auswertung ansehen';
 export const AUSWERTUNG_SCHLIESSEN = 'Auswertung schliessen';
 export const AUSWERTUNG_LADEFEHLER = 'Die Auswertung lässt sich gerade nicht laden.';
@@ -124,7 +126,9 @@ function verlaufPruefen(verlauf) {
  * - { zustand: 'unlesbar' }: kein Objekt, schema nicht 1, ungültiges datum, einheitId oder dauerSek,
  *   oder datum und einheitId passen nicht genau zum Schlüssel.
  * - { zustand: 'ok', auswertung }: { datum, einheitId, titel, ort, art, quelle, dauerSek, distanzM,
- *   paceSek, pulsSchnitt, pulsMax, zonen, coach, ziel, km, verlauf, strecke }. Fehlt ein Teil oder ist
+ *   paceSek, pulsSchnitt, pulsMax, zonen, coach, ziel, km, verlauf, strecke, quelleId, coachStand }.
+ *   quelleId ist die Kennung bei Garmin (Ziffern), coachStand «offen», «fertig» oder «ohne» (Spec 008).
+ *   Fehlt ein Teil oder ist
  *   er ungültig, ist er null. puls.max unter puls.schnitt stimmt nicht und fällt weg.
  * Unbekannte Felder werden ignoriert.
  * @param {unknown} daten
@@ -161,6 +165,8 @@ export function auswertungPruefen(daten, schluessel) {
       km: kmPruefen(daten.km),
       verlauf: verlaufPruefen(daten.verlauf),
       strecke: streckePruefen(daten.strecke),
+      quelleId: typeof daten.quelleId === 'string' && /^\d{1,20}$/.test(daten.quelleId) ? daten.quelleId : null,
+      coachStand: COACH_STAENDE.includes(daten.coachStand) ? daten.coachStand : null,
     },
   };
 }
