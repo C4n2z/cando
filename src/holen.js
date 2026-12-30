@@ -2,7 +2,8 @@
 // Ohne Oberfläche. Uhr, Zeitgeber und claude werden übergeben, damit Tests sie nachbauen können.
 //
 // - Gerufen werden nur drei lesende Werkzeuge von athletedata, eines nach dem anderen, jedes mit
-//   einer Frist von 60 Sekunden. Nie zwei Aufrufe gleichzeitig, nie ein Timer, nie eine Schleife.
+//   einer Frist von 60 Sekunden. Nie zwei Aufrufe gleichzeitig, nie eine Schleife. Meldet ein Aufruf
+//   «retryable», wird er genau einmal wiederholt, nach höchstens 10 Sekunden.
 // - Geschrieben wird nur «auswertung/<datum>_<id>», nur neu (set) und nur, wenn direkt davor sicher
 //   feststeht, dass es dort noch kein Dokument gibt. Nie überschreiben, nie löschen, nie «plan» oder
 //   «karten».
@@ -11,7 +12,7 @@ import { auswertungPruefen } from './auswertung.js';
 import { coachFragenErstellen } from './coachfragen.js';
 import { istDatum } from './datum.js';
 import {
-  abtastSekunden, aktivitaetenLesen, artAusDetail, auswertungBauen, MINDESTDAUER_SEK, payloadLesen,
+  abtastSekunden, aktivitaetenLesen, artAusDetail, auswertungBauen, detailBrauchbar, MINDESTDAUER_SEK, payloadIstSatz, payloadLesen,
   spaziergang, verlaufLesen, verlaufStatus,
 } from './garmin.js';
 import { rueckmeldungPruefen } from './rueckmeldung.js';
@@ -41,7 +42,8 @@ export const LISTE_HOECHSTENS = 50;
 
 // Fehlercodes nach Spec 008, Abschnitt 6. Alles andere, auch die Frist, ist «allgemein».
 const VERBINDUNG = new Set(['kein_mcp', 'server_not_connected', 'needs_reauth', 'selection_required']);
-const ERLAUBNIS = new Set(['not_granted', 'approval_required', 'consent_required', 'blocked_by_policy']);
+// not_in_manifest: Das Werkzeug ist für CanDo nicht angemeldet, auch das heisst «nicht erlaubt»
+const ERLAUBNIS = new Set(['not_granted', 'approval_required', 'consent_required', 'blocked_by_policy', 'not_in_manifest']);
 
 /** Grund eines Fehlers: 'verbindung', 'erlaubnis' oder 'allgemein'. Liest nur den Code, nie die Meldung. */
 export function fehlerGrund(fehler) {
@@ -49,6 +51,18 @@ export function fehlerGrund(fehler) {
   if (VERBINDUNG.has(code)) return 'verbindung';
   if (ERLAUBNIS.has(code)) return 'erlaubnis';
   return 'allgemein';
+}
+
+/** Wartezeit vor der einen Wiederholung, wenn der Fehler keine nennt. */
+export const WIEDERHOLEN_MS = 2000;
+/** Länger wird vor der Wiederholung nie gewartet. */
+export const WIEDERHOLEN_HOECHSTENS_MS = 10000;
+
+/** Wartezeit vor der Wiederholung: retryAfterMs (Zahl ab 0), sonst 2 Sekunden, höchstens 10 Sekunden. */
+export function wiederholenNachMs(fehler) {
+  const wunsch = istObjekt(fehler) ? fehler.retryAfterMs : undefined;
+  const ms = typeof wunsch === 'number' && Number.isFinite(wunsch) && wunsch >= 0 ? wunsch : WIEDERHOLEN_MS;
+  return Math.min(ms, WIEDERHOLEN_HOECHSTENS_MS);
 }
 
 const SCHLUESSEL_MUSTER = /^auswertung\/(\d{4}-\d{2}-\d{2})_[a-z0-9-]{1,40}$/;
@@ -172,13 +186,29 @@ export function holenErstellen({
     };
   }
 
-  /** Ein Werkzeug von athletedata rufen, Antwort als payload. Fehler behalten nur ihren Code. */
-  async function rufen(mcp, werkzeug, eingabe) {
+  /**
+   * Ein Werkzeug von athletedata rufen, die ganze Antwort. Meldet callTool «retryable: true», gibt es
+   * genau eine Wiederholung (nach wiederholenNachMs). Fehler behalten nur ihren Code.
+   */
+  async function rufenRoh(mcp, werkzeug, eingabe) {
+    const aufruf = () => mitFrist(() => mcp.callTool(ATHLETEDATA, werkzeug, eingabe, { cache: false }));
     try {
-      return payloadLesen(await mitFrist(() => mcp.callTool(ATHLETEDATA, werkzeug, eingabe, { cache: false })));
+      try {
+        return await aufruf();
+      } catch (fehler) {
+        // Die eigene Frist ist nie «retryable»: Dann hängt der Aufruf vielleicht noch
+        if (!istObjekt(fehler) || fehler.retryable !== true) throw fehler;
+        await new Promise((weiter) => { zeitgeber.setTimeout(weiter, wiederholenNachMs(fehler)); });
+        return await aufruf();
+      }
     } catch (fehler) {
       throw fehlerMit(istObjekt(fehler) && typeof fehler.code === 'string' ? fehler.code : 'upstream_error');
     }
+  }
+
+  /** Ein Werkzeug von athletedata rufen, Antwort als payload (oder null). */
+  async function rufen(mcp, werkzeug, eingabe) {
+    return payloadLesen(await rufenRoh(mcp, werkzeug, eingabe));
   }
 
   /**
@@ -231,9 +261,12 @@ export function holenErstellen({
     const mcp = await mitFrist(() => claude.use('mcp'));
     if (!mcp || typeof mcp.callTool !== 'function') throw fehlerMit('kein_mcp');
     const tage = offene.map((o) => o.datum).sort();
-    const liste = aktivitaetenLesen(await rufen(mcp, WERKZEUGE.liste, {
+    const antwortListe = await rufenRoh(mcp, WERKZEUGE.liste, {
       start_date: tage[0], end_date: tage.at(-1), limit: LISTE_HOECHSTENS,
-    }));
+    });
+    // Ein Satz statt einer Liste heisst: Im Zeitraum gibt es kein Training. Das ist kein Fehler.
+    if (payloadIstSatz(antwortListe)) return;
+    const liste = aktivitaetenLesen(payloadLesen(antwortListe));
     if (liste === null) throw fehlerMit('unlesbar');
     const offeneTage = new Set(tage);
     const verwendet = verwendeteIds(stand.auswertungen, eigene);
@@ -247,6 +280,10 @@ export function holenErstellen({
     const trainings = [];
     for (const aktivitaet of kandidaten) {
       const detail = await rufen(mcp, WERKZEUGE.detail, { source_activity_id: aktivitaet.id, source: 'garmin' });
+      // Ohne brauchbare Einzelansicht hört der Durchgang auf, nichts wird gespeichert und das Training
+      // kommt nicht zu «ohneEinheit»: Beim nächsten Mal wird es wieder versucht. Nur dieses Training
+      // auszulassen ginge nicht, sonst bekäme ein anderes desselben Tages die Einheit für immer.
+      if (!detailBrauchbar(detail)) throw fehlerMit('detail');
       details.set(aktivitaet.id, detail);
       trainings.push({ ...aktivitaet, art: artAusDetail(detail, aktivitaet) });
     }

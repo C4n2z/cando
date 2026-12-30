@@ -5,8 +5,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { auswertungPruefen, auswertungSchluessel } from '../src/auswertung.js';
 import {
-  abtastSekunden, aktivitaetenLesen, artAusDetail, artBestimmen, auswertungBauen, garminIdPruefen,
-  kmAusRunden, ortAusName, paceAusKmh, payloadLesen, spaziergang, verlaufLesen, verlaufStatus, zeitInSekunden,
+  abtastSekunden, aktivitaetenLesen, artAusDetail, artBestimmen, auswertungBauen, detailBrauchbar, garminIdPruefen,
+  kmAusRunden, ortAusName, paceAusKmh, payloadIstSatz, payloadLesen, spaziergang, verlaufLesen, verlaufStatus, zeitInSekunden,
   zielBestimmen, zonenAusUhr,
 } from '../src/garmin.js';
 
@@ -47,6 +47,32 @@ test('payloadLesen: Objekt, Liste und JSON-Text, sonst null, nie ein Fehler', ()
   assert.equal(payloadLesen({ payload: '"nur Text"' }), null);
   assert.equal(payloadLesen({ payload: 5 }), null);
   assert.equal(payloadLesen(null), null);
+});
+
+test('payloadIstSatz: Text, der kein JSON ist, egal mit welchem Wortlaut; sonst false', () => {
+  // Erfundene Sätze: Es zählt nur, dass es Text ohne JSON ist, nie der genaue Wortlaut
+  for (const satz of ['Erfunden: Keine Trainings in diesem Zeitraum.', 'Kein Training gefunden', '  x  ']) {
+    assert.equal(payloadIstSatz({ payload: satz }), true, satz);
+  }
+  // JSON, kaputtes JSON (beginnt mit { oder [), leerer Text, fehlendes payload oder ein Objekt: kein Satz
+  for (const payload of ['{"activities":[]}', '[]', '"nur Text"', '5', '{kaputt', '  [1,', '', '   ', undefined, null, { status: 'ok' }, 5]) {
+    assert.equal(payloadIstSatz({ payload }), false, String(payload));
+  }
+  // Fehlerkennzeichen oder ein Link (zum Beispiel zum Verbinden): nie «keine Trainings»
+  assert.equal(payloadIstSatz({ payload: 'Erfunden: Kein Training.', isError: true }), false);
+  assert.equal(payloadIstSatz({ payload: 'Erfunden: Verbinde hier https://erfunden.example/verbinden' }), false);
+  assert.equal(payloadIstSatz({ payload: 'Erfunden: siehe HTTP://erfunden.example' }), false);
+  assert.equal(payloadIstSatz(null), false);
+  assert.equal(payloadIstSatz('Erfunden ohne payload'), false);
+});
+
+test('detailBrauchbar: nur ein Objekt mit status «ok» und activity', () => {
+  assert.equal(detailBrauchbar({ status: 'ok', activity: { sportType: 'Run' } }), true);
+  assert.equal(detailBrauchbar({ status: 'ok', activity: {} }), true);
+  for (const falsch of [null, undefined, 'Erfunden: Keine Einzelansicht.', { activity: {} }, { status: 'error', activity: {} },
+    { status: 'ok' }, { status: 'ok', activity: 'Text' }, [{ status: 'ok', activity: {} }]]) {
+    assert.equal(detailBrauchbar(falsch), false, JSON.stringify(falsch));
+  }
 });
 
 test('garminIdPruefen: Ziffern als Text, Zahlen werden Text, alles andere null', () => {

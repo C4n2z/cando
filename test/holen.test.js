@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   ATHLETEDATA, FRIST_MS, HOECHSTENS_TRAININGS, HOLT_MELDEN_NACH_MS, NEU_HOLEN_NACH_MS, WERKZEUGE,
-  auswertungZumSchreiben, fehlerGrund, holenErstellen,
+  WIEDERHOLEN_HOECHSTENS_MS, WIEDERHOLEN_MS, auswertungZumSchreiben, fehlerGrund, holenErstellen, wiederholenNachMs,
 } from '../src/holen.js';
 import { garminNachbauErstellen, testdatenErstellen } from '../src/testdaten.js';
 
@@ -387,10 +387,119 @@ test('Noch nicht bei Garmin angekommen ist kein Fehler', async () => {
   assert.equal(t.nachbau.gespeichert.size, 0);
 });
 
+test('Fix: antwortet die Liste mit einem Satz statt JSON, heisst das «keine Trainings», ohne Fehler', async () => {
+  for (const satz of ['Erfunden: Im Zeitraum gibt es kein Training.', 'Ganz anders formuliert, auch erfunden']) {
+    const t = holenMit({ antworten: { liste: satz } });
+    await t.holen.versuchen();
+    assert.deepEqual(t.meldungen, [{ zustand: 'still' }], satz);
+    assert.deepEqual(t.nachbau.aufrufe, [WERKZEUGE.liste], 'keine Einzelansicht, kein Verlauf, kein Speichern');
+    assert.equal(t.nachbau.gespeichert.size, 0);
+  }
+});
+
+test('Fix: fehlt payload, ist es ein Objekt ohne activities oder kaputtes JSON, bleibt es ein Fehler', async () => {
+  for (const liste of [() => undefined, () => null, { status: 'ok' }, '{"activities": [', '', 'Erfunden: Verbinde Garmin unter https://erfunden.example/verbinden']) {
+    const t = holenMit({ antworten: { liste } });
+    await t.holen.versuchen();
+    assert.deepEqual(t.meldungen, [{ zustand: 'fehler', grund: 'allgemein' }], JSON.stringify(liste));
+    assert.equal(t.nachbau.gespeichert.size, 0);
+  }
+});
+
+test('Fix: ist die Einzelansicht Text, null oder nicht «ok», wird nichts gespeichert; beim nächsten Mal wieder versucht', async () => {
+  for (const kaputt of ['Erfunden: Keine Einzelansicht.', () => null, { status: 'error', activity: {} }, { activity: {} }]) {
+    let versuch = 0;
+    const gut = garminNachbauErstellen(HEUTE).claude;
+    let gutesDetail;
+    {
+      const mcp = await gut.use('mcp');
+      gutesDetail = (await mcp.callTool('athletedata', WERKZEUGE.detail, {})).payload;
+    }
+    const t = holenMit({
+      antworten: {
+        detail: () => {
+          versuch += 1;
+          if (versuch > 1) return gutesDetail;
+          return typeof kaputt === 'function' ? kaputt() : JSON.parse(JSON.stringify(kaputt));
+        },
+      },
+    });
+    await t.holen.versuchen();
+    assert.equal(t.nachbau.gespeichert.size, 0, JSON.stringify(kaputt));
+    assert.ok(!t.nachbau.aufrufe.includes(WERKZEUGE.verlauf), 'kein Verlauf');
+    assert.deepEqual(t.meldungen, [{ zustand: 'fehler', grund: 'allgemein' }]);
+    // Beim nächsten Mal (nach 5 Minuten) wird dasselbe Training wieder versucht und gespeichert, mit Zonen
+    t.uhr.vorspulen(NEU_HOLEN_NACH_MS);
+    await t.holen.versuchen();
+    assert.deepEqual([...t.nachbau.gespeichert.keys()], [SCHLUESSEL], JSON.stringify(kaputt));
+    assert.equal(t.nachbau.gespeichert.get(SCHLUESSEL).zonen.length, 5);
+  }
+});
+
+test('Fix: retryable → genau einmal wiederholen, nach retryAfterMs, sonst 2 s, höchstens 10 s', async () => {
+  for (const [fehler, wartenMs] of [
+    [{ code: 'rate_limited', retryable: true, retryAfterMs: 3000 }, 3000],
+    [{ code: 'upstream_error', retryable: true }, 2000],
+    [{ code: 'upstream_error', retryable: true, retryAfterMs: 'bald' }, 2000],
+    [{ code: 'rate_limited', retryable: true, retryAfterMs: 60000 }, 10000],
+  ]) {
+    let versuche = 0;
+    const t = holenMit({
+      antworten: {
+        liste: () => {
+          versuche += 1;
+          if (versuche === 1) throw { ...fehler, message: 'erfunden' };
+          return { activities: [] };
+        },
+      },
+    });
+    const fertig = t.holen.versuchen();
+    await warten();
+    assert.equal(versuche, 1, JSON.stringify(fehler));
+    t.uhr.vorspulen(wartenMs - 1);
+    await warten();
+    assert.equal(versuche, 1, 'noch nicht wiederholt');
+    t.uhr.vorspulen(1);
+    await warten();
+    await fertig;
+    assert.equal(versuche, 2, 'genau einmal wiederholt');
+    assert.deepEqual(t.meldungen.filter((m) => m.zustand !== 'holt'), [{ zustand: 'still' }]);
+  }
+});
+
+test('wiederholenNachMs: retryAfterMs ab 0, sonst 2 s, nie mehr als 10 s', () => {
+  assert.equal(wiederholenNachMs({ retryAfterMs: 0 }), 0);
+  assert.equal(wiederholenNachMs({ retryAfterMs: 4500 }), 4500);
+  assert.equal(wiederholenNachMs({ retryAfterMs: 10001 }), WIEDERHOLEN_HOECHSTENS_MS);
+  for (const falsch of [-1, Number.NaN, Infinity, '3000', null, undefined]) assert.equal(wiederholenNachMs({ retryAfterMs: falsch }), WIEDERHOLEN_MS);
+  assert.equal(wiederholenNachMs(null), WIEDERHOLEN_MS);
+});
+
+test('Fix: scheitert auch die Wiederholung, oder ist der Fehler nicht retryable, nie ein weiterer Versuch', async () => {
+  for (const [fehler, erwartet] of [
+    [{ code: 'rate_limited', retryable: true, retryAfterMs: 0 }, 2],
+    [{ code: 'tool_error', retryable: false }, 1],
+    [{ code: 'tool_error', retryable: 'true' }, 1],
+    [{ code: 'tool_error' }, 1],
+  ]) {
+    let versuche = 0;
+    const t = holenMit({ antworten: { liste: () => { versuche += 1; throw { ...fehler, message: 'erfunden' }; } } });
+    const fertig = t.holen.versuchen();
+    for (let i = 0; i < 5; i += 1) {
+      await warten();
+      t.uhr.vorspulen(10000);
+    }
+    await fertig;
+    assert.equal(versuche, erwartet, JSON.stringify(fehler));
+    assert.deepEqual(t.meldungen.at(-1), { zustand: 'fehler', grund: 'allgemein' });
+  }
+});
+
 test('Kriterium 7: der Grund des Fehlers kommt aus dem Code der Antwort', async () => {
   const faelle = {
     server_not_connected: 'verbindung', needs_reauth: 'verbindung', selection_required: 'verbindung',
     not_granted: 'erlaubnis', approval_required: 'erlaubnis', consent_required: 'erlaubnis', blocked_by_policy: 'erlaubnis',
+    not_in_manifest: 'erlaubnis',
     tool_error: 'allgemein', rate_limited: 'allgemein', erfunden: 'allgemein',
   };
   for (const [code, grund] of Object.entries(faelle)) {

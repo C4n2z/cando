@@ -1333,6 +1333,35 @@ test('Spec 008, 8-4: ohne athletedata steht «Garmin ist nicht verbunden.» unte
   assert.equal(t.hauptknopf().textContent, 'Training schliessen');
 });
 
+test('Fix: Montag und Dienstag ausgewertet, heute offen, die Liste antwortet mit einem Satz → Statuszeile leer', async (k) => {
+  const meldungen = k.mock.method(console, 'error', () => {});
+  // Erfundene Auswertungen vom Montag und Dienstag, wie sie die Abfrage liefert
+  const vorhanden = testdatenErstellen('2026-12-31', 'auswertung').auswertungen
+    .filter((a) => ['2026-12-28', '2026-12-29'].includes(a.daten.datum));
+  assert.equal(vorhanden.length, 2);
+  const aufrufe = [];
+  const t = artefakt((s) => schnappschuss(s.startsWith('auswertung/') ? null : erfundenerPlan('2026-12-31')), {
+    rueckmeldungen: LEER,
+    auswertungen: () => ({
+      docs: vorhanden.map((a) => ({ id: a.schluessel.slice('auswertung/'.length), exists: true, data: () => a.daten })),
+      metadata: { fromCache: false },
+    }),
+    mcp: {
+      callTool: async (server, werkzeug) => {
+        aufrufe.push(werkzeug);
+        return { content: [], payload: 'Erfunden: In diesem Zeitraum gibt es bei Garmin kein Training.' };
+      },
+    },
+  });
+  await kurzWarten();
+  assert.deepEqual(aufrufe, ['garmin_get_activities'], 'nur die Liste, keine Einzelansicht');
+  const status = t.dokument.getElementById('holen-status');
+  assert.equal(status.textContent, '', 'kein Satz, kein Fehler');
+  assert.equal(status.finden((e) => e.tagName === 'BUTTON').length, 0, 'kein Knopf');
+  assert.deepEqual(t.geschrieben, []);
+  assert.equal(meldungen.mock.callCount(), 0);
+});
+
 // Fix zu 8-3: Der Text vom Coach kommt beim ersten Öffnen, egal in welcher Reihenfolge Rückmeldungen,
 // Auswertungen und Garmin antworten. Ohne Zurückkehren, ohne Schleife. Alles erfunden.
 const GUTER_COACH = { absaetze: ['Erfunden: Du bist 46 min ruhig gelaufen, im Schnitt mit 134 bpm.'] };

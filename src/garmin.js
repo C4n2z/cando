@@ -45,6 +45,26 @@ export function payloadLesen(ergebnis) {
   return roh !== null && typeof roh === 'object' ? roh : null;
 }
 
+/**
+ * true, wenn `payload` ein Text ist, der kein JSON ist: So antwortet die Liste, wenn es im Zeitraum
+ * kein Training gibt. Der Wortlaut zählt nie. Leerer Text und Text, der mit «{» oder «[» beginnt
+ * (abgeschnittenes JSON), sind kein Satz. Auch nie ein Satz: ein Ergebnis mit `isError: true` und
+ * ein Text mit einer Adresse (zum Beispiel der Link zum Verbinden). Das bleibt ein Fehler. Wirft nie.
+ */
+export function payloadIstSatz(ergebnis) {
+  if (!istObjekt(ergebnis) || ergebnis.isError === true) return false;
+  const roh = ergebnis.payload;
+  if (typeof roh !== 'string') return false;
+  const text = roh.trim();
+  if (text === '' || text.startsWith('{') || text.startsWith('[') || /https?:\/\//i.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** Kennung bei Garmin als Text aus 1 bis 20 Ziffern, sonst null. Zahlen werden zu Text. */
 export function garminIdPruefen(x) {
   const text = Number.isSafeInteger(x) && x > 0 ? String(x) : x;
@@ -100,6 +120,15 @@ export function artBestimmen(text) {
 function detailAktivitaet(detail) {
   if (!istObjekt(detail) || (detail.status !== undefined && detail.status !== 'ok')) return null;
   return istObjekt(detail.activity) ? detail.activity : null;
+}
+
+/**
+ * true, wenn sich mit der Einzelansicht speichern lässt: ein Objekt mit status «ok» und `activity`.
+ * Sonst (Text, null, ohne status oder nicht «ok») wird nicht gespeichert, damit die Zonen nicht für
+ * immer fehlen.
+ */
+export function detailBrauchbar(detail) {
+  return istObjekt(detail) && detail.status === 'ok' && istObjekt(detail.activity);
 }
 
 /** Art aus der Einzelansicht (`activity.sportType`), sonst aus der Liste (`activityType`). */

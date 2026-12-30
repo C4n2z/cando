@@ -191,8 +191,15 @@ export function coachDatenBestimmen({
   return schlicht(zeilen.join('\n'));
 }
 
-/** Der Auftrag an Claude mit dem Datenblock. Claude bekommt nur diesen Text. */
+/**
+ * Der Auftrag an Claude mit dem Datenblock. Claude bekommt nur diesen Text. Steht SCHMERZ_SATZ in den
+ * Daten, geht die Pause vor: dann kein Hinweis zum nächsten Training (Planungsregel 6).
+ */
 export function coachFrageBauen(daten) {
+  const schmerzen = daten.includes(SCHMERZ_SATZ);
+  const bedeutung = schmerzen
+    ? '- Sag, was die Zahlen für Can bedeuten. Can hat Schmerzen oder Krankheit gemeldet: dann nur Pause und Abklären, kein Hinweis zum nächsten Training.'
+    : '- Sag, was die Zahlen für Can bedeuten und was er daraus für das nächste Training mitnimmt.';
   return [
     'Du bist der Trainings-Coach von Can. Schreibe ein paar Sätze zu einem Training, das Can gerade gemacht hat.',
     '',
@@ -200,6 +207,10 @@ export function coachFrageBauen(daten) {
     '- Deutsch mit Schweizer Schreibweise: immer «ss», nie «ß». Sprich Can mit «du» an.',
     '- 1 bis 2 Absätze, jeder höchstens 300 Zeichen. Einfache Sätze, keine Fachwörter.',
     '- Zuerst, was im Vergleich zum Plan auffällt. Danach höchstens ein Hinweis.',
+    '- Die Zahlen aus den Daten stehen schon auf der Seite. Zähle sie nicht auf.',
+    '- Höchstens 3 Zahlen im ganzen Text.',
+    bedeutung,
+    '- Keine allgemeinen Tipps wie Trinken oder Erholung. Die Regel zu Schmerzen und Krankheit unten gilt trotzdem.',
     '- Sei ehrlich, auch wenn es nicht nach Plan lief.',
     '- Verwende nur Zahlen, die in den Daten stehen. Rechne nie selbst etwas aus.',
     '- Schreibe Zahlen immer als Ziffern, nie als Wort. Schreibe jede Zahl mit ihrer Einheit, so wie in den Daten.',
