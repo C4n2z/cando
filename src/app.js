@@ -7,12 +7,13 @@
 import { auswertungenLesen, kartenLesen } from './auswertungspeicher.js';
 import { isoAusDatum, wocheBerechnen } from './datum.js';
 import { diktatErstellen } from './diktat.js';
+import { holenErstellen } from './holen.js';
 import { kopfOhneLiveDaten } from './kopf.js';
 import { planSchluessel } from './plan.js';
 import { planLaderErstellen, planLesen } from './planspeicher.js';
 import { rueckmeldungSchreiben, rueckmeldungSpeichererErstellen, rueckmeldungenLesen } from './rueckmeldungspeicher.js';
 import { startseiteAufbauen, startseiteErstellen } from './startseite.js';
-import { testdatenErstellen } from './testdaten.js';
+import { garminNachbauErstellen, testdatenErstellen } from './testdaten.js';
 import { umgebungErkennen } from './umgebung.js';
 
 // Nur das Screenshot-Skript setzt «candoTestfall», um fehlende Daten zu zeigen.
@@ -21,6 +22,8 @@ const FAELLE = [
   'normal', 'ohne-tagesform', 'ohne-empfehlung', 'ohne-plan', 'ohne-zustand', 'ohne-kartenwerte',
   'runde-mit-teilen', 'lange-stufe', 'lange-namen', 'runde-mit-koerperbild', 'ohne-schritte', 'gemischt', 'kurs-ohne-schritte', 'zu-neu',
   'kraft-uebungen', 'kraft-vorschlag', 'kraft-schmerzen', 'auswertung', 'auswertung-ohne-bild', 'auswertung-schmerzen',
+  // Spec 008: Holen mit einem erfundenen Nachbau von athletedata
+  'holen',
 ];
 
 /** Montag der Woche um «iso»: Schlüssel, unter dem die Auswertungen einer Woche geladen werden. */
@@ -125,19 +128,43 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
     const diktat = diktatErstellen({ zeitgeber: zeitgeberVon(fenster) });
     diktat.setzen(null);
     const feedback = feedbackVon(speicherer, { jetzt, fenster, diktat });
+    // Spec 008, Testfall «holen»: Holen mit dem erfundenen Nachbau von athletedata, gespeichert im Arbeitsspeicher
+    let holen = null;
     const aufbauen = () => {
       // Der Neuaufbau ersetzt auch ein offenes Formular: Nie läuft danach noch ein Zuhören weiter
       diktat.alleBeenden();
       const daten = testdatenErstellen(heute, fall);
       rueckmeldungen ??= daten.rueckmeldungen;
       seite = startseiteAufbauen(dokument, { ...daten, rueckmeldungen }, heute, { feedback });
+      if (fall !== 'holen') return;
+      let auswertungen = daten.auswertungen;
+      const nachbau = garminNachbauErstellen(heute, { zeitgeber: zeitgeberVon(fenster), wartenMs: 800, auswertungen });
+      holen = holenErstellen({
+        claude: nachbau.claude,
+        zeitgeber: zeitgeberVon(fenster),
+        jetzt,
+        lage: () => ({
+          heuteIso: heute,
+          plan: { zustand: 'da', daten: daten.plan },
+          auswertungen: { zustand: 'da', daten: auswertungen },
+          rueckmeldungen: { zustand: 'da', daten: rueckmeldungen },
+        }),
+        dazu: (eintrag) => {
+          auswertungen = [...auswertungen.filter((e) => e.schluessel !== eintrag.schluessel), eintrag];
+          seite.auswertungDazu(eintrag);
+        },
+      });
+      holen.versuchen();
     };
     aufbauen();
     // Neuer Tag: alles neu, auch Kopf und Karten, denn die Testdaten hängen am Datum.
     beimZurueckkehren((neu) => {
-      if (neu === heute) return;
-      heute = neu;
-      aufbauen();
+      if (neu !== heute) {
+        heute = neu;
+        aufbauen();
+        return;
+      }
+      holen?.versuchen();
     });
     return;
   }
@@ -178,8 +205,30 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
     }
   }
 
+  // Spec 008: Holen braucht die geladenen Stände der gezeigten Woche. Hier steht der jeweils letzte,
+  // mit seinem Schlüssel; lage() gibt nur Stände, die zur gezeigten Woche passen.
+  const staende = { plan: null, auswertungen: null, rueckmeldungen: null };
+  const holen = holenErstellen({
+    claude: fenster.claude,
+    zeitgeber: fenster,
+    jetzt,
+    lage: () => ({
+      heuteIso: heute,
+      plan: staende.plan?.schluessel === schluessel() ? staende.plan : null,
+      auswertungen: staende.auswertungen?.schluessel === montagVon(heute) ? staende.auswertungen : null,
+      rueckmeldungen: staende.rueckmeldungen?.schluessel === heute ? staende.rueckmeldungen : null,
+    }),
+    dazu: (eintrag) => seite.auswertungDazu(eintrag),
+  });
+  /** Stand merken. Ein stilles Neuladen ohne Änderung meldet nichts, der alte Stand gilt dann weiter. */
+  const merken = (art, stand) => {
+    staende[art] = stand;
+    holen.versuchen();
+  };
+
   function melden(stand) {
     if (stand.schluessel !== schluessel()) return;
+    merken('plan', stand);
     sicherAnzeigen(() => seite.planSetzen(stand));
   }
 
@@ -199,7 +248,9 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
     lesen: (tag) => rueckmeldungenLesen(fenster.claude, tag),
     melden: (stand) => {
       // «laden» zeigt die Seite schon am Anfang. Danach bleibt bis zur Antwort der alte Stand stehen.
-      if (stand.schluessel !== heute || stand.zustand === 'laden') return;
+      if (stand.schluessel !== heute) return;
+      if (stand.zustand !== 'laden') merken('rueckmeldungen', stand);
+      if (stand.zustand === 'laden') return;
       try {
         seite.rueckmeldungenSetzen(stand);
         return;
@@ -222,8 +273,10 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   const auswertungLader = planLaderErstellen({
     lesen: (montag) => auswertungenLesen(fenster.claude, montag),
     melden: (stand) => {
-      // Während des Ladens bleibt die Kurzfassung stehen, ohne Hinweis
-      if (stand.schluessel !== montagVon(heute) || stand.zustand === 'laden') return;
+      // Während des Ladens bleibt die Kurzfassung stehen, ohne Hinweis. Holen wartet dann (Spec 008).
+      if (stand.schluessel !== montagVon(heute)) return;
+      merken('auswertungen', stand);
+      if (stand.zustand === 'laden') return;
       try {
         seite.auswertungenSetzen(stand);
         return;
@@ -255,5 +308,7 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
     if (!rueckmeldungLader.laden(heute)) rueckmeldungLader.auffrischen(heute);
     if (!auswertungLader.laden(montagVon(heute))) auswertungLader.auffrischen(montagVon(heute));
     if (!planNeuGeladen) lader.auffrischen(schluessel());
+    // Spec 008: beim Zurückkehren holen, frühestens 5 Minuten nach dem letzten Versuch
+    holen.versuchen();
   });
 }

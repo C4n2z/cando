@@ -358,3 +358,52 @@ test('Mehrere Einheiten: eine Linie direkt vor «Training ansehen», auch unter 
   assert.equal(kinder[i - 1].classList.contains('training-trenner'), true);
   assert.equal(kinder[i - 2].classList.contains('auswertung-fehler'), true);
 });
+
+// Spec 008, Teil 8-2: Eine selbst geholte Auswertung erscheint ohne Neuladen. Alle Werte erfunden.
+const GEHOLT_SCHLUESSEL = `auswertung/${HEUTE}_erfunden-locker`;
+const geholt = (coachStand = 'offen') => ({
+  schema: 1, datum: HEUTE, einheitId: 'erfunden-locker', erstellt: '2026-12-31T08:00:00.000Z', titel: 'Lockerer Lauf',
+  art: 'lauf', quelle: 'garmin', quelleId: '11111111111', coachStand, dauerSek: 2760, distanzM: 7100,
+});
+
+test('Spec 008: auswertungDazu zeigt die neue Auswertung sofort, eine ältere Antwort deckt sie nicht zu', () => {
+  const { dok, seite, daten } = artefakt();
+  seite.rueckmeldungenSetzen({ zustand: 'da', daten: [] });
+  const ohneHeute = daten.auswertungen.filter((e) => !e.schluessel.endsWith(`${HEUTE}_erfunden-locker`));
+  seite.auswertungenSetzen({ zustand: 'da', daten: ohneHeute });
+  assert.equal(alle(dok, 'auswertung-knopf').length, 0, 'heute noch ohne Auswertung');
+  seite.auswertungDazu({ schluessel: GEHOLT_SCHLUESSEL, daten: geholt() });
+  assert.equal(alle(dok, 'auswertung-knopf').length, 1, 'ohne Neuladen');
+  assert.deepEqual(sichtbareZahlen(dok).slice(0, 2), ['46 min', '7,1 km']);
+  // Der Lader antwortet mit dem alten Stand (ohne die neue Auswertung): sie bleibt
+  seite.auswertungenSetzen({ zustand: 'da', daten: ohneHeute });
+  assert.equal(alle(dok, 'auswertung-knopf').length, 1);
+  // Kommt sie mit dem Lader, gilt die geladene Fassung
+  const geladen = { ...geholt('fertig'), distanzM: 7200 };
+  seite.auswertungenSetzen({ zustand: 'da', daten: [...ohneHeute, { schluessel: GEHOLT_SCHLUESSEL, daten: geladen }] });
+  assert.deepEqual(sichtbareZahlen(dok).slice(0, 2), ['46 min', '7,2 km']);
+  seite.auswertungenSetzen({ zustand: 'da', daten: ohneHeute });
+  assert.equal(alle(dok, 'auswertung-knopf').length, 0, 'danach zählt wieder nur das Geladene');
+});
+
+test('Spec 008: vor dem Laden der Auswertungen wird die geholte nur gemerkt; offenes Training wartet', () => {
+  const { dok, seite, daten } = artefakt();
+  seite.rueckmeldungenSetzen({ zustand: 'da', daten: [] });
+  seite.auswertungDazu({ schluessel: GEHOLT_SCHLUESSEL, daten: geholt() });
+  assert.equal(alle(dok, 'auswertung-knopf').length, 0, 'noch nichts geladen');
+  const ohneHeute = daten.auswertungen.filter((e) => !e.schluessel.endsWith(`${HEUTE}_erfunden-locker`));
+  seite.auswertungenSetzen({ zustand: 'da', daten: ohneHeute });
+  assert.equal(alle(dok, 'auswertung-knopf').length, 1, 'mit dem ersten geladenen Stand');
+  // Neue Auswertung, während das Training offen ist: wartet bis «Training schliessen»
+  const { dok: dok2, seite: seite2 } = artefakt();
+  seite2.rueckmeldungenSetzen({ zustand: 'da', daten: [] });
+  seite2.auswertungenSetzen({ zustand: 'da', daten: ohneHeute });
+  const trainingKnopf = () => training(dok2).finden((e) => e.getAttribute('data-fokus') === 'training')[0];
+  trainingKnopf().click();
+  trainingKnopf().focus();
+  seite2.auswertungDazu({ schluessel: GEHOLT_SCHLUESSEL, daten: geholt() });
+  assert.equal(alle(dok2, 'auswertung-knopf').length, 0, 'solange das Training offen ist');
+  assert.equal(dok2.activeElement, trainingKnopf(), 'der Fokus bleibt');
+  trainingKnopf().click();
+  assert.equal(alle(dok2, 'auswertung-knopf').length, 1);
+});

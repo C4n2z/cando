@@ -8,7 +8,7 @@ import { GESPERRT_FEHLER, GESPERRT_LADEN, GESPERRT_ZU_NEU } from '../src/formula
 import { LIVE_DATEN_SATZ } from '../src/kopf.js';
 import { AUFFRISCHEN_NACH_MS, WARTEZEIT_MS } from '../src/planspeicher.js';
 import { SPEICHERN_WARTEZEIT_MS } from '../src/rueckmeldungspeicher.js';
-import { testdatenErstellen } from '../src/testdaten.js';
+import { garminNachbauErstellen, testdatenErstellen } from '../src/testdaten.js';
 import { diktatNachbauen } from './hilfen/diktat-nachbau.js';
 import { dokumentErstellen, kennungenAus } from './hilfen/mini-dom.js';
 
@@ -32,7 +32,7 @@ const schnappschuss = (daten) => Object.freeze({ exists: daten !== null, metadat
  */
 function artefakt(antwort, {
   start = new Date(2026, 11, 31, 9, 0), speicher, rueckmeldungen, schreiben = async () => {}, diktat = null,
-  auswertungen = () => ({ docs: [], metadata: { fromCache: false } }), suche = '',
+  auswertungen = () => ({ docs: [], metadata: { fromCache: false } }), suche = '', mcp,
 } = {}) {
   const genutzt = [];
   let zeit = start.getTime();
@@ -71,6 +71,8 @@ function artefakt(antwort, {
       use: async (name) => {
         genutzt.push(name);
         if (name === 'dictation') return diktat;
+        // Spec 008: ohne Angabe gibt es kein callTool, das Holen gilt dann als nicht verbunden
+        if (name === 'mcp' && mcp !== undefined) return mcp;
         return speicher === undefined ? db : speicher;
       },
     },
@@ -1284,4 +1286,34 @@ test('Spec 007: lokal lässt sich der Testfall «auswertung» über die Adresse 
   const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER, suche: '?fall=auswertung' });
   await warten();
   assert.doesNotMatch(t.dokument.body.textContent, /Erfundenes Dorf|Schwellenlauf/, 'im Artefakt nie Testdaten');
+});
+
+// Spec 008, Teil 8-2: Holen im Artefakt mit dem erfundenen Nachbau von athletedata.
+const kurzWarten = async (mal = 20) => { for (let i = 0; i < mal; i += 1) await new Promise((fertig) => { setTimeout(fertig, 1); }); };
+
+test('Spec 008: das Artefakt holt den Lauf von heute, speichert ihn neu und zeigt ihn ohne Neuladen', async () => {
+  const garmin = garminNachbauErstellen('2026-12-31');
+  const t = artefakt((s) => schnappschuss(s.startsWith('auswertung/') ? null : erfundenerPlan('2026-12-31')), {
+    rueckmeldungen: LEER,
+    mcp: await garmin.claude.use('mcp'),
+  });
+  await kurzWarten();
+  assert.deepEqual(t.geschrieben.map((g) => g.schluessel), ['auswertung/2026-12-31_erfunden-locker']);
+  assert.equal(t.geschrieben[0].dokument.coachStand, 'offen');
+  assert.ok(t.gelesen.includes('auswertung/2026-12-31_erfunden-locker'), 'vor dem Schreiben gelesen');
+  assert.equal(t.training().finden((e) => e.classList.contains('auswertung-knopf')).length, 1, 'ohne Neuladen');
+  // Zurückkehren vor Ablauf der 5 Minuten: kein neuer Aufruf
+  const vorher = garmin.aufrufe.length;
+  t.zurueckkehren();
+  await kurzWarten();
+  assert.equal(garmin.aufrufe.length, vorher);
+});
+
+test('Spec 008: ohne athletedata (mcp ohne callTool) bleibt die Seite wie bisher, still und ohne Schreiben', async (k) => {
+  const meldungen = k.mock.method(console, 'error', () => {});
+  const t = artefakt(() => schnappschuss(erfundenerPlan('2026-12-31')), { rueckmeldungen: LEER });
+  await kurzWarten();
+  assert.deepEqual(t.geschrieben, []);
+  assert.equal(t.hauptknopf().textContent, 'Training ansehen');
+  assert.equal(meldungen.mock.callCount(), 0);
 });
