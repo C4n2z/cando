@@ -42,7 +42,8 @@ export const LISTE_HOECHSTENS = 50;
 
 // Fehlercodes nach Spec 008, Abschnitt 6. Alles andere, auch die Frist, ist «allgemein».
 const VERBINDUNG = new Set(['kein_mcp', 'server_not_connected', 'needs_reauth', 'selection_required']);
-const ERLAUBNIS = new Set(['not_granted', 'approval_required', 'consent_required', 'blocked_by_policy']);
+// not_in_manifest: Das Werkzeug ist für CanDo nicht angemeldet, auch das heisst «nicht erlaubt»
+const ERLAUBNIS = new Set(['not_granted', 'approval_required', 'consent_required', 'blocked_by_policy', 'not_in_manifest']);
 
 /** Grund eines Fehlers: 'verbindung', 'erlaubnis' oder 'allgemein'. Liest nur den Code, nie die Meldung. */
 export function fehlerGrund(fehler) {

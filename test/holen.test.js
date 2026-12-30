@@ -499,6 +499,7 @@ test('Kriterium 7: der Grund des Fehlers kommt aus dem Code der Antwort', async 
   const faelle = {
     server_not_connected: 'verbindung', needs_reauth: 'verbindung', selection_required: 'verbindung',
     not_granted: 'erlaubnis', approval_required: 'erlaubnis', consent_required: 'erlaubnis', blocked_by_policy: 'erlaubnis',
+    not_in_manifest: 'erlaubnis',
     tool_error: 'allgemein', rate_limited: 'allgemein', erfunden: 'allgemein',
   };
   for (const [code, grund] of Object.entries(faelle)) {
