@@ -2,7 +2,8 @@
 // Ohne Oberfläche. Uhr, Zeitgeber und claude werden übergeben, damit Tests sie nachbauen können.
 //
 // - Gerufen werden nur drei lesende Werkzeuge von athletedata, eines nach dem anderen, jedes mit
-//   einer Frist von 60 Sekunden. Nie zwei Aufrufe gleichzeitig, nie ein Timer, nie eine Schleife.
+//   einer Frist von 60 Sekunden. Nie zwei Aufrufe gleichzeitig, nie eine Schleife. Meldet ein Aufruf
+//   «retryable», wird er genau einmal wiederholt, nach höchstens 10 Sekunden.
 // - Geschrieben wird nur «auswertung/<datum>_<id>», nur neu (set) und nur, wenn direkt davor sicher
 //   feststeht, dass es dort noch kein Dokument gibt. Nie überschreiben, nie löschen, nie «plan» oder
 //   «karten».
@@ -49,6 +50,18 @@ export function fehlerGrund(fehler) {
   if (VERBINDUNG.has(code)) return 'verbindung';
   if (ERLAUBNIS.has(code)) return 'erlaubnis';
   return 'allgemein';
+}
+
+/** Wartezeit vor der einen Wiederholung, wenn der Fehler keine nennt. */
+export const WIEDERHOLEN_MS = 2000;
+/** Länger wird vor der Wiederholung nie gewartet. */
+export const WIEDERHOLEN_HOECHSTENS_MS = 10000;
+
+/** Wartezeit vor der Wiederholung: retryAfterMs (Zahl ab 0), sonst 2 Sekunden, höchstens 10 Sekunden. */
+export function wiederholenNachMs(fehler) {
+  const wunsch = istObjekt(fehler) ? fehler.retryAfterMs : undefined;
+  const ms = typeof wunsch === 'number' && Number.isFinite(wunsch) && wunsch >= 0 ? wunsch : WIEDERHOLEN_MS;
+  return Math.min(ms, WIEDERHOLEN_HOECHSTENS_MS);
 }
 
 const SCHLUESSEL_MUSTER = /^auswertung\/(\d{4}-\d{2}-\d{2})_[a-z0-9-]{1,40}$/;
@@ -172,10 +185,21 @@ export function holenErstellen({
     };
   }
 
-  /** Ein Werkzeug von athletedata rufen, die ganze Antwort. Fehler behalten nur ihren Code. */
+  /**
+   * Ein Werkzeug von athletedata rufen, die ganze Antwort. Meldet callTool «retryable: true», gibt es
+   * genau eine Wiederholung (nach wiederholenNachMs). Fehler behalten nur ihren Code.
+   */
   async function rufenRoh(mcp, werkzeug, eingabe) {
+    const aufruf = () => mitFrist(() => mcp.callTool(ATHLETEDATA, werkzeug, eingabe, { cache: false }));
     try {
-      return await mitFrist(() => mcp.callTool(ATHLETEDATA, werkzeug, eingabe, { cache: false }));
+      try {
+        return await aufruf();
+      } catch (fehler) {
+        // Die eigene Frist ist nie «retryable»: Dann hängt der Aufruf vielleicht noch
+        if (!istObjekt(fehler) || fehler.retryable !== true) throw fehler;
+        await new Promise((weiter) => { zeitgeber.setTimeout(weiter, wiederholenNachMs(fehler)); });
+        return await aufruf();
+      }
     } catch (fehler) {
       throw fehlerMit(istObjekt(fehler) && typeof fehler.code === 'string' ? fehler.code : 'upstream_error');
     }
