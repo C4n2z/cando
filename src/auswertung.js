@@ -4,9 +4,10 @@
 // Prüfen: Ein Dokument aus «auswertung» wird nie verändert. Ungültige Teile fallen einzeln weg.
 // Ohne gültiges datum, einheitId oder dauerSek gibt es keine Auswertung.
 // Rechnen: Die App rechnet nichts selbst aus. Fehlt ein Wert, fehlt er auch auf der Seite,
-// nie steht 0 oder «–» dafür. Kurven, Ziele, schnellster km und Karte kommen in Teil 7-4 und 7-5.
+// nie steht 0 oder «–» dafür. Die Kurven (7-4) rechnet kurve.js.
 import { datumMitMonat, istDatum } from './datum.js';
 import { BIS, NBSP, minuteSekunde, zahlText } from './format.js';
+import { PACE_KURVE, PULS_KURVE, kurveBestimmen } from './kurve.js';
 import { istObjekt, istZahl, textVon } from './schritt.js';
 import { kennungPruefen } from './uebung.js';
 
@@ -17,6 +18,8 @@ export const AUSWERTUNG_SCHLIESSEN = 'Auswertung schliessen';
 export const AUSWERTUNG_LADEFEHLER = 'Die Auswertung lässt sich gerade nicht laden.';
 export const ZONEN_TITEL = 'Herzfrequenzzonen';
 export const COACH_TITEL = 'Dein Coach';
+export const PULS_TITEL = 'Puls';
+export const PACE_TITEL = 'Pace';
 /** Zeit einer Zone ohne Zeit: Die Spec verlangt hier «–» (kein fehlender Messwert). */
 export const ZONE_OHNE_ZEIT = '–';
 
@@ -26,6 +29,7 @@ const PULS = { von: 30, bis: 230 };
 const PACE = { von: 120, bis: 1200 };
 const COACH_ABSAETZE = 3;
 const COACH_ZEICHEN = 400;
+const ABSTAND = { von: 1, bis: 3600 };
 
 const imBereich = (x, { von, bis }) => istZahl(x) && x >= von && x <= bis;
 
@@ -78,14 +82,50 @@ export function coachPruefen(coach) {
   return absaetze;
 }
 
+/** Zielbereich { von, bis } mit von kleiner als bis, beide im Bereich, sonst null. */
+function zielBereich(von, bis, bereich) {
+  return imBereich(von, bereich) && imBereich(bis, bereich) && von < bis ? { von, bis } : null;
+}
+
+/** Ziel für Puls und Pace: { puls, pace }, jedes { von, bis } oder null. Pace in s/km, von ist schneller. */
+export function zielPruefen(ziel) {
+  const z = istObjekt(ziel) ? ziel : {};
+  const puls = istObjekt(z.puls) ? zielBereich(z.puls.von, z.puls.bis, PULS) : null;
+  const pace = istObjekt(z.pace) ? zielBereich(z.pace.vonSek, z.pace.bisSek, PACE) : null;
+  return { puls, pace };
+}
+
+/**
+ * Schnellster und langsamster km: { schnellsterSek, langsamsterSek }, je Zahl oder null.
+ * Ist der schnellste langsamer als der langsamste, stimmt etwas nicht: dann beide null.
+ */
+export function kmPruefen(km) {
+  if (!istObjekt(km)) return { schnellsterSek: null, langsamsterSek: null };
+  const schnellster = imBereich(km.schnellsterSek, PACE) ? km.schnellsterSek : null;
+  const langsamster = imBereich(km.langsamsterSek, PACE) ? km.langsamsterSek : null;
+  if (schnellster !== null && langsamster !== null && schnellster > langsamster) return { schnellsterSek: null, langsamsterSek: null };
+  return { schnellsterSek: schnellster, langsamsterSek: langsamster };
+}
+
+/** Verlauf: { abstandSek, puls, pace } mit den Listen aus den Daten (die Werte prüft kurve.js), oder null. */
+function verlaufPruefen(verlauf) {
+  if (!istObjekt(verlauf) || !imBereich(verlauf.abstandSek, ABSTAND)) return null;
+  return {
+    abstandSek: verlauf.abstandSek,
+    puls: Array.isArray(verlauf.puls) ? verlauf.puls : null,
+    pace: Array.isArray(verlauf.pace) ? verlauf.pace : null,
+  };
+}
+
 /**
  * Prüft ein Dokument aus «auswertung».
  * - { zustand: 'zu-neu' }: höheres schema. Es wird ignoriert (gilt wie keine Auswertung).
  * - { zustand: 'unlesbar' }: kein Objekt, schema nicht 1, ungültiges datum, einheitId oder dauerSek,
  *   oder datum und einheitId passen nicht genau zum Schlüssel.
  * - { zustand: 'ok', auswertung }: { datum, einheitId, titel, ort, art, quelle, dauerSek, distanzM,
- *   paceSek, pulsSchnitt, zonen, coach }. Fehlt ein Teil oder ist er ungültig, ist er null.
- * Unbekannte Felder werden ignoriert. verlauf, strecke, ziel, km und puls.max liest erst 7-4 und 7-5.
+ *   paceSek, pulsSchnitt, pulsMax, zonen, coach, ziel, km, verlauf, strecke }. Fehlt ein Teil oder ist
+ *   er ungültig, ist er null. puls.max unter puls.schnitt stimmt nicht und fällt weg.
+ * Unbekannte Felder werden ignoriert.
  * @param {unknown} daten
  * @param {string} schluessel zum Beispiel «auswertung/2026-12-28_erfunden-schwelle»
  */
@@ -98,6 +138,8 @@ export function auswertungPruefen(daten, schluessel) {
   if (auswertungSchluessel(daten.datum, einheitId) !== schluessel) return { zustand: 'unlesbar' };
   if (!imBereich(daten.dauerSek, { von: 1, bis: DAUER_HOECHSTENS })) return { zustand: 'unlesbar' };
   const puls = istObjekt(daten.puls) ? daten.puls : {};
+  const pulsSchnitt = imBereich(puls.schnitt, PULS) ? puls.schnitt : null;
+  const pulsMax = imBereich(puls.max, PULS) && (pulsSchnitt === null || puls.max >= pulsSchnitt) ? puls.max : null;
   return {
     zustand: 'ok',
     auswertung: {
@@ -110,9 +152,13 @@ export function auswertungPruefen(daten, schluessel) {
       dauerSek: daten.dauerSek,
       distanzM: istZahl(daten.distanzM) && daten.distanzM > 0 && daten.distanzM <= DISTANZ_HOECHSTENS ? daten.distanzM : null,
       paceSek: imBereich(daten.paceSek, PACE) ? daten.paceSek : null,
-      pulsSchnitt: imBereich(puls.schnitt, PULS) ? puls.schnitt : null,
+      pulsSchnitt,
+      pulsMax,
       zonen: zonenPruefen(daten.zonen),
       coach: coachPruefen(daten.coach),
+      ziel: zielPruefen(daten.ziel),
+      km: kmPruefen(daten.km),
+      verlauf: verlaufPruefen(daten.verlauf),
     },
   };
 }
@@ -187,6 +233,62 @@ function zahlenBestimmen(auswertung) {
   return zahlen;
 }
 
+const bpm = (zahl) => `${Math.round(zahl)}${NBSP}bpm`;
+const proKm = (sek) => `${minuteSekunde(sek)}${NBSP}/km`;
+const proKmVorlesen = (sek) => `${minuteSekunde(sek)} pro km`;
+
+/**
+ * Puls (Spec 007, Abschnitt 2, Punkt 4): Kurve über die ganze Dauer mit Zielbereich, darunter
+ * «Höchster Puls». Ohne 2 gültige Werte fehlt der ganze Teil. Der Satz für Vorlesegeräte nimmt
+ * Schnitt und Höchstwert aus den Daten, nie aus der Kurve.
+ */
+function pulsTeil(auswertung) {
+  const { verlauf, ziel } = auswertung;
+  if (!verlauf?.puls) return null;
+  const kurve = kurveBestimmen(verlauf.puls, ziel.puls, PULS_KURVE, verlauf.abstandSek);
+  if (kurve === null) return null;
+  const satz = ['Pulsverlauf.'];
+  if (auswertung.pulsSchnitt !== null) satz.push(`Im Schnitt ${Math.round(auswertung.pulsSchnitt)} bpm.`);
+  if (auswertung.pulsMax !== null) satz.push(`Höchster Puls ${Math.round(auswertung.pulsMax)} bpm.`);
+  if (ziel.puls) satz.push(`Ziel ${ziel.puls.von} bis ${ziel.puls.bis} bpm.`);
+  return {
+    art: 'puls',
+    titel: PULS_TITEL,
+    zielText: ziel.puls ? `Ziel ${ziel.puls.von}${BIS}${bpm(ziel.puls.bis)}` : null,
+    kurve,
+    unten: auswertung.pulsMax === null ? null : `Höchster Puls ${bpm(auswertung.pulsMax)}`,
+    vorlesen: satz.join(' '),
+  };
+}
+
+/**
+ * Pace (Punkt 6): nur bei art «lauf». Oben ist schneller, Zielbereich grau dahinter, darunter
+ * schnellster und langsamster km aus den Daten. Nie km/h. Stehzeiten (null) bleiben ohne Punkt.
+ */
+function paceTeil(auswertung) {
+  const { verlauf, ziel, km } = auswertung;
+  if (auswertung.art !== 'lauf' || !verlauf?.pace) return null;
+  const kurve = kurveBestimmen(verlauf.pace, ziel.pace, PACE_KURVE, verlauf.abstandSek, { schnellOben: true });
+  if (kurve === null) return null;
+  const kmTeile = [];
+  if (km.schnellsterSek !== null) kmTeile.push(`Schnellster km ${minuteSekunde(km.schnellsterSek)}`);
+  if (km.langsamsterSek !== null) {
+    kmTeile.push(`${kmTeile.length > 0 ? 'langsamster' : 'Langsamster'} km ${minuteSekunde(km.langsamsterSek)}`);
+  }
+  const satz = ['Paceverlauf, oben ist schneller.'];
+  if (auswertung.paceSek !== null) satz.push(`Im Schnitt ${proKmVorlesen(auswertung.paceSek)}.`);
+  if (km.schnellsterSek !== null) satz.push(`Schnellster Kilometer ${proKmVorlesen(km.schnellsterSek)}.`);
+  if (ziel.pace) satz.push(`Ziel ${minuteSekunde(ziel.pace.von)} bis ${proKmVorlesen(ziel.pace.bis)}.`);
+  return {
+    art: 'pace',
+    titel: PACE_TITEL,
+    zielText: ziel.pace ? `Ziel ${minuteSekunde(ziel.pace.von)}${BIS}${proKm(ziel.pace.bis)}` : null,
+    kurve,
+    unten: kmTeile.length > 0 ? kmTeile.join(' · ') : null,
+    vorlesen: satz.join(' '),
+  };
+}
+
 /**
  * Soll «geplant waren …» stehen? Nur mit Dauer im Plan. Mit Feedback entscheidet dessen «ausweich»:
  * Ausweichtraining → nein. Ohne Feedback (auch solange es lädt oder nicht lädt) ist unbekannt, ob
@@ -208,8 +310,10 @@ function geplantText(einheit, bestehend) {
  * - auswertung: aus auswertungPruefen
  * - einheit: geprüfte Einheit aus dem Plan (für Titel und «geplant waren»)
  * - bestehend: gespeicherte Rückmeldung oder null
- * Ergebnis: { titel, ortGeplant: [Texte], zahlen: [{ gross, klein, vorlesen }],
- *   zonen: [{ name, bereich, zeit, ohneZeit, anteil }] | null, coach: { absaetze, herkunft } | null }.
+ * Ergebnis in der Reihenfolge der Seite: { titel, ortGeplant: [Texte], zahlen: [{ gross, klein, vorlesen }],
+ *   puls, zonen: [{ name, bereich, zeit, ohneZeit, anteil }] | null, pace,
+ *   coach: { absaetze, herkunft } | null }.
+ * puls, pace: { art, titel, zielText, kurve, unten, vorlesen } | null.
  * Titel: der der Auswertung, sonst der aus dem Plan. Herkunft nur bei quelle «garmin».
  */
 export function auswertungAnzeigeBestimmen({ auswertung, einheit = null, bestehend = null }) {
@@ -219,7 +323,9 @@ export function auswertungAnzeigeBestimmen({ auswertung, einheit = null, bestehe
     titel: auswertung.titel ?? (textVon(einheit?.titel) || null),
     ortGeplant,
     zahlen: zahlenBestimmen(auswertung),
+    puls: pulsTeil(auswertung),
     zonen: zonenZeilen(auswertung.zonen),
+    pace: paceTeil(auswertung),
     coach: auswertung.coach === null ? null : { absaetze: auswertung.coach, herkunft },
   };
 }

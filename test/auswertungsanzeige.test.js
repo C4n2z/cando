@@ -94,7 +94,9 @@ test('Aufklappen: Zonen, Coach und Feedback als Hauptaktion nur am Ende; Knopf b
   assert.equal(dok.activeElement, knopf, 'der Fokus bleibt auf dem Knopf');
   const inhalt = auswertung(dok);
   assert.equal(inhalt.hidden, false);
-  assert.deepEqual(inhalt.children.map((k) => k.className), ['zonen', 'coach', 'feedback-knopf feedback-knopf--haupt']);
+  // Reihenfolge der Spec: Puls, Zonen, Pace, Coach, Feedback (die Karte kommt in 7-5 vor den Puls)
+  assert.deepEqual(inhalt.children.map((k) => k.className),
+    ['kurve kurve--puls', 'zonen', 'kurve kurve--pace', 'coach', 'feedback-knopf feedback-knopf--haupt']);
   // Das Feedback steht nur noch hier
   assert.equal(alle(dok, 'feedback-knopf').length, 1);
   // Zonen: Zone 5 oben, Spaltenköpfe «bpm» und «Zeit», Zone ohne Zeit mit «–»
@@ -126,7 +128,8 @@ test('Kraft ohne Distanz: nur Dauer und Puls, Coach ohne Herkunft, «Feedback ge
   assert.deepEqual(alle(dok, 'auswertung-ort')[0].finden((e) => e.classList.contains('ruhig-stueck')).map((e) => lesbar(e.textContent)),
     ['geplant waren 40 min']);
   auswertungKnopf(dok).click();
-  assert.deepEqual(auswertung(dok).children.map((k) => k.className), ['coach', 'feedback-knopf feedback-knopf--haupt']);
+  // Kraft: Puls-Kurve, aber nie Pace (nur bei «lauf»)
+  assert.deepEqual(auswertung(dok).children.map((k) => k.className), ['kurve kurve--puls', 'coach', 'feedback-knopf feedback-knopf--haupt']);
   assert.equal(alle(dok, 'coach-herkunft').length, 0, 'andere Quelle: keine Herkunft');
   assert.equal(alle(dok, 'feedback-knopf')[0].textContent, 'Feedback geben');
 });

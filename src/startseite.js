@@ -4,6 +4,7 @@ import {
   AUSWERTUNG_ANSEHEN, AUSWERTUNG_LADEFEHLER, AUSWERTUNG_SCHLIESSEN, COACH_TITEL, ZONEN_TITEL,
   auswertungAnzeigeBestimmen, auswertungFuerEinheit, auswertungLadefehlerZeigen,
 } from './auswertung.js';
+import { kurveElement } from './auswertungsgrafik.js';
 import { BELASTUNG_SATZ } from './belastung.js';
 import { doppelteIds, erledigtBestimmen, feedbackKnopfBestimmen } from './formular.js';
 import { formularErstellen } from './formularansicht.js';
@@ -232,8 +233,8 @@ function coachElement(dokument, coach) {
 
 /**
  * Teile einer Einheit mit Auswertung (Spec 007, Abschnitte 1 und 2): ruhig Ort und «geplant waren …»,
- * die Zahlen, der Knopf «Auswertung ansehen» und darunter die Auswertung zum Aufklappen mit Zonen,
- * Coach und Feedback. Zugeklappt steht das Feedback zurückhaltend unter dem Knopf, aufgeklappt nur
+ * die Zahlen, der Knopf «Auswertung ansehen» und darunter die Auswertung zum Aufklappen mit Puls,
+ * Zonen, Pace, Coach und Feedback. Zugeklappt steht das Feedback zurückhaltend unter dem Knopf, aufgeklappt nur
  * am Ende der Auswertung, dort als Hauptaktion. Der Knopf bleibt beim Auf- und Zuklappen am Ort.
  * «auswertung»: { anzeige, kennung, offen, zurueck, umschalten }. zurueck: ein Formular ist offen.
  */
@@ -256,7 +257,10 @@ function auswertungTeile(dokument, auswertung, { mitTitel, feedback }) {
   const inhalt = element(dokument, 'div', 'auswertung');
   inhalt.id = kennung;
   inhalt.hidden = !offen;
+  // Reihenfolge der Spec (Abschnitt 2): Puls, Zonen, Pace, Coach, Feedback
+  if (anzeige.puls) inhalt.append(kurveElement(dokument, anzeige.puls));
   if (anzeige.zonen) inhalt.append(zonenElement(dokument, anzeige.zonen));
+  if (anzeige.pace) inhalt.append(kurveElement(dokument, anzeige.pace));
   if (anzeige.coach) inhalt.append(coachElement(dokument, anzeige.coach));
   teile.push(inhalt);
   const feedbackTeile = feedback?.teile ?? [];

@@ -367,6 +367,34 @@ const erfundeneZonen = (sek) => [
   { zone: 5, von: 181, sek: sek[4] },
 ];
 
+/**
+ * Erfundener Verlauf eines Schwellenlaufs (Spec 007, Teil 7-4), alle 30 s ein Wert: einlaufen,
+ * drei Abschnitte an der Schwelle, auslaufen. Wie bei echten Daten: am Anfang ein falscher Wert
+ * (GPS und Gurt beim Start) und eine Ampel (null). Die Wellen kommen aus einer festen Formel.
+ */
+function erfundenerSchwellenlauf() {
+  const puls = [];
+  const pace = [];
+  for (let i = 0; i < 156; i += 1) {
+    const welle = Math.sin(i / 3) * 2;
+    const schwelle = (i >= 30 && i < 50) || (i >= 62 && i < 82) || (i >= 94 && i < 114);
+    puls.push(Math.round((schwelle ? 162 : 142) + welle + Math.min(0, i - 12) * 2));
+    pace.push(Math.round((schwelle ? 345 : 395) - welle * 2));
+  }
+  puls[0] = 188;
+  pace[0] = 1150;
+  for (const i of [20, 21, 22]) {
+    puls[i] = null;
+    pace[i] = null;
+  }
+  return { abstandSek: 30, puls, pace };
+}
+
+/** Erfundener Pulsverlauf einer Krafteinheit, alle 30 s: Sätze und Pausen, ohne Pace. */
+function erfundeneKraft() {
+  return { abstandSek: 30, puls: Array.from({ length: 82 }, (_, i) => Math.round(112 + (i % 6 < 2 ? 14 : 0) + Math.sin(i) * 2)) };
+}
+
 /** Erfundene Auswertung (Spec 007) im Aufbau des Datenspeichers. Ort und Werte gibt es nicht wirklich. */
 function erfundeneAuswertung(datum, einheitId, daten) {
   return {
@@ -399,6 +427,9 @@ function auswertungenErstellen(woche, fall) {
       titel: 'Schwellenlauf', ort: 'Erfundenes Dorf', art: 'lauf', quelle: 'garmin',
       dauerSek: 4680, distanzM: 12400, paceSek: 374, puls: { schnitt: 152, max: 171 },
       zonen: erfundeneZonen([480, 1080, 2520, 600, 0]),
+      ziel: { puls: { von: 130, bis: 165 }, pace: { vonSek: 340, bisSek: 400 } },
+      km: { schnellsterSek: 338, langsamsterSek: 402 },
+      verlauf: erfundenerSchwellenlauf(),
       coach: [
         'Erfunden: Die drei Abschnitte an der Schwelle waren gleichmässig. Genau so soll es sein.',
         'Erfunden: Im letzten Abschnitt stieg der Puls etwas. Nimm dir beim nächsten Mal mehr Zeit zum Einlaufen.',
@@ -406,7 +437,8 @@ function auswertungenErstellen(woche, fall) {
     }),
     erfundeneAuswertung(woche[1].iso, 'erfunden-ziehen', {
       titel: 'Kraft: Ziehen', art: 'kraft', quelle: 'erfunden',
-      dauerSek: 2460, puls: { schnitt: 118 },
+      dauerSek: 2460, puls: { schnitt: 118, max: 131 },
+      verlauf: erfundeneKraft(),
       coach: ['Erfunden: Eine ruhige Krafteinheit, der Puls blieb niedrig.'],
     }),
     erfundeneAuswertung(woche[2].iso, 'erfunden-kurs', {

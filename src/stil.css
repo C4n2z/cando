@@ -1835,3 +1835,65 @@ textarea:focus-visible {
 .auswertung-fehler {
   margin-top: 12px;
 }
+
+/*
+ * Spec 007, Teil 7-4: Kurven für Puls und Pace. Titel links, Ziel ruhig rechts, bei wenig Platz
+ * darunter. Die Kurve füllt die Breite, bleibt 70 px hoch, die Linie bleibt gleich dick.
+ */
+.auswertung-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 12px;
+  margin-bottom: 6px;
+}
+
+.auswertung-kopf .auswertung-titel {
+  margin: 0;
+}
+
+.auswertung-ziel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--nebentext);
+}
+
+.kurve + .zonen,
+.zonen + .kurve,
+.kurve + .kurve,
+.kurve + .coach {
+  margin-top: 20px;
+}
+
+.kurve-bild {
+  display: block;
+  width: 100%;
+  height: 70px;
+}
+
+.kurve-ziel {
+  fill: var(--linie);
+}
+
+.kurve-linie {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.kurve--puls .kurve-linie {
+  stroke: var(--rot-haupt);
+}
+
+.kurve--pace .kurve-linie {
+  stroke: var(--text);
+}
+
+.kurve-unten {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--nebentext);
+}

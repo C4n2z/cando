@@ -68,8 +68,13 @@ test('auswertungPruefen: gültiges Dokument, unbekannte Felder werden ignoriert'
     distanzM: 12400,
     paceSek: 374,
     pulsSchnitt: 152,
+    pulsMax: 171,
     zonen: zonenPruefen(zonen()),
     coach: ['Erfundener Absatz eins.', 'Erfundener Absatz zwei.'],
+    // Spec 007, 7-4: ohne Ziel, km und Verlauf sind diese Teile leer
+    ziel: { puls: null, pace: null },
+    km: { schnellsterSek: null, langsamsterSek: null },
+    verlauf: null,
   });
   assert.equal(AUSWERTUNG_SCHEMA, 1);
 });
