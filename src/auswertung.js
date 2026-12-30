@@ -274,9 +274,9 @@ function paceTeil(auswertung) {
   if (kurve === null) return null;
   const kmTeile = [];
   // Mit «/km» wie überall (Leitsatz 11, nach dem Design-Review; die Spec zeigt den Satz ohne)
-  if (km.schnellsterSek !== null) kmTeile.push(`Schnellster km ${proKm(km.schnellsterSek)}`);
+  if (km.schnellsterSek !== null) kmTeile.push(`Schnellster km ${proKm(km.schnellsterSek)}`);
   if (km.langsamsterSek !== null) {
-    kmTeile.push(`${kmTeile.length > 0 ? 'langsamster' : 'Langsamster'} km ${proKm(km.langsamsterSek)}`);
+    kmTeile.push(`${kmTeile.length > 0 ? 'langsamster' : 'Langsamster'} km ${proKm(km.langsamsterSek)}`);
   }
   const satz = ['Paceverlauf, oben ist schneller.'];
   if (auswertung.paceSek !== null) satz.push(`Im Schnitt ${proKmVorlesen(auswertung.paceSek)}.`);
