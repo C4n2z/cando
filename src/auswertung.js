@@ -4,9 +4,10 @@
 // Prüfen: Ein Dokument aus «auswertung» wird nie verändert. Ungültige Teile fallen einzeln weg.
 // Ohne gültiges datum, einheitId oder dauerSek gibt es keine Auswertung.
 // Rechnen: Die App rechnet nichts selbst aus. Fehlt ein Wert, fehlt er auch auf der Seite,
-// nie steht 0 oder «–» dafür. Die Kurven (7-4) rechnet kurve.js.
+// nie steht 0 oder «–» dafür. Die Kurven (7-4) rechnet kurve.js, die Karte (7-5) kartenbild.js.
 import { datumMitMonat, istDatum } from './datum.js';
 import { BIS, NBSP, minuteSekunde, zahlText } from './format.js';
+import { streckePruefen } from './kartenbild.js';
 import { PACE_KURVE, PULS_KURVE, kurveBestimmen } from './kurve.js';
 import { istObjekt, istZahl, textVon } from './schritt.js';
 import { kennungPruefen } from './uebung.js';
@@ -159,6 +160,7 @@ export function auswertungPruefen(daten, schluessel) {
       ziel: zielPruefen(daten.ziel),
       km: kmPruefen(daten.km),
       verlauf: verlaufPruefen(daten.verlauf),
+      strecke: streckePruefen(daten.strecke),
     },
   };
 }
@@ -289,6 +291,13 @@ function paceTeil(auswertung) {
   };
 }
 
+/** Karte (Punkt 3): nur mit gültiger Strecke. Was gezeichnet wird, rechnet kartenbild.js. */
+function karteTeil(auswertung) {
+  if (auswertung.strecke === null) return null;
+  const km = distanzKmText(auswertung.distanzM);
+  return { punkte: auswertung.strecke, distanzVorlesen: km === null ? null : `${km} km` };
+}
+
 /**
  * Soll «geplant waren …» stehen? Nur mit Dauer im Plan. Mit Feedback entscheidet dessen «ausweich»:
  * Ausweichtraining → nein. Ohne Feedback (auch solange es lädt oder nicht lädt) ist unbekannt, ob
@@ -311,9 +320,9 @@ function geplantText(einheit, bestehend) {
  * - einheit: geprüfte Einheit aus dem Plan (für Titel und «geplant waren»)
  * - bestehend: gespeicherte Rückmeldung oder null
  * Ergebnis in der Reihenfolge der Seite: { titel, ortGeplant: [Texte], zahlen: [{ gross, klein, vorlesen }],
- *   puls, zonen: [{ name, bereich, zeit, ohneZeit, anteil }] | null, pace,
+ *   karte, puls, zonen: [{ name, bereich, zeit, ohneZeit, anteil }] | null, pace,
  *   coach: { absaetze, herkunft } | null }.
- * puls, pace: { art, titel, zielText, kurve, unten, vorlesen } | null.
+ * karte: { punkte, distanzVorlesen } | null. puls, pace: { art, titel, zielText, kurve, unten, vorlesen } | null.
  * Titel: der der Auswertung, sonst der aus dem Plan. Herkunft nur bei quelle «garmin».
  */
 export function auswertungAnzeigeBestimmen({ auswertung, einheit = null, bestehend = null }) {
@@ -323,6 +332,7 @@ export function auswertungAnzeigeBestimmen({ auswertung, einheit = null, bestehe
     titel: auswertung.titel ?? (textVon(einheit?.titel) || null),
     ortGeplant,
     zahlen: zahlenBestimmen(auswertung),
+    karte: karteTeil(auswertung),
     puls: pulsTeil(auswertung),
     zonen: zonenZeilen(auswertung.zonen),
     pace: paceTeil(auswertung),

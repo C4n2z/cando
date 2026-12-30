@@ -73,5 +73,7 @@ test('Kriterium 7: auswertungspeicher.js schreibt nie (kein set, update, delete 
   const code = readFileSync(new URL('../src/auswertungspeicher.js', import.meta.url), 'utf8')
     .split('\n').filter((zeile) => !zeile.trim().startsWith('//') && !zeile.trim().startsWith('*')).join('\n');
   assert.doesNotMatch(code, /\.(set|update|delete|add|batch)\s*\(/);
-  assert.doesNotMatch(code, /karten/, 'karten liest erst Teil 7-5');
+  // Spec 007, 7-5: «karten» nur als ganze Sammlung lesen, nie ein einzelnes Dokument (auch kein doc().set)
+  assert.match(code, /db\.collection\(KARTEN\)\.get\(\)/);
+  assert.doesNotMatch(code, /\.doc\s*\(/);
 });

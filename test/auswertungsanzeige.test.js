@@ -94,9 +94,9 @@ test('Aufklappen: Zonen, Coach und Feedback als Hauptaktion nur am Ende; Knopf b
   assert.equal(dok.activeElement, knopf, 'der Fokus bleibt auf dem Knopf');
   const inhalt = auswertung(dok);
   assert.equal(inhalt.hidden, false);
-  // Reihenfolge der Spec: Puls, Zonen, Pace, Coach, Feedback (die Karte kommt in 7-5 vor den Puls)
+  // Reihenfolge der Spec (Abschnitt 2): nach den Zahlen Karte, Puls, Zonen, Pace, Coach, Feedback
   assert.deepEqual(inhalt.children.map((k) => k.className),
-    ['kurve kurve--puls', 'zonen', 'kurve kurve--pace', 'coach', 'feedback-knopf feedback-knopf--haupt']);
+    ['karte', 'kurve kurve--puls', 'zonen', 'kurve kurve--pace', 'coach', 'feedback-knopf feedback-knopf--haupt']);
   // Das Feedback steht nur noch hier
   assert.equal(alle(dok, 'feedback-knopf').length, 1);
   // Zonen: Zone 5 oben, Spaltenköpfe «bpm» und «Zeit», Zone ohne Zeit mit «–»

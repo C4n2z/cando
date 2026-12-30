@@ -5,8 +5,14 @@
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { testdatenErstellen } from '../src/testdaten.js';
+import { ERFUNDENE_KARTE, testdatenErstellen } from '../src/testdaten.js';
 import { bauen } from './bauen.js';
+import { testbildLesen } from './server.js';
+
+// Spec 007, 7-5: Die Seite läuft unter einer erfundenen lokalen Adresse, damit das relative Kartenbild
+// «kartenbilder/…» geladen werden kann. Beides kommt aus diesem Skript, nichts geht ins Netz.
+const ADRESSE = 'http://cando.lokal/';
+const KARTENBILD = /^http:\/\/cando\.lokal\/kartenbilder\/([a-z0-9-]+\.png)$/;
 
 const GROESSEN = [
   { name: 'handy-schmal', width: 320, height: 640 },
@@ -35,17 +41,27 @@ const TESTPLAN = planText('normal');
 const KRAFTPLAN = planText('kraft-uebungen');
 /**
  * Datenspeicher mit Plan. «abfrage» liefert die Rückmeldungen (leer), «setzen» ist set().
- * Spec 007: «auswertungen» liefert die Sammlung «auswertung» (leer).
+ * Spec 007: «auswertungen» liefert die Sammlung «auswertung» (leer), «karten» die Sammlung «karten» (leer).
  */
 function mitPlan({
   abfrage = 'async () => ({ docs: [], metadata: { fromCache: false } })', setzen = 'async () => {}', plan = TESTPLAN,
   auswertungen = 'async () => ({ docs: [], metadata: { fromCache: false } })',
+  karten = 'async () => ({ docs: [], metadata: { fromCache: false } })',
 } = {}) {
   return `async () => ({
     doc: () => ({ get: async () => ({ exists: true, data: () => Object.freeze(${plan}) }), set: ${setzen} }),
-    collection: (p) => { const a = { where: () => a, get: p === 'auswertung' ? ${auswertungen} : ${abfrage} }; return a; },
+    collection: (p) => { const a = { where: () => a, get: p === 'auswertung' ? ${auswertungen} : p === 'karten' ? ${karten} : ${abfrage} }; return a; },
   })`;
 }
+/** Antwort von get() mit diesen Dokumenten ({ id, daten }), als Text für den Nachbau. */
+const antwortMit = (dokumente) => `async () => ({ docs: ${JSON.stringify(dokumente).replace(/</g, '\\u003c')}
+  .map((d) => ({ id: d.id, exists: true, data: () => d.daten })), metadata: { fromCache: false } })`;
+// Spec 007, 7-5: die erfundenen Auswertungen und das erfundene Kartenbild im Datenspeicher
+const AUSWERTUNGEN = antwortMit(testdatenErstellen('2026-12-31', 'auswertung').auswertungen
+  .map((e) => ({ id: e.schluessel.slice('auswertung/'.length), daten: e.daten })));
+const KARTEN = antwortMit([{ id: 'erfunden-atlantik', daten: ERFUNDENE_KARTE }]);
+// Ein Kartenbild, das es nicht gibt: Es lädt nicht, die Linie bleibt allein
+const KARTEN_BILD_FEHLT = antwortMit([{ id: 'erfunden-atlantik', daten: { ...ERFUNDENE_KARTE, bild: 'kartenbilder/erfunden-fehlt.png' } }]);
 const DATENSPEICHER = {
   laden: '() => new Promise(() => {})',
   fehler: 'async () => null',
@@ -59,6 +75,8 @@ const DATENSPEICHER = {
   'speichern-spaet': mitPlan({ setzen: '() => new Promise((ja) => { globalThis.candoAntwort = ja; })' }),
   // Spec 007: Die Auswertungen lassen sich nicht laden
   'auswertung-ladefehler': mitPlan({ auswertungen: "async () => { throw new Error('erfunden'); }" }),
+  'auswertung-karte': mitPlan({ auswertungen: AUSWERTUNGEN, karten: KARTEN }),
+  'auswertung-bild-fehlt': mitPlan({ auswertungen: AUSWERTUNGEN, karten: KARTEN_BILD_FEHLT }),
 };
 // Spec 006, 6-7: nachgebautes «dictation». Mit globalThis.candoDiktat spielt das Skript die Plattform
 // (sagen, vorlaeufig). da: geht, fehler: start() scheitert, weg: abgelehnt, haengt: stop() antwortet nie.
@@ -109,6 +127,14 @@ const auswertungOeffnen = (iso) => async (tab) => {
   await tab.click('.auswertung-knopf');
   await tab.waitForSelector('.auswertung:not([hidden])');
 };
+/** Wartet, bis das Kartenbild geladen ist (fürs Bild); lädt es nicht, bricht das Skript ab. */
+const bildGeladen = (tab) => tab.evaluate(() => new Promise((fertig, fehler) => {
+  const href = document.querySelector('.karte-foto')?.getAttribute('href');
+  const probe = new Image();
+  probe.onload = () => fertig();
+  probe.onerror = () => fehler(new Error(`Kartenbild lädt nicht: ${href}`));
+  probe.src = href;
+}));
 // Spec 006, 6-5b1: «Abbrechen» unter dem Hauptknopf (nicht «Verwerfen», das dieselbe Klasse hat)
 const abbrechenKlicken = (tab) => tab.click('.formular-abbrechen:text-is("Abbrechen")');
 /** Steht die Frage mit genau diesem Satz? Sonst bricht das Skript ab. */
@@ -629,7 +655,16 @@ const ANSICHTEN = [
   },
   // Spec 007, Teil 7-3: Auswertung mit Zahlen, Zonen und Coach (Testfall «auswertung», alles erfunden)
   { name: 'auswertung-zu', fall: 'auswertung', schritt: tagWaehlen('2026-12-28') },
-  { name: 'auswertung-lauf', fall: 'auswertung', schritt: auswertungOeffnen('2026-12-28') },
+  // Spec 007, 7-4 und 7-5: Lauf mit Karte (erfundenes Bild), Puls, Zonen und Pace
+  {
+    name: 'auswertung-lauf',
+    fall: 'auswertung',
+    schritt: async (tab) => {
+      await auswertungOeffnen('2026-12-28')(tab);
+      await tab.waitForSelector('.karte-foto');
+      await bildGeladen(tab);
+    },
+  },
   { name: 'auswertung-kraft', fall: 'auswertung', schritt: auswertungOeffnen('2026-12-29') },
   {
     name: 'auswertung-formular',
@@ -683,6 +718,36 @@ const ANSICHTEN = [
       await tab.waitForSelector('.auswertung-fehler');
       await tagWaehlen('2026-12-28')(tab);
       await tab.waitForSelector('.auswertung-fehler');
+    },
+  },
+  // Spec 007, Teil 7-5: Lauf ohne passendes Kartenbild (ein Punkt liegt ausserhalb): Linie allein
+  { name: 'auswertung-ohne-bild', fall: 'auswertung-ohne-bild', schritt: auswertungOeffnen('2026-12-28') },
+  // Im Artefakt: «karten» kommt erst beim Aufklappen aus dem Datenspeicher, dann erscheint das Bild
+  {
+    name: 'artefakt-auswertung-karte',
+    artefakt: 'auswertung-karte',
+    schritt: async (tab) => {
+      await tab.waitForSelector('.hauptknopf');
+      await tagWaehlen('2026-12-28')(tab);
+      await tab.waitForSelector('.auswertung-knopf');
+      await auswertungOeffnen('2026-12-28')(tab);
+      await tab.waitForSelector('.karte-foto');
+      await bildGeladen(tab);
+    },
+  },
+  // Im Artefakt: Das Kartenbild lädt nicht, Linie und «Start und Ziel» bleiben, die Quelle fällt weg
+  {
+    name: 'artefakt-auswertung-bild-fehlt',
+    artefakt: 'auswertung-bild-fehlt',
+    bildFehlt: true,
+    schritt: async (tab) => {
+      await tab.waitForSelector('.hauptknopf');
+      await tagWaehlen('2026-12-28')(tab);
+      await tab.waitForSelector('.auswertung-knopf');
+      await auswertungOeffnen('2026-12-28')(tab);
+      await tab.waitForSelector('.karte-linie');
+      await tab.waitForFunction(() => document.querySelector('.karte-foto') === null && document.querySelector('.karte-quelle') === null
+        && document.querySelector('.karte-start-text') !== null);
     },
   },
   // Zwei Einheiten mit Ladehinweis: Hinweis, Linie, «Training ansehen»
@@ -747,6 +812,24 @@ function seitePruefen({ hoeheMax = null } = {}) {
     const kanten = [...tabelle.querySelectorAll('tbody .zonen-zeit')].map((z) => z.getBoundingClientRect().right);
     if (Math.max(...kanten) - Math.min(...kanten) > 1) probleme.push('Zeiten der Zonen stehen nicht untereinander');
     if (tabelle.getBoundingClientRect().right > breite + 0.5) probleme.push('Zonen ragen über den Rand');
+  }
+  // Spec 007, Abschnitt 2: Teile der offenen Auswertung in der Reihenfolge Karte, Puls, Zonen, Pace,
+  // Coach, Feedback (Zahlen stehen davor über dem Knopf). Fehlt ein Teil, rücken die anderen nach.
+  const REIHENFOLGE = ['karte', 'kurve--puls', 'zonen', 'kurve--pace', 'coach', 'feedback-knopf', 'formular'];
+  for (const offen of [...document.querySelectorAll('.auswertung')].filter(sichtbar)) {
+    const stellen = [...offen.children].map((k) => REIHENFOLGE.findIndex((klasse) => k.classList.contains(klasse)));
+    if (stellen.includes(-1)) probleme.push('Auswertung: unbekannter Teil');
+    if (stellen.some((stelle, i) => i > 0 && stelle <= stellen[i - 1])) probleme.push(`Auswertung: Teile nicht in der Reihenfolge der Spec (${stellen.join(', ')})`);
+    const zahlen = offen.closest('.einheit').querySelector('.auswertung-zahlen');
+    if (!zahlen || zahlen.getBoundingClientRect().bottom > offen.getBoundingClientRect().top) probleme.push('Auswertung: Zahlen stehen nicht vor den Teilen');
+  }
+  // Spec 007, Kriterium 9: Karte und Kurven bleiben in der Breite, die Karte im Verhältnis 350 zu 260
+  for (const bild of [...document.querySelectorAll('.karte-bild, .kurve-bild')].filter(sichtbar)) {
+    const r = bild.getBoundingClientRect();
+    if (r.left < -0.5 || r.right > breite + 0.5) probleme.push(`${bild.getAttribute('class')} ragt über den Rand`);
+    if (bild.matches('.karte-bild') && (Math.abs(r.width / r.height - 350 / 260) > 0.02 || r.width > 520.5)) {
+      probleme.push(`Karte ist ${Math.round(r.width)} × ${Math.round(r.height)} statt 350 zu 260 (höchstens 520 breit)`);
+    }
   }
   // Wunsch von Can: Die Meldung der Anstrengung steht unter «sehr leicht» und «alles gegeben»
   for (const enden of document.querySelectorAll('.formular .skala-enden')) {
@@ -861,23 +944,34 @@ try {
         offline: true,
         hasTouch: ansicht.touch === true,
       });
-      await kontext.route('**/*', (route) => {
-        probleme.push(`${name}: Anfrage gesperrt: ${route.request().url()}`);
-        return route.abort();
-      });
-      const tab = await kontext.newPage();
-      tab.on('pageerror', (fehler) => probleme.push(`${name}: ${fehler.message}`));
-      tab.on('console', (meldung) => {
-        if (meldung.type() === 'error') probleme.push(`${name}: ${meldung.text()}`);
-      });
-      await tab.clock.setFixedTime(ansicht.uhr ?? FESTE_ZEIT);
       // Für fehlende Daten oder das Artefakt: Vorspann nur in diese Kopie der Seite schreiben.
       const vorspann = [
         ansicht.fall ? `<script>globalThis.candoTestfall = ${JSON.stringify(ansicht.fall)};</script>` : '',
         ansicht.artefakt ? artefaktSkript(ansicht.artefakt, ansicht.diktat) : '',
       ].join('');
       const inhalt = vorspann ? seite.replace('<script>', () => `${vorspann}<script>`) : seite;
-      await tab.setContent(inhalt, { waitUntil: 'load' });
+      // Nur die Seite und die erfundenen Kartenbilder unter der erfundenen Adresse. Jede andere
+      // Anfrage lässt den Befehl scheitern (Spec 007, Kriterium 6). Ein Bild, das es nicht gibt: 404.
+      await kontext.route('**/*', (route) => {
+        const adresse = route.request().url();
+        if (adresse === ADRESSE) return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: inhalt });
+        const bild = KARTENBILD.exec(adresse);
+        if (bild) {
+          const daten = testbildLesen(bild[1]);
+          return daten ? route.fulfill({ status: 200, contentType: 'image/png', body: daten }) : route.fulfill({ status: 404, body: '' });
+        }
+        probleme.push(`${name}: Anfrage gesperrt: ${adresse}`);
+        return route.abort();
+      });
+      const tab = await kontext.newPage();
+      tab.on('pageerror', (fehler) => probleme.push(`${name}: ${fehler.message}`));
+      tab.on('console', (meldung) => {
+        // Das fehlende Kartenbild meldet der Browser selbst als Fehler, nur dort ist das gewollt
+        const gewollt = ansicht.bildFehlt && meldung.location().url.includes('/kartenbilder/');
+        if (meldung.type() === 'error' && !gewollt) probleme.push(`${name}: ${meldung.text()}`);
+      });
+      await tab.clock.setFixedTime(ansicht.uhr ?? FESTE_ZEIT);
+      await tab.goto(ADRESSE, { waitUntil: 'load' });
       if (ansicht.schritt) await ansicht.schritt(tab);
 
       const geprueft = await tab.evaluate(seitePruefen, { hoeheMax: ansicht.hoeheMax ?? null });

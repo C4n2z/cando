@@ -4,7 +4,7 @@ import {
   AUSWERTUNG_ANSEHEN, AUSWERTUNG_LADEFEHLER, AUSWERTUNG_SCHLIESSEN, COACH_TITEL, ZONEN_TITEL,
   auswertungAnzeigeBestimmen, auswertungFuerEinheit, auswertungLadefehlerZeigen,
 } from './auswertung.js';
-import { kurveElement } from './auswertungsgrafik.js';
+import { kurveElement, streckeElement } from './auswertungsgrafik.js';
 import { BELASTUNG_SATZ } from './belastung.js';
 import { doppelteIds, erledigtBestimmen, feedbackKnopfBestimmen } from './formular.js';
 import { formularErstellen } from './formularansicht.js';
@@ -14,6 +14,7 @@ import {
 } from './vorschlaganzeige.js';
 import { datumLang, wocheBerechnen } from './datum.js';
 import { KEINE_DATEN, kartenBestimmen, standardAuswahl } from './karten.js';
+import { kartenPruefen } from './kartenbild.js';
 import { FIGUR_RAHMEN, figurenBestimmen } from './koerperbild.js';
 import { kopfBestimmen } from './kopf.js';
 import { gewichtBreiteBestimmen, gewichtHinweisBestimmen } from './zeile.js';
@@ -236,7 +237,9 @@ function coachElement(dokument, coach) {
  * die Zahlen, der Knopf «Auswertung ansehen» und darunter die Auswertung zum Aufklappen mit Puls,
  * Zonen, Pace, Coach und Feedback. Zugeklappt steht das Feedback zurückhaltend unter dem Knopf, aufgeklappt nur
  * am Ende der Auswertung, dort als Hauptaktion. Der Knopf bleibt beim Auf- und Zuklappen am Ort.
- * «auswertung»: { anzeige, kennung, offen, zurueck, umschalten }. zurueck: ein Formular ist offen.
+ * «auswertung»: { anzeige, kennung, offen, zurueck, umschalten, karten, karteGezeigt }. zurueck: ein
+ * Formular ist offen. karten: geprüfte Kartenbilder oder null. karteGezeigt(element): die offene Karte
+ * meldet sich, damit sie neu gezeichnet wird, wenn die Kartenbilder kommen (Spec 007, 7-5).
  */
 function auswertungTeile(dokument, auswertung, { mitTitel, feedback }) {
   const { anzeige, kennung, offen } = auswertung;
@@ -257,7 +260,12 @@ function auswertungTeile(dokument, auswertung, { mitTitel, feedback }) {
   const inhalt = element(dokument, 'div', 'auswertung');
   inhalt.id = kennung;
   inhalt.hidden = !offen;
-  // Reihenfolge der Spec (Abschnitt 2): Puls, Zonen, Pace, Coach, Feedback
+  // Reihenfolge der Spec (Abschnitt 2): Karte, Puls, Zonen, Pace, Coach, Feedback
+  if (anzeige.karte) {
+    const karte = streckeElement(dokument, anzeige.karte, auswertung.karten ?? null);
+    inhalt.append(karte);
+    if (offen) auswertung.karteGezeigt?.(karte);
+  }
   if (anzeige.puls) inhalt.append(kurveElement(dokument, anzeige.puls));
   if (anzeige.zonen) inhalt.append(zonenElement(dokument, anzeige.zonen));
   if (anzeige.pace) inhalt.append(kurveElement(dokument, anzeige.pace));
@@ -801,11 +809,13 @@ const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
  * @param {string} heuteStart zum Beispiel «2026-12-31»
  * @param {object} kopf aus kopfBestimmen oder kopfOhneLiveDaten (kopf.js)
  * @param {{ nochmals?: () => void, feedback?: { speichern: Function, verwerfen?: Function,
- *   jetzt: () => Date, fenster?: object, diktat?: object, touch?: () => boolean } | null }} [optionen]
+ *   jetzt: () => Date, fenster?: object, diktat?: object, touch?: () => boolean } | null,
+ *   kartenHolen?: () => Promise<{ schluessel: string, daten: unknown }[]> }} [optionen]
  *   «nochmals» lädt nach «Nochmals versuchen» neu. Nur mit «feedback» gibt es den Knopf
  *   «Feedback geben» (Spec 006). speichern(schluessel, dokument, von) bekommt das fertige Dokument
  *   und die Kennung des Formulars, verwerfen(schluessel) kommt nach «Verwerfen» in der Nachfrage.
  *   diktat ist der Verteiler aus diktat.js für «Notiz sprechen», touch() sagt, ob das Gerät Touch hat.
+ *   kartenHolen liest die Kartenbilder aus «karten» (Spec 007, 7-5). Ohne steht die Linie allein.
  * @returns {{ planSetzen: (stand: object) => void, heuteSetzen: (iso: string) => void,
  *   rueckmeldungenSetzen: (stand: object) => void, gespeichertMelden: (meldung: object) => void,
  *   speicherMelden: (meldung: object) => void }}
@@ -818,7 +828,7 @@ const montagVon = (iso) => wocheBerechnen(iso)[0].iso;
  *   Ist ein Formular offen, merken sich planSetzen und heuteSetzen den neuen Stand nur. Gebaut wird
  *   erst, wenn es gespeichert oder geschlossen ist. Bei rueckmeldungenSetzen bleibt es stehen.
  */
-export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () => {}, feedback = null } = {}) {
+export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () => {}, feedback = null, kartenHolen = null } = {}) {
   let heuteIso = heuteStart;
   let stand = { zustand: 'laden' };
   let wochenplan = wochenplanAus(stand, heuteIso);
@@ -851,6 +861,13 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   let auswertungStand = { zustand: 'laden' };
   let auswertungWartet = null;
   const auswertungenOffen = new Set();
+  // Kartenbilder (Spec 007, 7-5): erst gelesen, wenn eine Auswertung mit Strecke aufgeht, dann für
+  // die ganze Seite gemerkt. Nach einem Fehler erst beim nächsten Aufklappen wieder, nie in einer
+  // Schleife. «kartenGezeigt»: offene Karten, die beim Eintreffen an Ort und Stelle neu zeichnen.
+  let kartenGeprueft = null;
+  let kartenLaedt = false;
+  let kartenVersuchen = true;
+  const kartenGezeigt = new Set();
   const zeile = dokument.getElementById('tageszeile');
   const woche = dokument.getElementById('woche');
   const bereich = dokument.getElementById('training');
@@ -870,6 +887,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
   // Training und Ansage neu bauen. «offen»: Schritte bleiben aufgeklappt.
   function zeigen(offen) {
     if (formular === null) wunsch = null;
+    // Der Neubau ersetzt alle Karten, die neuen melden sich selbst
+    kartenGezeigt.clear();
     // Ein wartender Stand der Auswertungen gilt, sobald Formular und Training zu sind
     if (auswertungWartet !== null && formular === null && !offen) {
       auswertungStand = auswertungWartet;
@@ -1068,7 +1087,32 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
       offen: auswertungenOffen.has(schluessel),
       zurueck: formular !== null,
       umschalten: () => auswertungUmschalten(schluessel),
+      karten: kartenGeprueft,
+      karteGezeigt: (karte) => {
+        kartenGezeigt.add(karte);
+        kartenLaden();
+      },
     };
+  }
+
+  /**
+   * Liest «karten» einmal, wenn eine Karte offen ist. Ohne kartenHolen (zum Beispiel in Tests ohne
+   * Bilder) bleibt die Linie allein. Ein Fehler bleibt still: Die Linie steht auf ruhiger Fläche.
+   */
+  function kartenLaden() {
+    if (kartenGeprueft !== null || kartenLaedt || !kartenVersuchen || typeof kartenHolen !== 'function') return;
+    kartenLaedt = true;
+    Promise.resolve()
+      .then(() => kartenHolen())
+      .then((eintraege) => {
+        kartenGeprueft = kartenPruefen(eintraege);
+        for (const karte of kartenGezeigt) karte.kartenSetzen(kartenGeprueft);
+      }, () => {
+        kartenVersuchen = false;
+      })
+      .finally(() => {
+        kartenLaedt = false;
+      });
   }
 
   /**
@@ -1084,6 +1128,8 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
     };
     if (!auswertungenOffen.has(schluessel)) {
       auswertungenOffen.add(schluessel);
+      // Nach einem Fehler beim Lesen der Kartenbilder: beim Aufklappen nochmals versuchen
+      kartenVersuchen = true;
       jetzt();
       return;
     }
@@ -1438,9 +1484,11 @@ export function startseiteErstellen(dokument, heuteStart, kopf, { nochmals = () 
  * @param {string} heuteIso zum Beispiel «2026-12-31»
  * @param {{ feedback?: object }} [optionen] wie bei startseiteErstellen. Mit «feedback» gelten
  *   «daten.rueckmeldungen» als geladene Rückmeldungen ([{ schluessel, daten }]).
+ *   «daten.kartenbilder» sind die erfundenen Kartenbilder wie in «karten» (Spec 007, 7-5).
  */
 export function startseiteAufbauen(dokument, daten, heuteIso, { feedback = null } = {}) {
-  const seite = startseiteErstellen(dokument, heuteIso, kopfBestimmen(daten?.tagesform), { feedback });
+  const kartenHolen = async () => (Array.isArray(daten?.kartenbilder) ? daten.kartenbilder : []);
+  const seite = startseiteErstellen(dokument, heuteIso, kopfBestimmen(daten?.tagesform), { feedback, kartenHolen });
   kartenFuellen(dokument, daten?.karten, heuteIso);
   if (feedback) seite.rueckmeldungenSetzen({ zustand: 'da', daten: daten?.rueckmeldungen ?? [] });
   // Lokal und in Tests: die erfundenen Auswertungen (Spec 007), ohne sie eine leere Liste
