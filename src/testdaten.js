@@ -642,7 +642,8 @@ export function testdatenErstellen(heuteIso, fall = 'normal') {
  * in Tests und auf Screenshots). Die Form der Antworten ist nachgebaut wie in der Spec, alle Werte
  * sind erfunden: ein lockerer Lauf von heute in «Musterstadt» auf der erfundenen Runde im Atlantik,
  * dazu ein Spaziergang, der zu keiner Einheit passt.
- * - antworten: { liste, detail, verlauf } ersetzt einzelne Antworten (Objekt oder Funktion, die wirft)
+ * - antworten: { liste, detail, verlauf, bereitschaft, schlaf } ersetzt einzelne Antworten (Objekt oder
+ *   Funktion, die die Eingabe bekommt und auch werfen darf). bereitschaft und schlaf: Spec 009.
  * - wartenMs: so lange dauert jede Antwort (über den Zeitgeber), haengt: Die Liste antwortet nie
  * - auswertungen: Dokumente, die schon im Datenspeicher liegen ([{ schluessel, daten }])
  * - coach: Nachbau von claude.use("sample") (Spec 008, 8-3). Ohne gibt use("sample") null.
@@ -695,6 +696,12 @@ export function garminNachbauErstellen(heuteIso, {
       lap_dynamics: { laps: [392, 386, 384, 389, 381, 388, 377].map((s) => ({ duration_s: s, distance_m: 1000 })) },
     },
     verlauf: { status: 'ok', stream: { sample_interval_seconds: 10, samples: zeilen } },
+    // Spec 009: Tagesform und Schlaf von heute, in der Form der Spec, alle Werte erfunden
+    bereitschaft: {
+      status: 'ok', as_of: heuteIso, readiness_score: 71, recovery_score: 70, verdict: 'erfunden',
+      context: { hrv: 45, hrv_baseline_60d: 41, hrv_z: 0.5, resting_hr: 54, rhr_baseline_60d: 55, rhr_z: -0.2 },
+    },
+    schlaf: { nights: [{ date: heuteIso, asleep_min: 460, score: 82 }] },
   };
   const aufrufe = [];
   const gespeichert = new Map();
@@ -708,17 +715,23 @@ export function garminNachbauErstellen(heuteIso, {
       }
     }, wartenMs);
   });
-  const antwort = (art) => {
+  const antwort = (art, eingabe) => {
     const ersatz = antworten[art];
-    if (typeof ersatz === 'function') return ersatz();
+    if (typeof ersatz === 'function') return ersatz(eingabe);
     return JSON.parse(JSON.stringify(ersatz ?? standard[art]));
   };
-  const art = { [WERKZEUGE_NACHBAU.liste]: 'liste', [WERKZEUGE_NACHBAU.detail]: 'detail', [WERKZEUGE_NACHBAU.verlauf]: 'verlauf' };
+  const art = {
+    [WERKZEUGE_NACHBAU.liste]: 'liste',
+    [WERKZEUGE_NACHBAU.detail]: 'detail',
+    [WERKZEUGE_NACHBAU.verlauf]: 'verlauf',
+    [WERKZEUGE_NACHBAU.bereitschaft]: 'bereitschaft',
+    [WERKZEUGE_NACHBAU.schlaf]: 'schlaf',
+  };
   const callTool = (server, werkzeug, eingabe) => {
     aufrufe.push(werkzeug);
     if (server !== 'athletedata' || !art[werkzeug]) return Promise.reject({ code: 'not_in_manifest', message: 'erfunden' });
     if (haengt && art[werkzeug] === 'liste') return new Promise(() => {});
-    return spaeter(() => ({ content: [], payload: antwort(art[werkzeug]), eingabe }));
+    return spaeter(() => ({ content: [], payload: antwort(art[werkzeug], eingabe), eingabe }));
   };
   const db = {
     doc: (schluessel) => ({
@@ -764,4 +777,6 @@ export function garminNachbauErstellen(heuteIso, {
 /** Die drei Werkzeuge (wie in holen.js), hier ohne Abhängigkeit, damit die Testdaten allein stehen. */
 const WERKZEUGE_NACHBAU = {
   liste: 'garmin_get_activities', detail: 'get_activity_detail', verlauf: 'get_activity_stream',
+  // Spec 009
+  bereitschaft: 'get_readiness_today', schlaf: 'get_sleep',
 };

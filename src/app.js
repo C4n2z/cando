@@ -4,6 +4,7 @@
 // Dazu lädt sie die Rückmeldungen (Spec 006, Abschnitt 4). Das Formular «Feedback» speichert über
 // den Speicherer aus rueckmeldungspeicher.js, im Artefakt in den Datenspeicher, lokal in den Arbeitsspeicher.
 // Fenster, Dokument und Uhr werden übergeben, damit Tests sie nachbauen können.
+import { verbindungErstellen } from './athletedata.js';
 import { auswertungenLesen, kartenLesen } from './auswertungspeicher.js';
 import { isoAusDatum, wocheBerechnen } from './datum.js';
 import { diktatErstellen } from './diktat.js';
@@ -13,6 +14,7 @@ import { planSchluessel } from './plan.js';
 import { planLaderErstellen, planLesen } from './planspeicher.js';
 import { rueckmeldungSchreiben, rueckmeldungSpeichererErstellen, rueckmeldungenLesen } from './rueckmeldungspeicher.js';
 import { startseiteAufbauen, startseiteErstellen } from './startseite.js';
+import { tagesformHolenErstellen } from './tagesformholen.js';
 import { garminNachbauErstellen, testdatenErstellen } from './testdaten.js';
 import { umgebungErkennen } from './umgebung.js';
 
@@ -126,10 +128,34 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   dokument.documentElement.dataset.umgebung = umgebung;
   let heute = isoAusDatum(jetzt());
 
-  /** Ruft «tun» mit dem heutigen Tag auf, wenn die Seite wieder sichtbar ist. Nie in einer Schleife. */
-  const beimZurueckkehren = (tun) => dokument.addEventListener('visibilitychange', () => {
-    if (dokument.visibilityState === 'visible') tun(isoAusDatum(jetzt()));
-  });
+  /**
+   * Ruft «tun» mit dem heutigen Tag auf, wenn die Seite wieder sichtbar ist. Nie in einer Schleife.
+   * Spec 009, Kriterium 7: Bleibt die Seite über Mitternacht offen, kommt der neue Tag auch ohne
+   * Zurückkehren. Dafür steht genau ein Zeitgeber auf der nächsten Mitternacht; er wird bei jedem
+   * Zurückkehren neu gestellt und ruft «tun» nur, wenn wirklich ein neuer Tag ist.
+   */
+  const beimZurueckkehren = (tun) => {
+    const zeitgeber = zeitgeberVon(fenster);
+    let mitternacht = null;
+    const stellen = () => {
+      if (mitternacht !== null) zeitgeber.clearTimeout(mitternacht);
+      const jetztDatum = jetzt();
+      const morgen = new Date(jetztDatum.getFullYear(), jetztDatum.getMonth(), jetztDatum.getDate() + 1, 0, 0, 1);
+      mitternacht = zeitgeber.setTimeout(() => {
+        mitternacht = null;
+        if (isoAusDatum(jetzt()) !== heute) tun(isoAusDatum(jetzt()));
+        stellen();
+      }, Math.max(1000, morgen.getTime() - jetztDatum.getTime()));
+      // Nur unter Node (Tests): Der Zeitgeber allein hält den Prozess nicht offen. Im Browser ist es eine Zahl.
+      mitternacht?.unref?.();
+    };
+    stellen();
+    dokument.addEventListener('visibilitychange', () => {
+      if (dokument.visibilityState !== 'visible') return;
+      stellen();
+      tun(isoAusDatum(jetzt()));
+    });
+  };
 
   if (umgebung === 'lokal') {
     const fall = testfallLesen(fenster);
@@ -237,8 +263,26 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   // Spec 008: Holen braucht die geladenen Stände der gezeigten Woche. Hier steht der jeweils letzte,
   // mit seinem Schlüssel; lage() gibt nur Stände, die zur gezeigten Woche passen.
   const staende = { plan: null, auswertungen: null, rueckmeldungen: null };
+  // Spec 009: Holen der Trainings und der Tagesform teilen sich eine Verbindung. So laufen nie zwei
+  // Aufrufe gleichzeitig, und beim Öffnen gilt: Tagesform, Schlaf, neue Trainings, letzte Woche.
+  const verbindung = verbindungErstellen({ claude: fenster.claude, zeitgeber: fenster });
+  /** Haben Plan und Auswertungen der Woche geantwortet? Erst dann hatte das Holen seine Chance. */
+  const beantwortet = (stand, schluesselJetzt) => stand?.schluessel === schluesselJetzt && stand.zustand !== 'laden';
+  const tagesform = tagesformHolenErstellen({
+    claude: fenster.claude,
+    verbindung,
+    zeitgeber: fenster,
+    jetzt,
+    lage: () => ({
+      heuteIso: heute,
+      wocheBereit: beantwortet(staende.plan, schluessel()) && beantwortet(staende.auswertungen, montagVon(heute)),
+    }),
+    // Die Anzeige im Kopf und auf den Karten kommt mit Teil 9-3
+  });
+  tagesform.versuchen();
   const holen = holenErstellen({
     claude: fenster.claude,
+    verbindung,
     zeitgeber: fenster,
     jetzt,
     lage: () => ({
@@ -255,6 +299,8 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
   const merken = (art, stand) => {
     staende[art] = stand;
     holen.versuchen();
+    // Die Woche kommt nach den neuen Trainings dran (Spec 009, Abschnitt 1)
+    tagesform.versuchen();
   };
 
   function melden(stand) {
@@ -339,7 +385,9 @@ export function appStarten({ dokument, fenster, jetzt = () => new Date() }) {
     if (!rueckmeldungLader.laden(heute)) rueckmeldungLader.auffrischen(heute);
     if (!auswertungLader.laden(montagVon(heute))) auswertungLader.auffrischen(montagVon(heute));
     if (!planNeuGeladen) lader.auffrischen(schluessel());
-    // Spec 008: beim Zurückkehren holen, frühestens 5 Minuten nach dem letzten Versuch
+    // Spec 008: beim Zurückkehren holen, frühestens 5 Minuten nach dem letzten Versuch.
+    // Spec 009: die Tagesform zuerst, frühestens nach 60 Minuten (mit Tagesform von heute) oder 5 Minuten.
+    tagesform.versuchen();
     holen.versuchen();
   });
 }
