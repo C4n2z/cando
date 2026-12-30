@@ -57,7 +57,7 @@ selbst aus: Fehlt zum Beispiel `paceSek` oder `puls.max`, fehlt dieser Wert.
    hat «–» und einen leeren Balken. Die Grenzen kommen aus den Daten, die App rechnet
    keine eigenen.
 6. **Pace:** Kurve, oben ist schneller, Zielbereich grau dahinter mit «Ziel 6:00–6:31
-   /km», darunter «Schnellster km 6:07 · langsamster km 6:22». Nie km/h. Stehzeiten
+   /km», darunter «Schnellster km 6:07 /km · langsamster km 6:22 /km». Nie km/h. Stehzeiten
    (`null`) bleiben ohne Punkt, die Linie geht darüber hinweg.
 7. **Dein Coach:** höchstens 3 kurze Absätze, darunter ruhig die Herkunft, zum Beispiel
    «Aus deinen Garmin-Daten vom 7. Januar», mit dem Datum des Trainings. Bei anderer
@@ -72,6 +72,8 @@ selbst aus: Fehlt zum Beispiel `paceSek` oder `puls.max`, fehlt dieser Wert.
 - Die Skala wird nach dem Glätten bestimmt. Sie umfasst immer den Zielbereich und
   mindestens 90 % der Werte.
   Einzelne Ausreisser laufen am Rand entlang.
+- Vor dem Glätten fallen Messfehler aus der Linie: Spitzen bis 10 s, die mehr als 25 bpm oder
+  90 s/km danebenliegen. Das ändert nur die Linie, nie eine Zahl.
 
 ### 3. Karte
 - Die Strecke ist eine rote Linie mit weissem Rand, ein Kreis markiert den Start. Liegt
@@ -85,7 +87,8 @@ selbst aus: Fehlt zum Beispiel `paceSek` oder `puls.max`, fehlt dieser Wert.
   (2 CSS-Pixel pro Bildpunkt). Was über das Bild hinausgeht, ist ruhige Fläche.
 - Die Bilder liegen als eigene Dateien unter `kartenbilder/` im Artefakt. Claude legt sie
   dort ab, nicht der Build. `dist/index.html` bleibt die einzige gebaute Datei.
-- Unter der Karte steht immer die Quelle aus den Daten, zum Beispiel «© swisstopo».
+- Unter dem Kartenbild steht immer die Quelle aus den Daten, zum Beispiel «© swisstopo». Ohne
+  Bild steht keine Quelle.
 - Passt kein Bild oder lädt es nicht, steht die Linie allein auf ruhiger Fläche.
 - Verschieben und Zoomen gibt es nicht.
 - Umrechnung: Ort nach Web Mercator (EPSG:3857), eigene reine Funktion. Bei der Linie
@@ -96,7 +99,8 @@ selbst aus: Fehlt zum Beispiel `paceSek` oder `puls.max`, fehlt dieser Wert.
   Screenshots auf die Seite, nie ins Artefakt.
 
 ### 4. Laden
-- Die App liest nur und schreibt nie in `auswertung` oder `karten`. Wie die Auswertung
+- Der Teil aus dieser Spec liest nur. In `auswertung` schreibt erst Spec 008, in `karten` die
+  App nie. Wie die Auswertung
   dort hinkommt, ist nicht Teil dieser Spec.
 - Gelesen werden die Auswertungen der gezeigten Woche, einmal beim Start, beim
   Zurückkehren zusammen mit dem stillen Neuladen des Plans und mit dem Plan einer neuen
@@ -161,7 +165,7 @@ karten/<kennung>:
    Ecken und der Mitte eines erfundenen Gebiets.
 6. Liegt nur ein Punkt ausserhalb aller Gebiete, erscheint die Linie ohne Bild. Es gibt
    nie eine Anfrage an einen fremden Server.
-7. Die App schreibt nie in `plan`, `auswertung` oder `karten`.
+7. Die App schreibt nie in `plan` oder `karten`, in `auswertung` nur nach Spec 008.
 8. Alle Werte kommen mit `textContent` auf die Seite, auch der Text vom Coach.
 9. Bei 320 px scrollt nichts waagrecht, Zahl und Einheit brechen nicht auseinander.
 10. Alles geht mit Finger, Maus und Tastatur. Karte und Kurven sind für Vorlesegeräte
